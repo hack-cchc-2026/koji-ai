@@ -10,33 +10,25 @@ import type {
   ResultadoBusqueda,
   ResultadoSubida,
   Trabajo,
-  Usuario,
 } from "./archivos-tipos";
 import { ApiError, apiFetch } from "./client";
-import { usuarioActual } from "@/lib/usuario-actual";
 
 /** Cliente del administrador de archivos. Contrato: docs/archivos/contrato.md. */
 const BASE = "/archivos";
 
-function conUsuario(init?: RequestInit): RequestInit {
-  const headers = new Headers(init?.headers);
-  headers.set("X-Koji-Usuario", usuarioActual());
-  return { ...init, headers };
-}
-
-const get = <T>(path: string) => apiFetch<T>(`${BASE}${path}`, conUsuario());
+// Quién sube lo pone el servidor: worker.ts agrega X-Koji-Usuario con el correo de la sesión.
+const get = <T>(path: string) => apiFetch<T>(`${BASE}${path}`);
 
 const post = <T>(path: string, body?: unknown) =>
   apiFetch<T>(
     `${BASE}${path}`,
-    conUsuario({
+    {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
-    }),
+    },
   );
 
-export const getUsuarios = () => get<Usuario[]>("/usuarios");
 export const getProyectos = () => get<Proyecto[]>("/proyectos");
 export const crearProyecto = (nombre: string, descripcion?: string) =>
   post<Proyecto>("/proyectos", { nombre, descripcion });
@@ -82,7 +74,6 @@ export function subirArchivo(
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", `/api${BASE}/proyectos/${pid}/subidas`);
-    xhr.setRequestHeader("X-Koji-Usuario", usuarioActual());
     xhr.responseType = "json";
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable) alAvanzar?.(e.loaded / e.total);

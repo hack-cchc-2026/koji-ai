@@ -13,6 +13,8 @@ client: "Cliente de la API\n[Persona o script]\nSube archivos" { class: person }
 client -> system: "POST /api/files\n[HTTPS + token]"
 agente: "Asistente IA\n[Sistema externo]\nClaude, ChatGPT..." { class: external }
 agente -> system: "Tools MCP\n[HTTPS /mcp]"
-user -> system: "Usa desde el navegador\n[HTTPS]"
+user -> system: "Usa desde el navegador\n[HTTPS, login con Google]"
+google: "Google\n[Sistema externo]\nInicio de sesión" { class: external }
+system -> google: "Verifica la cuenta\n[OpenID Connect]"
 dev -> github: "Hace push a main"
 github -> system: "Despliega en cada push a main\n[Wrangler]"

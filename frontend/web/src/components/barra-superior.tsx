@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 
-import { SelectorUsuario } from "./selector-usuario";
+import { Cuenta } from "./cuenta";
 
 export function BarraSuperior() {
   return (
@@ -15,7 +15,7 @@ export function BarraSuperior() {
           <span className="text-sm font-semibold tracking-tight text-neutro-900">Koji</span>
           <span className="hidden text-sm text-neutro-400 sm:inline">/ Archivos</span>
         </Link>
-        <SelectorUsuario />
+        <Cuenta />
       </div>
     </header>
   );

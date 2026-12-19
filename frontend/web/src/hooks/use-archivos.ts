@@ -9,7 +9,6 @@ import {
   getExtraccion,
   getProyecto,
   getProyectos,
-  getUsuarios,
 } from "@/api/archivos";
 import type { EstadoVersion, Version } from "@/api/archivos-tipos";
 
@@ -18,9 +17,6 @@ const INTERVALO = 2000;
 const pendiente = (e: EstadoVersion) => e === "en_cola" || e === "procesando";
 const alguna = (versiones: Version[] | undefined) =>
   versiones?.some((v) => pendiente(v.estado)) ?? false;
-
-export const useUsuarios = () =>
-  useSWR("archivos/usuarios", getUsuarios, { revalidateOnFocus: false });
 
 export const useProyectos = () => useSWR("archivos/proyectos", getProyectos);
 

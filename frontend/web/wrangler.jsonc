@@ -4,9 +4,21 @@
   "main": "worker.ts",
   "compatibility_date": "2026-12-04",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
-  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  // run_worker_first: los archivos estáticos también pasan por el login (worker.ts).
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "html_handling": "none",
+    "not_found_handling": "none"
+  },
   "services": [
     { "binding": "API", "service": "koji-ai-api" },
     { "binding": "FILES", "service": "koji-ai-files" }
-  ]
+  ],
+  // Cuentas (tabla usuarios, migración 0003_usuarios.sql). Sin database_id: wrangler la busca por nombre.
+  "d1_databases": [{ "binding": "DB", "database_name": "koji-ai-db" }]
+  // Secretos (los sube CI desde GitHub, infra/secretos.sh): GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET,
+  // SESION_CLAVE y ADMIN_CORREOS. Sin ellos nadie entra (src/auth/acceso.ts).
+  // En local (wrangler dev): KOJI_LOCAL=1 en .dev.vars entra sin login.
 }

@@ -14,6 +14,10 @@ MAPA=(
   "koji-ai-api:R2_SECRET_ACCESS_KEY=R2_SECRET_ACCESS_KEY"
   "koji-ai-api:R2_BUCKET=R2_BUCKET"
   "koji-ai-api:UPLOAD_TOKEN=UPLOAD_TOKEN"
+  "koji-ai-web:GOOGLE_CLIENT_ID=GOOGLE_CLIENT_ID"
+  "koji-ai-web:GOOGLE_CLIENT_SECRET=GOOGLE_CLIENT_SECRET"
+  "koji-ai-web:SESION_CLAVE=SESION_CLAVE"
+  "koji-ai-web:ADMIN_CORREOS=ADMIN_CORREOS"
 )
 
 # Sin arrays asociativos: el bash de macOS (3.2) no los tiene.

@@ -1,7 +1,7 @@
 // Worker koji-ai-files: API del administrador de archivos (docs/archivos/contrato.md).
 import { carpetaVersion, procesarCola } from "./cola";
 import { compararNormas, compararPlanos } from "./comparar";
-import { ahora, aVersion, documentosCon, usuarioDe, usuarioPorId, USUARIOS, type FilaVersion } from "./datos";
+import { ahora, aVersion, cargarCuentas, documentosCon, usuarioDe, usuarioPorId, USUARIOS, type FilaVersion } from "./datos";
 import { ErrorHttp } from "./errores";
 import { consultaFts } from "./fragmentos";
 import { subir } from "./subidas";
@@ -264,6 +264,7 @@ export default {
       const p: Record<string, string> = {};
       r.nombres.forEach((n, i) => (p[n] = decodeURIComponent(m[i + 1])));
       try {
+        await cargarCuentas(env.DB);
         return await r.fn({ req, env, ctx, p, url });
       } catch (e) {
         if (e instanceof ErrorHttp) return json({ error: e.message }, e.estado);

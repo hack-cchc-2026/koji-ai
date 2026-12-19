@@ -28,6 +28,7 @@ cloudflare: Cloudflare {
   api -> d1: "binding DB"
   files -> r2: "binding BUCKET"
   files -> d1: "binding DB\ncola FIFO"
+  web -> d1: "binding DB\ncuentas"
 }
 
 local: Local {
@@ -39,7 +40,9 @@ local: Local {
   next -> wfiles: "rewrite /api/archivos/*"
 }
 
-user -> cloudflare.web: HTTPS
+user -> cloudflare.web: "HTTPS\n(login con Google)"
+google: "Google OAuth" { class: box }
+cloudflare.web -> google: "OpenID Connect"
 agente: "Claude / ChatGPT" { class: box }
 agente -> cloudflare.mcp: "MCP /mcp"
 dev -> github.repo: git push

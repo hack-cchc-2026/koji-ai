@@ -92,7 +92,8 @@ make dev
 Para apuntar el rewrite a otra API: `API_URL=http://host:puerto bun run dev`.
 
 Local usa Granian y producción no, así que antes de desplegar conviene probar los
-Workers con `make cf-preview` (http://localhost:3000).
+Workers con `make cf-preview` (http://localhost:3000). Para entrar sin login en `cf-preview`,
+crea `frontend/web/.dev.vars` con `KOJI_LOCAL=1` (git lo ignora). Con `make dev` no hay login.
 
 ## Comandos (`make help`)
 
@@ -133,6 +134,7 @@ R2 y `UPLOAD_TOKEN` son opcionales (sin ellos la subida queda desactivada).
 |---|---|---|
 | `APP_ENV`, `APP_HOST`, `APP_PORT`, `HTTP_TIMEOUT` | Variables del repo | `wrangler deploy --var` (`infra/vars.sh`) |
 | `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `UPLOAD_TOKEN` | Secrets del repo | `wrangler secret bulk` (`infra/secretos.sh`) |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SESION_CLAVE`, `ADMIN_CORREOS` | Secrets del repo | `wrangler secret bulk` a `koji-ai-web` (`infra/secretos.sh`). Ver [Inicio de sesión](#inicio-de-sesión) |
 | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | Secrets del repo | Los usa Wrangler en el deploy |
 
 Para agregar una variable: ponla en `.env.example`, en la lista de `src/worker.py`, en
@@ -140,6 +142,33 @@ Para agregar una variable: ponla en `.env.example`, en la lista de `src/worker.p
 
 El token de Cloudflare necesita permisos de edición sobre Workers Scripts, D1 y
 Workers R2 Storage.
+
+## Inicio de sesión
+
+La plataforma web pide entrar con Google (`frontend/web/src/auth`, el mismo esquema de Argos).
+`worker.ts` lo revisa antes que todo, también los archivos estáticos (`run_worker_first`):
+
+- `/login`, `/auth/google`, `/auth/callback` (vuelta de Google) y `/salir`.
+- Una cuenta nueva queda **pendiente** (rol `miembro`, deshabilitada) hasta que un admin la
+  habilite en `/admin`. Los correos de `ADMIN_CORREOS` entran siempre como admin.
+- La sesión es una cookie firmada con `SESION_CLAVE` (12 h). En cada petición se mira en D1
+  (tabla `usuarios`) que la cuenta siga habilitada.
+- La web le pasa el correo de la sesión a `koji-ai-files` en la cabecera `X-Koji-Usuario`
+  (borra la que mande el navegador). `GET /api/yo` devuelve la cuenta de la sesión.
+- Sin la sesión, las páginas van a `/login` y `/api/*` responde 401. Excepción: `POST /api/files`
+  con `Authorization: Bearer` pasa directo a la API, que valida `UPLOAD_TOKEN`.
+- Sin los secretos de Google o `SESION_CLAVE` la web queda **cerrada para todos** (503).
+- El servidor MCP (`koji-ai-mcp`) no pasa por este login.
+
+Cliente de Google (una vez, a mano):
+
+1. https://console.cloud.google.com → un proyecto → **APIs y servicios** → **Pantalla de
+   consentimiento OAuth**: tipo *Externo*, nombre Koji, y publicarla.
+2. **Credenciales** → **Crear credenciales** → **ID de cliente de OAuth** → *Aplicación web*.
+3. **URIs de redireccionamiento autorizados**: `https://<dominio de koji-ai-web>/auth/callback`
+   (por ejemplo `https://koji-ai-web.<subdominio>.workers.dev/auth/callback`).
+4. Guarda el ID y el secreto como secrets del repo `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET`.
+   `SESION_CLAVE`: `openssl rand -base64 48`. `ADMIN_CORREOS`: correos separados por coma.
 
 ## Archivos (R2)
 
@@ -163,7 +192,8 @@ Guarda, versiona y preprocesa los planos (`.dwg`, `.dxf`) y la normativa (`.pdf`
   instalar porque usa `new Function`, que Workers no permite.
 - Necesita el plan **Workers Paid**: leer un plano usa más de los 10 ms de CPU del plan gratis
   (`limits.cpu_ms` en su `wrangler.jsonc`).
-- Login pendiente: por ahora el usuario es simulado (cabecera `X-Koji-Usuario`).
+- Quién sube: el correo de la sesión, en la cabecera `X-Koji-Usuario` que pone la web. Sin
+  cabecera (local sin login, MCP) usa el usuario simulado `u-nicolas`.
 - En local corre en el puerto 8787 (`make dev`) y `next dev` le reescribe `/api/archivos/*`.
 
 ## Base de datos (D1)

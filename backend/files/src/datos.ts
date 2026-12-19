@@ -9,14 +9,26 @@ export const USUARIOS: Usuario[] = [
   { id: "u-andres", nombre: "Andrés", rol: "Ing. de IA" },
 ];
 
-/** Usuario de la cabecera X-Koji-Usuario; sin cabecera o desconocido, u-nicolas. */
+/** Cuentas con login (tabla usuarios), por correo. Se recarga en cada petición (cargarCuentas). */
+let cuentas = new Map<string, Usuario>();
+
+/** Lee las cuentas de D1 para poner nombre a los correos de subido_por y creado_por. */
+export async function cargarCuentas(db: D1Database): Promise<void> {
+  const { results } = await db.prepare("SELECT correo, nombre, rol FROM usuarios").all<{ correo: string; nombre: string | null; rol: string }>();
+  cuentas = new Map(results.map((c) => [c.correo, { id: c.correo, nombre: c.nombre ?? c.correo, rol: c.rol === "admin" ? "Admin" : "Miembro" }]));
+}
+
+/**
+ * Usuario de la cabecera X-Koji-Usuario: el correo de la sesión, que pone koji-ai-web después del
+ * login. Sin cabecera (local sin login, MCP): u-nicolas.
+ */
 export function usuarioDe(req: Request): Usuario {
   const id = req.headers.get("X-Koji-Usuario");
-  return USUARIOS.find((u) => u.id === id) ?? USUARIOS[0];
+  return id ? usuarioPorId(id) : USUARIOS[0];
 }
 
 export function usuarioPorId(id: string): Usuario {
-  return USUARIOS.find((u) => u.id === id) ?? { id, nombre: id, rol: "" };
+  return cuentas.get(id) ?? USUARIOS.find((u) => u.id === id) ?? { id, nombre: id, rol: "" };
 }
 
 export const ahora = () => new Date().toISOString();

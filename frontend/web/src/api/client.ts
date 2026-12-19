@@ -18,6 +18,10 @@ export async function errorDeRespuesta(res: Response): Promise<ApiError> {
 
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`/api${path}`, init);
+  // La sesión venció: worker.ts responde 401. /login no es una página de Next sino del Worker,
+  // así que hace falta una navegación completa.
+  // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+  if (res.status === 401 && typeof window !== "undefined") window.location.assign("/login");
   if (!res.ok) throw await errorDeRespuesta(res);
   return res.json() as Promise<T>;
 }
