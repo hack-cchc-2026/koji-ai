@@ -191,3 +191,16 @@ it("identifica una válvula enterrada y diferencia el acceso lateral", () => {
   expect(revisar([v, muro])[0].regla).toBe("acceso");
   expect(revisar([{ ...v, y: 0.09 }, muro])[0].estado).toBe("Revisar");
 });
+
+it("exige una única reserva que cubra la sección en ambas caras y conserva la revisión", () => {
+  const paso = { ...tramo("paso", 1, 1, 1, 1, 3.7), zFin: 4.1, alto: 0.4 };
+  const r = { x: 1, y: 1, radio: 0.08, fuente: "E #abc" };
+  const evaluar = (reservas: Pieza["reservas"], p = paso) => revisar([{ ...placa, reservas }, p])[0];
+  expect(evaluar([r]).regla).toBe("reserva CAD compatible");
+  expect(evaluar([r]).estado).toBe("Revisar");
+  expect(evaluar([r]).motivo).toContain("E #abc");
+  expect(evaluar([{ x: 1, y: 1, ancho: 0.2, fondo: 0.2, fuente: "rect" }]).regla).toBe("reserva CAD compatible");
+  for (const lista of [[], [r, r], [{ ...r, radio: 0.04 }], [{ ...r, x: 1.04 }]])
+    expect(evaluar(lista).regla).not.toBe("reserva CAD compatible");
+  expect(evaluar([r], { ...paso, u: 1.12 }).regla).not.toBe("reserva CAD compatible");
+});

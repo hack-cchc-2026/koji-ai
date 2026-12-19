@@ -1,3 +1,4 @@
+import { alturaNpt, pisos } from "./losas-3d";
 import { leerArtefactos } from "./terminales-3d";
 import { aMetros } from "./expediente";
 import { ErrorPlanoIfc, federar } from "./federacion";
@@ -18,15 +19,7 @@ export function entrepiso(textos: PlanoExtraccion["textos"], manual?: number) {
       throw new ErrorPlanoIfc("La altura entre pisos debe estar entre 2 y 6 m.");
     return { altura: manual, criterio: "Altura ingresada por el usuario" };
   }
-  const alturas = new Set<number>();
-  for (const { texto } of textos) {
-    const m = texto.match(/^(\d+)\s*[º°]?\s*PISO\s+N\.?P\.?T\.?\s*\+\s*(\d+[.,]\d+)\s*m?$/i);
-    if (m && Number(m[1]) > 1)
-      alturas.add(Math.round((1000 * Number(m[2].replace(",", "."))) / (Number(m[1]) - 1)) / 1000);
-  }
-  const [h] = alturas;
-  if (alturas.size === 1 && h >= 2 && h <= 6) return { altura: h, criterio: "Inferida de NPT con primer piso en cero" };
-  return { altura: 2.6, criterio: "Altura estimada por falta de NPT inequívoco" };
+  return alturaNpt(textos);
 }
 
 function admite(rol: Disciplina, c: string) {
@@ -62,6 +55,7 @@ export async function* modelo3d(
     f = aMetros(seleccion.unidad);
   if (!f) throw new ErrorPlanoIfc("Indica la unidad de arquitectura.");
   const alto = entrepiso(a.x.textos, altura);
+  if (altura === undefined) alto.criterio += " · " + a.nombre + " (" + a.id + ")";
   const registro = new BasesProyecto(),
     plantas: Planta[] = [],
     pendientes: Documento3d[] = [];
@@ -107,12 +101,22 @@ export async function* modelo3d(
             (t) => /^(?:PISO|PLANTA)\s+TIPO\b/i.test(t.texto.trim()) && t.x >= x && t.x <= u && t.y >= y && t.y <= v,
           );
           planta = { x, y, ancho, fondo, tipo, tramos: [], marcas: [], rotulos: [] };
+          const numeros = pisos(a.x.textos.filter((t) => t.x >= x && t.x <= u && t.y >= y && t.y <= v));
+          if (numeros.size === 1) {
+            const [numero, cotas] = Array.from(numeros.entries())[0];
+            if (cotas.size === 1) {
+              planta.numero = numero;
+              const fuera = a.x.textos.filter((t) => t.x < x || t.x > u || t.y < y || t.y > v);
+              planta.numeroUnico = !pisos(fuera).has(numero);
+            }
+          }
           planta.artefactos = leerArtefactos(planta, a.x, docs[0], f);
           plantas.push(planta);
         }
         if (doc.rol === "estructura") {
           if (r) perfiles.push(...contornos(doc, b.x, r.escala * f));
-        } else recoger(planta, b.x, doc, r, puntos, f);
+        }
+        recoger(planta, b.x, doc, r, puntos, f);
         for (const e of par.x.entidades) {
           const fuente = par.fuentes.get(e.c)!,
             base = fuente.version === a.id;

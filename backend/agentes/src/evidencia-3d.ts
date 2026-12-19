@@ -1,3 +1,4 @@
+import { recogerLosas, type DatosLosa } from "./losas-3d";
 import type { Documento3d, Tramo } from "./modelo-3d";
 import type { PlanoExtraccion } from "./tipos";
 import { transformar, type Registro } from "./coordinacion";
@@ -19,6 +20,10 @@ export type Planta = {
   ancho: number;
   fondo: number;
   tipo: boolean;
+  avisosLosa?: string[];
+  numero?: number;
+  numeroUnico?: boolean;
+  losas?: Partial<Record<"piso" | "cielo", DatosLosa>>;
   tramos: Tramo[];
   artefactos?: import("./terminales-3d").Artefacto[];
   externos?: Tramo[];
@@ -114,6 +119,7 @@ export function recoger(
   const dentro = (p: { x: number; y: number }, margen: number) =>
     p.x >= -margen && p.y >= -margen && p.x <= planta.ancho + margen && p.y <= planta.fondo + margen;
   const escala = r ? r.escala * f : Math.hypot(mapa(1, 0).x - mapa(0, 0).x, mapa(1, 0).y - mapa(0, 0).y);
+  if (doc.rol === "estructura") return recogerLosas(planta, x, doc, mapa, escala);
   for (const e of x.entidades) {
     if (doc.rol === "alcantarillado" && e.geo?.k === "l" && /^(?:red[ _-])?p[uú]blic[oa]$/i.test(e.c)) {
       const [x, y, u, v] = e.geo.p,

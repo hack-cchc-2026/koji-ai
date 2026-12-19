@@ -25,6 +25,7 @@ export function Interferencias3d({ url, bloqueado }: { url: string; bloqueado: b
   const [buscar, setBuscar] = useState("");
   const [limite, setLimite] = useState(15);
   const [decisiones, setDecisiones] = useState<Record<string, string>>({});
+  const [avisosLosa, setAvisosLosa] = useState<string[]>([]);
   const [espesores, setEspesores] = useState<Record<string, string>>({});
   async function analizar() {
     setOcupado(true);
@@ -36,6 +37,14 @@ export function Interferencias3d({ url, bloqueado }: { url: string; bloqueado: b
       setEstado("Comprobando cruces y conexiones…");
       await new Promise((r) => setTimeout(r, 30));
       const resultados = revisar(piezas);
+      setAvisosLosa([
+        ...new Set(
+          (piezas as Resultado["a"][]).flatMap((p) => [
+            ...(p.avisosLosa ?? []),
+            ...(p.clase === "IFCSLAB" && p.criterio.includes("Unidad supuesta") ? [p.criterio] : []),
+          ]),
+        ),
+      ]);
       setDatos(resultados);
       setFiltro(resultados[0]?.estado ?? "");
       setEstado("");
@@ -96,6 +105,18 @@ export function Interferencias3d({ url, bloqueado }: { url: string; bloqueado: b
   };
   return (
     <section className="space-y-3 border-t border-borde pt-3" aria-label="Interferencias 3D">
+      {avisosLosa.length > 0 && (
+        <aside role="status" className="space-y-1 rounded border border-borde p-3">
+          <strong>Espesores de losa y fundación por verificar</strong>
+          <p>
+            Sin unidad explícita, Muzubi supone centímetros entre 10 y 50 para losas y entre 20 y 100 para fundaciones.
+            Verifica la medida y la losa antes de validar los cruces.
+          </p>
+          {avisosLosa.map((a) => (
+            <p key={a}>{a}</p>
+          ))}
+        </aside>
+      )}
       <h3 className="font-semibold text-texto">{datos.length - directos} pares sin conexión directa</h3>
       <p>
         Evaluación preliminar del modelo. Verifica las cotas estimadas, las reservas y los diámetros antes de confirmar
@@ -115,6 +136,7 @@ export function Interferencias3d({ url, bloqueado }: { url: string; bloqueado: b
               <div key={id} className="my-3">
                 <label>
                   Nivel {l.nivel + 1} · {l.tipo} · {pares.length} cruces · modelo {Math.round(l.alto * 1000)} mm
+                  <span className="block">{l.criterio}</span>
                   <input
                     type="number"
                     className={campo}

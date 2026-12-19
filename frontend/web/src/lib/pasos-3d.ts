@@ -99,6 +99,32 @@ export function revisarLosa(l: Pieza, p: Pieza, g: Grafo): Decision {
   const dz = segmento(p) ? Math.abs(p.zFin! - p.z) : 0;
   const vecinos = [...g.get(p)!];
   if (dz > Math.hypot(p.u - p.x, p.v - p.y)) {
+    // Comparar la sección completa en ambas caras. Una reserva CAD no
+    // certifica la ejecución, la holgura ni el sellado.
+    if (l.reservas?.length && segmento(p) && p.ancho > 0) {
+      const t0 = (l.base + l.z - p.base - p.z) / (p.zFin! - p.z);
+      const t1 = (l.base + l.z + l.alto - p.base - p.z) / (p.zFin! - p.z);
+      const radio = ((p.ancho / 2) * Math.hypot(dz, p.u - p.x, p.v - p.y)) / dz;
+      const candidatas = l.reservas.filter((r) =>
+        [t0, t1].every((t) => {
+          if (t < -1e-8 || t > 1 + 1e-8) return false;
+          const x = p.x + (p.u - p.x) * t - r.x,
+            y = p.y + (p.v - p.y) * t - r.y;
+          return r.radio
+            ? Math.hypot(x, y) + radio <= r.radio
+            : Math.abs(x) + radio <= (r.ancho ?? 0) / 2 && Math.abs(y) + radio <= (r.fondo ?? 0) / 2;
+        }),
+      );
+      if (candidatas.length === 1)
+        return {
+          estado: "Revisar",
+          regla: "reserva CAD compatible",
+          motivo:
+            "La sección cabe en ambas caras según " +
+            candidatas[0].fuente +
+            ". Confirmar nivel, holgura y sellado. El IFC conserva la losa sin perforar.",
+        };
+    }
     const salida = vecinos.find(
       (q) => terminal(q) && q.redes?.includes(p.color) && Math.abs(q.base + q.z - (l.base + l.z + l.alto)) < 0.002,
     );

@@ -2,6 +2,7 @@ import { conectarArtefactos } from "./terminales-3d";
 import { cabecera, estructura, num, texto, ErrorPlanoIfc } from "./ifc";
 import type { Documento3d, Tramo } from "./modelo-3d";
 
+import { resolverLosa, type Reserva } from "./losas-3d";
 import { huella, type Planta, type Contorno, type Punto } from "./evidencia-3d";
 import { conectar } from "./redes-3d";
 export type Pieza = Tramo & {
@@ -17,6 +18,9 @@ export type Pieza = Tramo & {
   tipo?: string;
   redes?: string[];
   perfil?: Punto[];
+  reservas?: Reserva[];
+  avisosLosa?: string[];
+  documentado?: boolean;
   zFin?: number;
   puertos?: [number, number, number][];
   ancho: number;
@@ -193,12 +197,16 @@ export function* escribirSolidos(
   perfiles: Contorno[] = [],
   geometria = false,
 ) {
+  const losas = Array.from({ length: plantas.length + 1 }, (_, i) =>
+    resolverLosa(plantas[i - 1]?.losas?.cielo, plantas[i]?.losas?.piso),
+  );
+  const avisosLosa = [...new Set(plantas.flatMap((p) => p.avisosLosa ?? []))];
   const listas = plantas.map((p, i) => {
     const h = huella(p, perfiles);
     const techo = i === plantas.length - 1 ? h : huella(plantas[i + 1], perfiles);
-    const lista = piezas(p.tramos, alto.altura - (techo ? 0.15 : 0));
+    const lista = piezas(p.tramos, alto.altura - (techo ? losas[i + 1].espesor : 0));
     if (h) {
-      const losa = (z: number, tipo: string) =>
+      const losa = (superior: number, tipo: string, dato: ReturnType<typeof resolverLosa>) =>
         lista.push({
           doc: h.doc,
           capa: h.capa,
@@ -207,17 +215,20 @@ export function* escribirSolidos(
           y: 0,
           u: 1,
           v: 0,
-          z,
-          ancho: 0.15,
-          alto: 0.15,
+          z: superior - dato.espesor,
+          ancho: dato.espesor,
+          alto: dato.espesor,
+          reservas: dato.reservas,
+          avisosLosa,
+          documentado: dato.documentado,
           perfil: h.p,
           clase: "IFCSLAB",
           tipo,
           color: "losa",
-          criterio: "Huella inferida. Espesor estimado, sin descontar huecos ni pasos.",
+          criterio: dato.criterio + " " + alto.criterio,
         });
-      losa(-0.15, i ? "FLOOR" : "BASESLAB");
-      if (i === plantas.length - 1) losa(alto.altura - 0.15, "FLOOR");
+      losa(0, i ? "FLOOR" : "BASESLAB", losas[i]);
+      if (i === plantas.length - 1) losa(alto.altura, "FLOOR", losas[i + 1]);
     }
     return lista;
   });
@@ -243,10 +254,8 @@ export function* escribirSolidos(
     let primero = true;
     for (const [i, m] of modelos.entries())
       for (const p of m.piezas) {
-        yield (
-          (primero ? "" : ",") +
-          JSON.stringify({ ...p, guid: g(identidad(p, i)).slice(1, -1), nivel: i, base: i * alto.altura })
-        );
+        yield (primero ? "" : ",") +
+          JSON.stringify({ ...p, guid: g(identidad(p, i)).slice(1, -1), nivel: i, base: i * alto.altura });
         primero = false;
       }
     yield "]";
@@ -280,6 +289,7 @@ export function* escribirSolidos(
       ["UnidadBase", textoLargo(unidad.unidad + " / " + unidad.motivo)],
       ["AlturaEntrePisos", "IFCLENGTHMEASURE(" + num(alto.altura) + ")"],
       ["CriterioAltura", textoLargo(alto.criterio)],
+      ...(avisosLosa.length ? [["AvisosLosa", textoLargo(avisosLosa.join(" · "))] as [string, string]] : []),
     ],
   );
   // Algunos visores requieren la posición 2D explícita aun en perfiles centrados.
@@ -377,11 +387,14 @@ export function* escribirSolidos(
           ["Capa", textoLargo(p.capa)],
           ["Handle", textoLargo(p.h)],
           ["Criterio", textoLargo(p.criterio)],
+          ...(p.reservas?.length ? [["ReservasCAD", textoLargo(JSON.stringify(p.reservas))] as [string, string]] : []),
           [
             p.clase === "IFCSANITARYTERMINAL"
               ? "Ancho"
               : p.perfil
-                ? "EspesorEstimado"
+                ? p.documentado
+                  ? "EspesorRotulado"
+                  : "EspesorEstimado"
                 : red
                   ? "DiametroEstimado"
                   : "Ancho",

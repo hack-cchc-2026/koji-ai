@@ -15,6 +15,9 @@ export type Pieza = {
   zFin?: number;
   alto: number;
   ancho: number;
+  reservas?: { x: number; y: number; radio?: number; ancho?: number; fondo?: number; fuente: string }[];
+  avisosLosa?: string[];
+  documentado?: boolean;
   perfil?: [number, number][];
   puertos?: [number, number, number][];
   redes?: string[];

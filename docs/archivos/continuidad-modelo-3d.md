@@ -22,3 +22,11 @@ Priorizar la interpretación genérica de espesores, niveles y reservas a partir
 La lectura eléctrica sigue pendiente de autorización. Cuando se retome, comparar por separado los dos originales con la interpretación de Muzubi y volver a mostrar la comparación antes de trabajar en la alineación.
 
 El exportador y las redes están en `backend/agentes/src`. La detección y clasificación web están en `frontend/web/src/lib/solapes-3d.ts`, `clasificar-3d.ts` y `pasos-3d.ts`. Ejecutar `bun run test` y `bun run lint` desde cada módulo modificado y `bun run build` desde la web.
+
+## Lectura de losas y fundaciones
+
+El modelo usa alturas uniformes entre NPT compatibles y conserva el origen de las cotas. Las notas locales requieren cara identificable. Un detalle general externo solo se asigna si indica un piso numérico identificado de forma única. Se mantienen separados el piso y el cielo de la planta. Si dos fuentes para la misma losa discrepan se conserva la estimación de 150 mm.
+
+La unidad escrita tiene prioridad. Sin unidad se suponen centímetros de 10 a 50 en losas y de 20 a 100 en fundaciones, incluidos los extremos. El panel y el IFC indican la incertidumbre. Una nota de fundación queda como evidencia independiente y no dimensiona una losa de entrepiso. Las reservas circulares o rectangulares explícitas se evalúan en ambas caras, sin perforar el sólido ni resolver automáticamente el par. La capa Pasos por sí sola no prueba una reserva.
+
+La repetición local con los cuatro DWG mantuvo los 417 pendientes. La anotación de fundación no aporta el espesor del entrepiso. Se compararon los pares por GUID antes y después con el motor web y se reabrió el IFC con web-ifc.
