@@ -1,4 +1,5 @@
 // Worker koji-ai-files: API del administrador de archivos (docs/archivos/contrato.md).
+export { LectorCad } from "./lector-cad";
 import { carpetaVersion, procesarCola } from "./cola";
 import { detectarChoques, ORDEN_NIVEL } from "./choques";
 import { compararNormas, compararPlanos } from "./comparar";

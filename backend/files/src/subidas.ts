@@ -7,8 +7,7 @@ import type { Alcance, Env, ResultadoSubida, TipoDocumento, Usuario } from "./ti
 
 const MB = 1024 * 1024;
 const TIPO_POR_EXTENSION: Record<string, TipoDocumento> = { dwg: "plano", dxf: "plano", pdf: "norma", docx: "norma", txt: "norma", md: "norma", html: "norma", htm: "norma" };
-// Planos: un Worker tiene 128 MB y LibreDWG usa hasta 96 MB (scripts/preparar-libredwg.mjs). Un
-// DXF de 10 MB ya llena LibreDWG; sobre 15 MB se rechaza al subir en vez de fallar al procesar.
+// El lector CAD aplica el mismo límite de entrada antes de decodificar el dibujo.
 const LIMITE: Record<TipoDocumento, number> = { plano: 15 * MB, norma: 25 * MB };
 const CONSEJO: Record<TipoDocumento, string> = {
   plano: " Límpialo en AutoCAD (PURGE y AUDIT) o divídelo por nivel o especialidad.",
