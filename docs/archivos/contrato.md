@@ -11,7 +11,8 @@ un agente (ChatGPT vía MCP, lo construye otra parte del equipo) los pueda leer.
 - **Varios usuarios a la vez:** cada subida es una versión con autor. Si alguien subió una
   versión mientras otro preparaba la suya, la nueva queda marcada como `conflicto`.
 - **Preprocesamiento en cola FIFO** (tabla `trabajos` en D1, sin Cloudflare Queues).
-- **Login:** todavía no. Usuario simulado; se elige con la cabecera `X-Koji-Usuario`.
+- **Login:** con Google en la web (README, *Inicio de sesión*). La web pone el correo de la
+  sesión en la cabecera `X-Koji-Usuario`; `subido_por` y `creado_por` guardan ese correo.
 
 ## Arquitectura
 
@@ -35,7 +36,9 @@ En local: `koji-ai-files` corre con `wrangler dev --local` en el puerto **8787**
 | `u-daniel` | Daniel | Ing. informático |
 | `u-andres` | Andrés | Ing. de IA |
 
-Sin cabecera o con un id desconocido: `u-nicolas`.
+Sin cabecera: `u-nicolas` (local sin login y el MCP). Con login, la cabecera trae el correo y el
+nombre sale de la tabla `usuarios` (rol `Admin` o `Miembro`). Las versiones antiguas siguen
+mostrando a estos usuarios simulados.
 
 ## Estados
 
@@ -223,4 +226,3 @@ También lee DXF.
 
 - Algoritmos de operación sobre lo extraído (otros del equipo).
 - Servidor MCP que lea `extraccion` y `normas/buscar`.
-- Login con Google: reemplaza la cabecera `X-Koji-Usuario`.

@@ -28,7 +28,8 @@ dev: ## Local: Next (:3000) + Granian (:8080) + archivos (:8787) + MCP (:8788/mc
 			cd $(MCP) && bun run dev) & \
 		wait
 
-test: ## Tests del orchestrator, archivos y mcp
+test: ## Tests de web (login), orchestrator, archivos y mcp
+	cd $(WEB) && bun run test
 	cd $(API) && uv run poe test
 	cd $(FILES) && bun run test
 	cd $(MCP) && bun test
