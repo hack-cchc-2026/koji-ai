@@ -37,7 +37,9 @@ const VisorIfc = dynamic(() => import("./visor-ifc").then((m) => m.VisorIfc), {
 export function VistaRevision({ pid, rid }: { pid: string; rid: string }) {
   const ejemplo = rid === "ejemplo";
   const { data: real, error, mutate } = useRevision(ejemplo ? null : rid);
-  const rev = ejemplo ? REVISION_EJEMPLO : real;
+  // El ejemplo guarda sus decisiones solo en esta página.
+  const [revEjemplo, setRevEjemplo] = useState(REVISION_EJEMPLO);
+  const rev = ejemplo ? revEjemplo : real;
   const { data: exReal } = useExtraccion(!ejemplo && rev ? rev.version_id : null, null);
   // La escena se arma solo en el navegador: el lienzo dibuja con Path2D, y las horas y los
   // ángulos de la mesa saldrían distintos en el servidor.
@@ -57,7 +59,7 @@ export function VistaRevision({ pid, rid }: { pid: string; rid: string }) {
   }
   if (!rev || !enNavegador) return <FilasEsqueleto filas={8} />;
   return <Escena pid={pid} rid={rid} rev={rev} ex={ex} ejemplo={ejemplo} proyecto={proyecto} alDetener={async () => mutate(await detenerRevision(rid), { revalidate: false })}
-    alDecidir={(r) => mutate(r, { revalidate: false })} />;
+    alDecidir={(r) => (ejemplo ? setRevEjemplo(r) : mutate(r, { revalidate: false }))} />;
 }
 
 const nada = () => () => {};
@@ -174,7 +176,7 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
           <h1 className="flex flex-wrap items-center gap-3 text-titulo-l font-bold tracking-tight text-texto">
             Revisión con agentes <PildoraRevision estado={rev.estado} />
           </h1>
-          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-meta text-texto-2">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-meta text-texto-2">
             <span>Revisó <span className="text-texto">{rev.plano}</span>{vPlano && <span className="font-mono text-texto"> v{vPlano}</span>}</span>
             <span aria-hidden>·</span>
             <span>
@@ -193,7 +195,7 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
                 <span className="block font-mono">{numero(rev.tokens)} / {numero(rev.max_tokens)} tokens</span>
               </span>
             </details>
-          </p>
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex border border-borde-fuerte" role="tablist" aria-label="Modo de la revisión">

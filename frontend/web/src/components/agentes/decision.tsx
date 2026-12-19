@@ -52,11 +52,10 @@ export function FormularioDecision({ rev, o, ejemplo, alDecidir }: { rev: Revisi
     return (
       <div className="flex flex-wrap items-center gap-3">
         <SelloDecision rev={rev} o={o} />
-        <button type="button" className={o.decision ? boton.secundario : boton.primario} onClick={() => setAbierto(true)} disabled={ejemplo}
-          title={ejemplo ? "En la revisión de ejemplo no se registran decisiones" : undefined}>
+        <button type="button" className={o.decision ? boton.secundario : boton.primario} onClick={() => setAbierto(true)}>
           {o.decision ? "Cambiar decisión" : "Decidir"}
         </button>
-        {ejemplo && <span className="text-meta text-texto-3">En el ejemplo no se registran decisiones.</span>}
+        {ejemplo && <span className="rotulo">Ejemplo · no se guarda</span>}
       </div>
     );
   }
@@ -67,6 +66,18 @@ export function FormularioDecision({ rev, o, ejemplo, alDecidir }: { rev: Revisi
     setEnviando(true);
     setError(null);
     try {
+      if (ejemplo) {
+        // En el ejemplo la decisión vive solo en esta página: se arma igual que la del servidor.
+        const id = `ejemplo-${rev.mensajes.length + 1}`;
+        const n = rev.mensajes.length + 1;
+        alDecidir({
+          ...rev,
+          observaciones: rev.observaciones.map((x) => (x.id === o.id ? { ...x, decision: id } : x)),
+          mensajes: [...rev.mensajes, { n, t: new Date().toISOString(), de: "orquestador", para: "todos", tipo: "nota", texto: `Decisión ${id} sobre ${o.id}: ${decision.trim()}`, ref: o.id }],
+        });
+        setAbierto(false);
+        return;
+      }
       const r = await decidir(rev.id, {
         observacion: o.id, decision: decision.trim(), motivo: motivo.trim(),
         cede: cede || undefined, restriccion: restriccion.trim() || undefined, reemplaza: o.decision ?? undefined,
