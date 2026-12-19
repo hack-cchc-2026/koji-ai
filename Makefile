@@ -17,13 +17,14 @@ install: ## Instalar dependencias de web, orchestrator, archivos y mcp
 	cd $(FILES) && bun install
 	cd $(MCP) && bun install
 
-dev: ## Local: Next (:3000) + Granian (:8080) + archivos (:8787)
+dev: ## Local: Next (:3000) + Granian (:8080) + archivos (:8787) + MCP (:8788/mcp)
 	cd $(FILES) && bunx wrangler d1 migrations apply koji-ai-db --local
-	@echo "Levantando web (:3000), orchestrator (:8080) y archivos (:8787)... Ctrl+C para detener."
+	@echo "Levantando web (:3000), orchestrator (:8080), archivos (:8787) y MCP (:8788/mcp)... Ctrl+C para detener."
 	@trap 'kill 0' INT TERM EXIT; \
 		(cd $(WEB) && bun run dev) & \
 		(cd $(API) && uv run poe dev) & \
 		(cd $(FILES) && bun run dev) & \
+		(cd $(MCP) && bun run dev) & \
 		wait
 
 test: ## Tests del orchestrator, archivos y mcp
