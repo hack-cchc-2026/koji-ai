@@ -74,8 +74,8 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion }: Props) 
 
       // Maqueta blanca: volúmenes opacos con luz (el techo más claro que los muros) y aristas finas.
       // Al elegir una observación, el resto pasa a fantasma y su recinto queda destacado.
-      const cara = new THREE.MeshLambertMaterial({ color: color("texto"), transparent: true, opacity: 0.95, side: THREE.DoubleSide });
-      const arista = new THREE.LineBasicMaterial({ color: color("borde-fuerte"), transparent: true, opacity: 0.9 });
+      const cara = new THREE.MeshLambertMaterial({ color: color("borde"), transparent: true, opacity: 0.95, side: THREE.DoubleSide });
+      const arista = new THREE.LineBasicMaterial({ color: color("texto-2"), transparent: true, opacity: 0.6 });
       const caraElegida = new THREE.MeshLambertMaterial({ color: color("acento"), transparent: true, opacity: 0.9, side: THREE.DoubleSide });
       const recintos: THREE.Mesh[] = [];
       for (const rec of modelo.recintos) {
@@ -93,8 +93,8 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion }: Props) 
       }
 
       // Muros de estructura: el volumen sólido de la maqueta.
-      const muro = new THREE.MeshLambertMaterial({ color: color("texto"), transparent: true, opacity: 1 });
-      const aristaMuro = new THREE.LineBasicMaterial({ color: color("borde-fuerte") });
+      const muro = new THREE.MeshLambertMaterial({ color: color("borde-fuerte"), transparent: true, opacity: 1 });
+      const aristaMuro = new THREE.LineBasicMaterial({ color: color("texto"), transparent: true, opacity: 0.85 });
       for (const mu of modelo.muros) {
         const g = new THREE.BufferGeometry();
         g.setAttribute("position", new THREE.BufferAttribute(mu.posiciones, 3));
@@ -178,10 +178,30 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion }: Props) 
       etiquetas.domElement.style.inset = "0";
       etiquetas.domElement.style.pointerEvents = "none";
       el.appendChild(etiquetas.domElement);
+      // CSS2DRenderer reescribe el transform del elemento: el desplazamiento va en un hijo.
+      const ancla = document.createElement("div");
       const ficha = document.createElement("div");
-      ficha.className = "rotulo border border-peligro bg-superficie px-2 py-1 text-peligro";
-      ficha.style.transform = "translate(12px, -28px)";
-      const etiqueta = new CSS2DObject(ficha);
+      ficha.className = "rotulo border border-peligro bg-superficie px-2 py-1 text-peligro whitespace-nowrap";
+      ficha.style.transform = "translate(48px, -48px)";
+      ancla.appendChild(ficha);
+      const etiqueta = new CSS2DObject(ancla);
+      // Mira coral sobre la observación elegida: dos anillos que laten, mirando siempre a la cámara.
+      const mira = new THREE.Group();
+      const coral = new THREE.MeshBasicMaterial({ color: color("peligro"), transparent: true, depthTest: false, side: THREE.DoubleSide });
+      const anillo = new THREE.Mesh(new THREE.RingGeometry(1, 1.12, 48), coral);
+      const halo = new THREE.Mesh(new THREE.RingGeometry(1, 1.04, 48), coral.clone());
+      for (const [k, ang] of [[0, 0], [1, Math.PI / 2], [2, Math.PI], [3, -Math.PI / 2]] as const) {
+        const tic = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.08), coral);
+        tic.position.set(Math.cos(ang) * 1.45, Math.sin(ang) * 1.45, 0);
+        tic.rotation.z = ang;
+        tic.renderOrder = 3 + k * 0;
+        mira.add(tic);
+      }
+      mira.add(anillo, halo);
+      mira.traverse((o) => (o.renderOrder = 3));
+      mira.scale.setScalar(d * 0.03);
+      mira.visible = false;
+      scene.add(mira);
       etiqueta.center.set(0, 1);
       etiqueta.visible = false;
       scene.add(etiqueta);
@@ -192,6 +212,7 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion }: Props) 
       controles.update();
 
       const dibujar = () => {
+        mira.quaternion.copy(camara.quaternion);
         renderer.render(scene, camara);
         etiquetas.render(scene, camara);
       };
@@ -229,6 +250,7 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion }: Props) 
       // Al elegir una observación, la cámara se acerca a su pin (sin animar si se pidió menos movimiento).
       const quieto = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       let vuelo = 0;
+      let latido = 0;
       let ultimo: string | null = null;
       const volarA = (destino: THREE.Vector3) => {
         cancelAnimationFrame(vuelo);
@@ -267,6 +289,20 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion }: Props) 
             m.material = dentro ? caraElegida : cara;
           }
           etiqueta.visible = !!pin;
+          mira.visible = !!pin;
+          cancelAnimationFrame(latido);
+          if (pin) {
+            mira.position.copy(pin.position);
+            const t0 = performance.now();
+            const latir = (t: number) => {
+              const k = ((t - t0) % 1400) / 1400;
+              halo.scale.setScalar(1 + k * 0.9);
+              (halo.material as THREE.MeshBasicMaterial).opacity = 1 - k;
+              dibujar();
+              if (!quieto) latido = requestAnimationFrame(latir);
+            };
+            latido = requestAnimationFrame(latir);
+          }
           if (pin && elegido) {
             ficha.textContent = titulos.current.get(elegido) ?? "Observación";
             etiqueta.position.copy(pin.position);
@@ -281,6 +317,7 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion }: Props) 
 
       limpiar = () => {
         cancelAnimationFrame(vuelo);
+        cancelAnimationFrame(latido);
         observador.disconnect();
         controles.dispose();
         scene.traverse((o) => {
