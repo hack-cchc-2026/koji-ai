@@ -66,6 +66,7 @@ export type Geo =
 export type Caja = [number, number, number, number];
 
 export interface EntidadPlano {
+  bloqueCad?: { nombre: string; punto: [number, number] };
   h: string; t: string; c: string; g: string;
   b: Caja | null;
   geo?: Geo;

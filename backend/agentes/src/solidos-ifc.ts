@@ -1,8 +1,24 @@
+import { conectarArtefactos } from "./terminales-3d";
 import { cabecera, estructura, num, texto, ErrorPlanoIfc } from "./ifc";
 import type { Documento3d, Tramo } from "./modelo-3d";
 
-type Pieza = Tramo & {
-  clase: "IFCWALL" | "IFCBEAM" | "IFCPIPESEGMENT";
+import { huella, type Planta, type Contorno, type Punto } from "./evidencia-3d";
+import { conectar } from "./redes-3d";
+export type Pieza = Tramo & {
+  clase:
+    | "IFCWALL"
+    | "IFCBEAM"
+    | "IFCPIPESEGMENT"
+    | "IFCPIPEFITTING"
+    | "IFCVALVE"
+    | "IFCSANITARYTERMINAL"
+    | "IFCSLAB"
+    | "IFCDISTRIBUTIONCHAMBERELEMENT";
+  tipo?: string;
+  redes?: string[];
+  perfil?: Punto[];
+  zFin?: number;
+  puertos?: [number, number, number][];
   ancho: number;
   alto: number;
   z: number;
@@ -41,7 +57,7 @@ function piezas(tramos: Tramo[], altura: number) {
         ancho: desague ? 0.11 : 0.025,
         alto: largo(t),
         z: desague ? -0.18 : caliente ? 0.55 : 0.4,
-        criterio: "Recorrido XY del CAD. Diámetro y cota estimados, sin pendiente ni conexiones inferidas.",
+        criterio: "Recorrido XY del CAD. Diámetro y cota estimados, pendiente sin verificar.",
         color: desague ? "saneamiento" : caliente ? "caliente" : "fria",
       });
       continue;
@@ -171,14 +187,42 @@ export function* escribirSolidos(
   id: string,
   nombre: string,
   docs: Documento3d[],
-  plantas: { tipo: boolean; tramos: Tramo[] }[],
+  plantas: Planta[],
   alto: { altura: number; criterio: string },
   unidad: { unidad: string; motivo: string },
+  perfiles: Contorno[] = [],
 ) {
-  const modelos = plantas.map((p) => ({
-    nombre: p.tipo ? "Planta tipo" : "Planta base",
-    piezas: piezas(p.tramos, alto.altura),
-  }));
+  const listas = plantas.map((p, i) => {
+    const h = huella(p, perfiles);
+    const techo = i === plantas.length - 1 ? h : huella(plantas[i + 1], perfiles);
+    const lista = piezas(p.tramos, alto.altura - (techo ? 0.15 : 0));
+    if (h) {
+      const losa = (z: number, tipo: string) =>
+        lista.push({
+          doc: h.doc,
+          capa: h.capa,
+          h: h.h,
+          x: 0,
+          y: 0,
+          u: 1,
+          v: 0,
+          z,
+          ancho: 0.15,
+          alto: 0.15,
+          perfil: h.p,
+          clase: "IFCSLAB",
+          tipo,
+          color: "losa",
+          criterio: "Huella inferida. Espesor estimado, sin descontar huecos ni pasos.",
+        });
+      losa(-0.15, i ? "FLOOR" : "BASESLAB");
+      if (i === plantas.length - 1) losa(alto.altura - 0.15, "FLOOR");
+    }
+    return lista;
+  });
+  conectar(plantas, listas, alto.altura);
+  conectarArtefactos(plantas, listas, alto.altura);
+  const modelos = plantas.map((p, i) => ({ nombre: p.tipo ? "Planta tipo" : "Planta base", piezas: listas[i] }));
   const todos = modelos.flatMap((m) => m.piezas);
   if (todos.length > 5000) throw new ErrorPlanoIfc("El modelo supera 5000 sólidos. Divide por sectores.");
   for (const d of docs)
@@ -193,6 +237,8 @@ export function* escribirSolidos(
   const vaciar = () => w.lineas.splice(0).join("\n") + "\n";
   const estilos = new Map<string, string>();
   for (const [k, rgb] of Object.entries({
+    losa: [0.65, 0.68, 0.73],
+    terminal: [0.72, 0.82, 0.88],
     arquitectura: [0.84, 0.83, 0.77],
     estructura: [0.42, 0.52, 0.61],
     fria: [0.06, 0.46, 0.88],
@@ -223,19 +269,48 @@ export function* escribirSolidos(
   yield cabecera({ id }).join("\n") + "\n" + vaciar();
   const grupos = new Map(docs.map((d) => [d.id, [] as string[]]));
   let serie = 0;
+  const puertos = new Map<string, string[]>();
   for (const [i, m] of modelos.entries()) {
     const contenedor: string[] = [];
     for (const p of m.piezas) {
-      const clave = "pieza-" + ++serie,
-        tubo = p.clase === "IFCPIPESEGMENT";
-      const dir = add("IFCDIRECTION((" + [(p.u - p.x) / largo(p), (p.v - p.y) / largo(p), 0].map(num).join(",") + "))");
-      const perfil = tubo
-        ? add("IFCCIRCLEPROFILEDEF(.AREA.,$," + ejePerfil + "," + num(p.ancho / 2) + ")")
-        : add("IFCRECTANGLEPROFILEDEF(.AREA.,$," + ejePerfil + "," + num(largo(p)) + "," + num(p.ancho) + ")");
-      const lugar = colocar(niveles[i].lPiso, tubo ? p.x : (p.x + p.u) / 2, tubo ? p.y : (p.y + p.v) / 2, p.z);
-      const orientacion = add(
-        "IFCAXIS2PLACEMENT3D(" + punto + "," + (tubo ? dir + "," + ejeZ : ejeZ + "," + dir) + ")",
+      serie++;
+      const clave = [
+        "pieza",
+        i,
+        p.doc.id,
+        p.h,
+        p.clase,
+        p.color,
+        ...[p.x, p.y, p.u, p.v, p.z].map((x) => Math.round(x * 1e5)),
+      ].join("/");
+      const tubo = p.clase === "IFCPIPESEGMENT",
+        red = !!p.puertos;
+      const dx = p.u - p.x,
+        dy = p.v - p.y;
+      const direccion = (v: number[]) => add("IFCDIRECTION((" + v.map(num).join(",") + "))");
+      const dir = tubo ? direccion([dx / p.alto, dy / p.alto, (p.zFin! - p.z) / p.alto]) : ejeZ;
+      const ref =
+        tubo && largo(p) > 0.00001
+          ? direccion([-dy / largo(p), dx / largo(p), 0])
+          : red
+            ? direccion([1, 0, 0])
+            : direccion([dx / largo(p), dy / largo(p), 0]);
+      let perfil: string;
+      if (p.perfil) {
+        const pts = p.perfil.map((q) => add("IFCCARTESIANPOINT((" + q.map(num).join(",") + "))"));
+        const curva = add("IFCPOLYLINE((" + [...pts, pts[0]].join(",") + "))");
+        perfil = add("IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$," + curva + ")");
+      } else
+        perfil = red
+          ? add("IFCCIRCLEPROFILEDEF(.AREA.,$," + ejePerfil + "," + num(p.ancho / 2) + ")")
+          : add("IFCRECTANGLEPROFILEDEF(.AREA.,$," + ejePerfil + "," + num(largo(p)) + "," + num(p.ancho) + ")");
+      const lugar = colocar(
+        niveles[i].lPiso,
+        red || p.perfil ? p.x : (p.x + p.u) / 2,
+        red || p.perfil ? p.y : (p.y + p.v) / 2,
+        p.z,
       );
+      const orientacion = add("IFCAXIS2PLACEMENT3D(" + punto + "," + dir + "," + ref + ")");
       const solido = add("IFCEXTRUDEDAREASOLID(" + perfil + "," + orientacion + "," + ejeZ + "," + num(p.alto) + ")");
       add("IFCSTYLEDITEM(" + solido + ",(" + estilos.get(p.color) + "),$)");
       const forma = add("IFCSHAPEREPRESENTATION(" + cuerpo + ",'Body','SweptSolid',(" + solido + "))");
@@ -253,10 +328,33 @@ export function* escribirSolidos(
           "," +
           texto(p.h) +
           "," +
-          (tubo ? ".RIGIDSEGMENT." : ".NOTDEFINED.") +
+          (p.tipo ? "." + p.tipo + "." : tubo ? ".RIGIDSEGMENT." : ".NOTDEFINED.") +
           ")",
       );
       contenedor.push(objeto);
+      if (p.puertos) {
+        const hijos = p.puertos.map(([x, y, z], j) => {
+          const redPuerto = p.redes?.[j] ?? p.color;
+          const sistema =
+            redPuerto === "fria" ? "DOMESTICCOLDWATER" : redPuerto === "caliente" ? "DOMESTICHOTWATER" : "SEWAGE";
+          const pos = colocar(lugar, x - p.x, y - p.y, z - p.z);
+          const puerto = add(
+            "IFCDISTRIBUTIONPORT(" +
+              g(clave + "/puerto/" + j) +
+              ",$,$,$,$," +
+              pos +
+              ",$,.NOTDEFINED.,.PIPE.,." +
+              sistema +
+              ".)",
+          );
+          const k = [sistema, ...[x, y, z + i * alto.altura].map((v) => Math.round(v * 1e5))].join("/");
+          const grupo = puertos.get(k) ?? [];
+          grupo.push(puerto);
+          puertos.set(k, grupo);
+          return puerto;
+        });
+        add("IFCRELNESTS(" + g(clave + "/red") + ",$,$,$," + objeto + ",(" + hijos.join(",") + "))");
+      }
       grupos.get(p.doc.id)!.push(objeto);
       pset(
         clave,
@@ -268,7 +366,22 @@ export function* escribirSolidos(
           ["Capa", textoLargo(p.capa)],
           ["Handle", textoLargo(p.h)],
           ["Criterio", textoLargo(p.criterio)],
-          [tubo ? "DiametroEstimado" : "Ancho", "IFCLENGTHMEASURE(" + num(p.ancho) + ")"],
+          [
+            p.clase === "IFCSANITARYTERMINAL"
+              ? "Ancho"
+              : p.perfil
+                ? "EspesorEstimado"
+                : red
+                  ? "DiametroEstimado"
+                  : "Ancho",
+            "IFCLENGTHMEASURE(" + num(p.ancho) + ")",
+          ],
+          ...(tubo
+            ? ([
+                ["CotaFinalLocal", "IFCLENGTHMEASURE(" + num(p.zFin!) + ")"],
+                ["Desnivel", "IFCLENGTHMEASURE(" + num(p.zFin! - p.z) + ")"],
+              ] as [string, string][])
+            : []),
           ["CotaLocal", "IFCLENGTHMEASURE(" + num(p.z) + ")"],
         ],
       );
@@ -284,6 +397,8 @@ export function* escribirSolidos(
         ")",
     );
   }
+  for (const [k, par] of puertos)
+    if (par.length === 2) add("IFCRELCONNECTSPORTS(" + g("conexion/" + k) + ",$,$,$," + par.join(",") + ",$)");
   for (const d of docs) {
     const grupo = add("IFCGROUP(" + g("grupo-" + d.id) + ",$," + texto(d.nombre) + ",$,$)");
     add(

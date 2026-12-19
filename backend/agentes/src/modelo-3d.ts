@@ -1,3 +1,4 @@
+import { leerArtefactos } from "./terminales-3d";
 import { aMetros } from "./expediente";
 import { ErrorPlanoIfc, federar } from "./federacion";
 import { BasesProyecto, unidadProyecto } from "./proyecto-ifc";
@@ -8,7 +9,7 @@ export const disciplinas = ["arquitectura", "estructura", "agua", "alcantarillad
 export type Disciplina = (typeof disciplinas)[number];
 export type Documento3d = { id: string; nombre: string; rol: Disciplina };
 export type Tramo = { doc: Documento3d; capa: string; h: string; x: number; y: number; u: number; v: number };
-type Planta = { x: number; y: number; ancho: number; fondo: number; tipo: boolean; tramos: Tramo[] };
+import { contornos, recoger, type Planta } from "./evidencia-3d";
 const muro = /muro|wall|tabiq|partition/i;
 
 export function entrepiso(textos: PlanoExtraccion["textos"], manual?: number) {
@@ -29,6 +30,7 @@ export function entrepiso(textos: PlanoExtraccion["textos"], manual?: number) {
 }
 
 function admite(rol: Disciplina, c: string) {
+  if (rol === "alcantarillado" && /^T[-_](alcant|sanit|sewer|desag)/i.test(c)) return false;
   if (/cota|texto|text|simbolog|detalle|isom[eé]tr|refuer|\bref\b|eje|elect|enchuf|cable|canaliz/i.test(c))
     return false;
   if (rol === "arquitectura") return muro.test(c);
@@ -62,6 +64,7 @@ export async function* modelo3d(
   const registro = new BasesProyecto(),
     plantas: Planta[] = [],
     pendientes: Documento3d[] = [];
+  const perfiles = contornos(docs[0], a.x, f);
   let total = 0;
   for (const segunda of [false, true]) {
     for (const doc of segunda ? pendientes : docs.slice(1)) {
@@ -102,9 +105,13 @@ export async function* modelo3d(
           const tipo = a.x.textos.some(
             (t) => /^(?:PISO|PLANTA)\s+TIPO\b/i.test(t.texto.trim()) && t.x >= x && t.x <= u && t.y >= y && t.y <= v,
           );
-          planta = { x, y, ancho, fondo, tipo, tramos: [] };
+          planta = { x, y, ancho, fondo, tipo, tramos: [], marcas: [], rotulos: [] };
+          planta.artefactos = leerArtefactos(planta, a.x, docs[0], f);
           plantas.push(planta);
         }
+        if (doc.rol === "estructura") {
+          if (r) perfiles.push(...contornos(doc, b.x, r.escala * f));
+        } else recoger(planta, b.x, doc, r, puntos, f);
         for (const e of par.x.entidades) {
           const fuente = par.fuentes.get(e.c)!,
             base = fuente.version === a.id;
@@ -127,7 +134,7 @@ export async function* modelo3d(
               u: (g.p[k] - planta.x) * f,
               v: (g.p[k + 1] - planta.y) * f,
             };
-            if (Math.hypot(t.x - t.u, t.y - t.v) < (tubo ? 0.08 : 0.25)) continue;
+            if (Math.hypot(t.x - t.u, t.y - t.v) < (tubo ? 0.02 : 0.25)) continue;
             if (++total > 10000)
               throw new ErrorPlanoIfc("Demasiados segmentos para el modelo 3D. Divide por sectores.");
             planta.tramos.push(t);
@@ -161,5 +168,5 @@ export async function* modelo3d(
     if (comunes.size < 12 || comunes.size < ref.size * 0.35)
       throw new ErrorPlanoIfc("Sin suficientes muros comunes para apilar las plantas.");
   }
-  yield* escribirSolidos(id, nombre, docs, plantas, alto, seleccion);
+  yield* escribirSolidos(id, nombre, docs, plantas, alto, seleccion, perfiles);
 }
