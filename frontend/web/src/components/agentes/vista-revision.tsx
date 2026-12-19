@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 
 import { detenerRevision, enCurso, NOMBRE, ROLES, urlIfc } from "@/api/agentes";
@@ -10,10 +11,17 @@ import { Migas } from "@/components/archivos/migas";
 import { boton, cx, FilasEsqueleto, MensajeError, Tarjeta } from "@/components/ui";
 import { COLOR, ESTADO_AGENTE, PildoraRevision, SEVERIDAD } from "./estado";
 
+// three y web-ifc solo se descargan al abrir una revisión terminada.
+const VisorIfc = dynamic(() => import("./visor-ifc").then((m) => m.VisorIfc), {
+  ssr: false,
+  loading: () => <div className="lienzo h-120" />,
+});
+
 /** Una revisión en vivo: los agentes, su conversación y las observaciones. */
 export function VistaRevision({ pid, rid }: { pid: string; rid: string }) {
   const { data: rev, error, mutate } = useRevision(rid);
   const [filtro, setFiltro] = useState<Rol | "todas">("todas");
+  const [seleccion, setSeleccion] = useState<string | null>(null);
 
   if (error) {
     return (
@@ -70,6 +78,12 @@ export function VistaRevision({ pid, rid }: { pid: string; rid: string }) {
         ))}
       </div>
 
+      {!vivo && (
+        <Tarjeta titulo="Modelo IFC">
+          <VisorIfc url={urlIfc(rid)} observaciones={observaciones} seleccion={seleccion} onSeleccion={setSeleccion} />
+        </Tarjeta>
+      )}
+
       {rev.resumen && (
         <Tarjeta titulo="Resumen del orquestador">
           <pre className="max-w-prose whitespace-pre-wrap p-4 font-sans text-cuerpo text-texto">{rev.resumen}</pre>
@@ -99,7 +113,7 @@ export function VistaRevision({ pid, rid }: { pid: string; rid: string }) {
           ) : (
             <ul className="max-h-160 divide-y divide-borde overflow-auto">
               {observaciones.map((o) => (
-                <TarjetaObservacion key={o.id} o={o} />
+                <TarjetaObservacion key={o.id} o={o} elegida={o.id === seleccion} onElegir={() => setSeleccion(o.id === seleccion ? null : o.id)} />
               ))}
             </ul>
           )}
@@ -191,9 +205,13 @@ function Conversacion({ mensajes, vivo }: { mensajes: Mensaje[]; vivo: boolean }
 
 const POSTURA = { de_acuerdo: "De acuerdo", objeta: "Objeta", interferencia: "Interferencia" } as const;
 
-function TarjetaObservacion({ o }: { o: Observacion }) {
+function TarjetaObservacion({ o, elegida, onElegir }: { o: Observacion; elegida: boolean; onElegir: () => void }) {
+  const fila = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (elegida) fila.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [elegida]);
   return (
-    <li className="space-y-1.5 px-4 py-3">
+    <li ref={fila} onClick={onElegir} className={cx("cursor-pointer space-y-1.5 px-4 py-3", elegida ? "bg-acento-fondo" : "hover:bg-superficie-2")}>
       <div className="flex flex-wrap items-center gap-2">
         <Punto autor={o.rol} />
         <span className="font-mono text-meta text-texto-3">{o.id}</span>
