@@ -47,6 +47,7 @@ export async function* modelo3d(
   unidad?: string,
   altura?: number,
   anclas = new Map<string, number[]>(),
+  geometria = false,
 ) {
   if (
     docs.length !== 4 ||
@@ -168,5 +169,5 @@ export async function* modelo3d(
     if (comunes.size < 12 || comunes.size < ref.size * 0.35)
       throw new ErrorPlanoIfc("Sin suficientes muros comunes para apilar las plantas.");
   }
-  yield* escribirSolidos(id, nombre, docs, plantas, alto, seleccion, perfiles);
+  yield* escribirSolidos(id, nombre, docs, plantas, alto, seleccion, perfiles, geometria);
 }

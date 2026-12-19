@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { Documento } from "@/api/archivos-tipos";
 import { boton, campo } from "@/components/ui";
+import { Interferencias3d } from "./interferencias-3d";
 
 const roles = [
   ["arquitectura", "Arquitectura", /arquitect|\barq\b/i],
@@ -26,13 +27,15 @@ export function DescargaModelo3d({ pid, planos }: { pid: string; planos: Documen
     return { rol, label, id: opciones.some((d) => d.ultima_version.id === id) ? id : "" };
   });
   const completos = seleccion.every((p) => p.id) && new Set(seleccion.map((p) => p.id)).size === roles.length;
+  const params = new URLSearchParams({ altura, unidad });
+  for (const { rol, id } of seleccion) params.set(rol, id);
+  const base = "/api/agentes/proyectos/" + encodeURIComponent(pid);
+  const url = base + "/solidos-3d.json?" + params;
   const descargar = async () => {
     setCargando(true);
     setEstado("");
     try {
-      const params = new URLSearchParams({ altura, unidad });
-      for (const { rol, id } of seleccion) params.set(rol, id);
-      const res = await fetch("/api/agentes/proyectos/" + encodeURIComponent(pid) + "/modelo-3d.ifc?" + params);
+      const res = await fetch(base + "/modelo-3d.ifc?" + params);
       if (!res.ok) throw new Error((await res.json()).error || "No se pudo preparar el modelo.");
       const blob = await res.blob();
       if (!(await blob.slice(-64).text()).includes("END-ISO-10303-21;"))
@@ -117,6 +120,7 @@ export function DescargaModelo3d({ pid, planos }: { pid: string; planos: Documen
           {cargando ? "Generando sólidos…" : "Descargar modelo 3D IFC"}
         </button>
         <p role="status">{!completos ? "Falta elegir cuatro versiones diferentes." : estado}</p>
+        <Interferencias3d key={url} url={url} bloqueado={!completos || cargando} />
       </div>
     </details>
   );

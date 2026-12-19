@@ -74,9 +74,10 @@ async function manejar(req: Request, env: Env): Promise<Response> {
     return json(ROLES.map(rol => ({ rol, texto: planoParaRol(x, rol) })));
   }
 
-  if (a === "proyectos" && id && (b === "proyecto.ifc" || b === "modelo-3d.ifc") && !c && m === "GET") {
+  if (a === "proyectos" && id && (b === "proyecto.ifc" || b === "modelo-3d.ifc" || b === "solidos-3d.json") && !c && m === "GET") {
     const proyecto = await leerProyecto(env.FILES, id);
-    const es3d = b === "modelo-3d.ifc";
+    const geometria = b === "solidos-3d.json";
+    const es3d = b === "modelo-3d.ifc" || geometria;
     const principal = url.searchParams.get(es3d ? "arquitectura" : "principal");
     const unidad = url.searchParams.get("unidad") || undefined;
     if (unidad && !["mm","cm","m"].includes(unidad)) throw new ErrorHttp(400,"Unidad IFC no válida");
@@ -108,7 +109,7 @@ async function manejar(req: Request, env: Env): Promise<Response> {
     const leer = (vid: string) => leerExtraccion(env.FILES, vid);
     const altura = url.searchParams.get("altura");
     const partesIfc = es3d
-      ? modelo3d(id, proyecto.nombre, seleccion, leer, unidad, altura ? Number(altura) : undefined, anclas)
+      ? modelo3d(id, proyecto.nombre, seleccion, leer, unidad, altura ? Number(altura) : undefined, anclas, geometria)
       : proyectoIfc(id, proyecto.nombre, docs, leer, unidad, anclas);
     const encoder = new TextEncoder();
     const primero = await partesIfc.next();
@@ -120,7 +121,7 @@ async function manejar(req: Request, env: Env): Promise<Response> {
         else controller.enqueue(encoder.encode(parte.value));
       },
       async cancel() { await partesIfc.return(undefined); },
-    }), {headers:{"content-type":"application/x-step","content-disposition":'attachment; filename="'+b+'"', "cache-control":"no-store"}});
+    }), {headers:{"content-type":geometria ? "application/json" : "application/x-step","content-disposition":'attachment; filename="'+b+'"', "cache-control":"no-store"}});
   }
 
   if (a === "proyectos" && id && b === "contextos") {

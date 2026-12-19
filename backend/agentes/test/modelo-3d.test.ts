@@ -14,7 +14,7 @@ const documento = (c: string, y: number): PlanoExtraccion => ({
   ...plano,
   entidades: [{ h: "h", t: "LINE", c, geo: { k: "l", p: [1200, y, 3000, y] } }],
 });
-async function descargar(query: string) {
+async function descargar(query: string, recurso = "modelo-3d.ifc") {
   const planos: Record<string, PlanoExtraccion> = {
     a: plano,
     b: documento("Est-Vigas", 1100),
@@ -41,7 +41,7 @@ async function descargar(query: string) {
     },
   } as unknown as Env;
   const respuesta = await worker.fetch(
-    new Request("https://test/api/agentes/proyectos/demo/modelo-3d.ifc?" + query),
+    new Request("https://test/api/agentes/proyectos/demo/" + recurso + "?" + query),
     env,
   );
   return { respuesta, lecturas, body: await respuesta.text() };
@@ -59,6 +59,22 @@ it("genera sólidos 3D con cuatro fuentes y no lee los demás planos", async () 
   expect(body).toContain("IFCCIRCLEPROFILEDEF");
   expect(body).not.toContain("IFCANNOTATION");
   expect(body.trim().endsWith("END-ISO-10303-21;")).toBe(true);
+});
+it("comparte GUID, versiones y puertos entre los sólidos de revisión y el IFC", async () => {
+  const q = parametros + manual;
+  const ifc = await descargar(q);
+  const res = await descargar(q, "solidos-3d.json");
+  expect(res.respuesta.headers.get("content-type")).toBe("application/json");
+  const piezas = JSON.parse(res.body);
+  expect(piezas.length).toBeGreaterThanOrEqual(4);
+  for (const p of piezas) {
+    expect(ifc.body).toContain(p.clase + "('" + p.guid + "'");
+    expect(["a", "b", "c", "d"]).toContain(p.doc.id);
+    if (p.clase === "IFCPIPESEGMENT") expect(p.puertos).toHaveLength(2);
+  }
+  const externa = await descargar(q.replace("agua=c", "agua=externo"), "solidos-3d.json");
+  expect(externa.respuesta.status).toBe(422);
+  expect(externa.lecturas).toEqual([]);
 });
 it.each(["c=e", "c=f", "c=a", "c=externo"])("rechaza versiones no aptas %s antes de leer geometrías", async (v) => {
   const { respuesta, lecturas } = await descargar(parametros.replace("agua=c", "agua=" + v.slice(2)));

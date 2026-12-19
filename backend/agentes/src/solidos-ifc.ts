@@ -191,6 +191,7 @@ export function* escribirSolidos(
   alto: { altura: number; criterio: string },
   unidad: { unidad: string; motivo: string },
   perfiles: Contorno[] = [],
+  geometria = false,
 ) {
   const listas = plantas.map((p, i) => {
     const h = huella(p, perfiles);
@@ -233,6 +234,24 @@ export function* escribirSolidos(
     nombre,
     modelos.slice(1).map((m, i) => ({ nombre: m.nombre, z: (i + 1) * alto.altura })),
   );
+  const identidad = (p: Pieza, i: number) =>
+    ["pieza", i, p.doc.id, p.h, p.clase, p.color, ...[p.x, p.y, p.u, p.v, p.z].map((x) => Math.round(x * 1e5))].join(
+      "/",
+    );
+  if (geometria) {
+    yield "[";
+    let primero = true;
+    for (const [i, m] of modelos.entries())
+      for (const p of m.piezas) {
+        yield (
+          (primero ? "" : ",") +
+          JSON.stringify({ ...p, guid: g(identidad(p, i)).slice(1, -1), nivel: i, base: i * alto.altura })
+        );
+        primero = false;
+      }
+    yield "]";
+    return;
+  }
   const add = (s: string) => w.agregar(s);
   const vaciar = () => w.lineas.splice(0).join("\n") + "\n";
   const estilos = new Map<string, string>();
@@ -274,15 +293,7 @@ export function* escribirSolidos(
     const contenedor: string[] = [];
     for (const p of m.piezas) {
       serie++;
-      const clave = [
-        "pieza",
-        i,
-        p.doc.id,
-        p.h,
-        p.clase,
-        p.color,
-        ...[p.x, p.y, p.u, p.v, p.z].map((x) => Math.round(x * 1e5)),
-      ].join("/");
+      const clave = identidad(p, i);
       const tubo = p.clase === "IFCPIPESEGMENT",
         red = !!p.puertos;
       const dx = p.u - p.x,
