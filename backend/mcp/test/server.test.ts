@@ -193,13 +193,30 @@ describe("comparar_versiones", () => {
   });
 });
 
+describe("detect_choques", () => {
+  test("revisa la última versión procesada y devuelve choques, no geometría", async () => {
+    const { datos, texto } = await llamar("detect_choques", { documento: "d-plano" });
+    expect(datos.version).toBe(2);
+    expect(datos.revisados).toEqual({ cuerpos: 0, fierros: 0, tuberias: 0 });
+    expect(datos.choques).toBe(0);
+    expect(datos.resumen).toEqual({ grave: 0, medio: 0, agudo: 0 });
+    expect(datos.grupos).toEqual({ total: 0, truncado: false, items: [] });
+    expect(texto).not.toContain("geo");
+  });
+
+  test("una norma o una expresión inválida se explican al modelo", async () => {
+    expect((await llamar("detect_choques", { documento: "d-norma" })).texto).toContain("no un plano");
+    const r = await llamar("detect_choques", { documento: "d-plano", capas_fierro: "(" });
+    expect(r.error).toBe(true);
+    expect(r.texto).toContain("expresión regular");
+  });
+});
+
 describe("sin construir y sin conexión", () => {
-  test("detect_choques y cubicacion avisan que no están implementadas", async () => {
-    for (const name of ["detect_choques", "cubicacion"]) {
-      const r = await llamar(name, { documento: "d-plano" });
-      expect(r.error).toBe(true);
-      expect(r.texto).toContain("no está implementada");
-    }
+  test("cubicacion avisa que no está implementada", async () => {
+    const r = await llamar("cubicacion", { documento: "d-plano" });
+    expect(r.error).toBe(true);
+    expect(r.texto).toContain("no está implementada");
   });
 
   test("sin el binding FILES, las tools de lectura lo dicen", async () => {

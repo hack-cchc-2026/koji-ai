@@ -69,6 +69,7 @@ export interface EntidadPlano {
   g: string;          // huella de la geometría y propiedades (para detectar cambios)
   b: [number, number, number, number] | null; // caja: minx, miny, maxx, maxy
   geo?: Geo;          // solo tipos dibujables
+  partes?: Geo[];     // solo INSERT: geometría del bloque en coordenadas del dibujo
 }
 
 export interface PlanoExtraccion {
