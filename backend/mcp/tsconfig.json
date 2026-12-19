@@ -10,5 +10,7 @@
     "skipLibCheck": true,
     "isolatedModules": true
   },
-  "include": ["src", "test"]
+  "include": ["src", "test"],
+  // El host de prueba corre en el navegador: lo revisa test/host/tsconfig.json.
+  "exclude": ["test/host"]
 }
