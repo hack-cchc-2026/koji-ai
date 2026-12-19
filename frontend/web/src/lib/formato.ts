@@ -2,8 +2,22 @@ import type { TipoDocumento } from "@/api/archivos-tipos";
 
 export function formatoBytes(n: number): string {
   if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+  if (n < 1024 * 1024) return `${numero(n / 1024, 1)} KB`;
+  return `${numero(n / 1024 / 1024, 1)} MB`;
+}
+
+/** "1 plano", "3 planos". El plural va explícito cuando no es solo agregar "s". */
+export const plural = (n: number, uno: string, varios = `${uno}s`) => (n === 1 ? uno : varios);
+
+/**
+ * El error del procesador dicho con palabras: qué pasó y qué hacer. Los mensajes técnicos de
+ * LibreDWG (en inglés) se traducen; el resto pasa tal cual.
+ */
+export function errorLegible(mensaje: string | null | undefined): string {
+  if (!mensaje) return "No se pudo procesar este archivo. Prueba reprocesarlo; si sigue, avisa al equipo.";
+  if (/memory|wasm|failed to decode|no se pudo leer el dwg/i.test(mensaje))
+    return "No pudimos abrir este DWG: es demasiado pesado o complejo para leerlo. Prueba guardarlo como DXF, o quitarle las referencias externas y el espacio papel, y súbelo de nuevo.";
+  return mensaje;
 }
 
 const rtf = new Intl.RelativeTimeFormat("es-CL", { numeric: "auto" });

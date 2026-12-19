@@ -32,7 +32,13 @@ export function VistaContextos({ pid }: { pid: string }) {
           y en un bloque marcado que se conserva al regenerar.
         </p>
       </div>
-      {error && <MensajeError error={error} />}
+      {error && (
+        <MensajeError error={error} servicio="agentes">
+          <button type="button" onClick={() => mutate()} className="font-medium text-acento hover:underline">Reintentar</button>
+          <Link href={`/proyectos/${pid}`} className="text-acento hover:underline">← Volver al proyecto</Link>
+          <span className="text-texto-2">Los contextos se generan al iniciar una revisión; sin el servicio de agentes no se pueden mostrar.</span>
+        </MensajeError>
+      )}
       {isLoading ? (
         <FilasEsqueleto filas={6} />
       ) : (
@@ -97,7 +103,7 @@ function EditorContexto({ pid, rol, contexto, alGuardar }: { pid: string; rol: R
             {contexto.actualizado_por ? ` por ${contexto.actualizado_por}` : ""}.
           </p>
         )}
-        {error != null && <MensajeError error={error} />}
+        {error != null && <MensajeError error={error} servicio="agentes" />}
       </div>
     </Tarjeta>
   );

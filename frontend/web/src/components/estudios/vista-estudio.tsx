@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef } from "react";
 
 import type { Caso, Criterio, EstudioDetalle, Evento, ProyectoEstudio } from "@/api/estudios-tipos";
@@ -17,7 +18,9 @@ export function VistaEstudio({ eid }: { eid: string }) {
   if (error) {
     return (
       <main className="mx-auto w-full max-w-pagina flex-1 px-4 py-6 sm:px-6">
-        <MensajeError error={error} />
+        <MensajeError error={error} servicio="agentes">
+          <Link href="/estudios" className="text-acento hover:underline">← Volver a Estudios</Link>
+        </MensajeError>
       </main>
     );
   }
@@ -174,7 +177,7 @@ function ResultadoEstudio({ e }: { e: EstudioDetalle }) {
             ))}
             {r.evidencia_descartada.length > 0 && (
               <li className="text-aviso">
-                Koji descartó {r.evidencia_descartada.length === 1 ? "1 referencia a un caso que no estaba registrado" : `${r.evidencia_descartada.length} referencias a casos que no estaban registrados`}:{" "}
+                Muzubi descartó {r.evidencia_descartada.length === 1 ? "1 referencia a un caso que no estaba registrado" : `${r.evidencia_descartada.length} referencias a casos que no estaban registrados`}:{" "}
                 <span className="font-mono">{r.evidencia_descartada.join(", ")}</span>
               </li>
             )}

@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { EntidadPlano, Geo, GrupoChoque, NivelChoque, PlanoExtraccion, ZonaCambio } from "@/api/archivos-tipos";
 import { cx } from "@/components/ui";
 import { numero } from "@/lib/formato";
+import { recto } from "@/lib/cad";
 
 /**
  * Lienzo CAD: dibuja las entidades del plano en un <canvas>, desde la extracción (no desde una
@@ -55,6 +56,17 @@ interface Props {
   cargandoChoques?: boolean;
   /** Total de choques si `choques` viene recortado (la API manda hasta 200, graves primero). */
   totalChoques?: number;
+  /** Conteo real de cada nivel, aunque `choques` venga recortado. */
+  choquesPorNivel?: Record<NivelChoque, number>;
+  /**
+   * Capa de interfaz sobre el plano (p. ej. los agentes de una revisión). Recibe cómo pasar
+   * coordenadas del dibujo a píxeles del lienzo y se vuelve a dibujar con cada cambio de vista.
+   */
+  capa?: (aPantalla: (x: number, y: number) => [number, number], tam: { w: number; h: number }) => ReactNode;
+  /** Solo el dibujo, sin herramientas, barra de estado, panel ni mapa (vista chica). */
+  compacto?: boolean;
+  /** El mapa del plano parte abierto (por defecto) o cerrado. */
+  mapaAbierto?: boolean;
 }
 
 // ---------- Colores ACI (AutoCAD Color Index) ----------
@@ -233,16 +245,26 @@ function indice(es: EntidadPlano[], c: Caja) {
   };
 }
 
-const COLOR_NIVEL: Record<NivelChoque, string> = { grave: "#f2777a", medio: "#e8e8e8", agudo: "#8a9099" };
+/** Tokens de cada nivel (DESIGN.md): rojo para grave, ámbar de conflicto para medio, gris para leve. */
+const TOKEN_NIVEL: Record<NivelChoque, string> = { grave: "--color-peligro", medio: "--color-aviso", agudo: "--color-texto-2" };
+const TEXTO_NIVEL: Record<NivelChoque, string> = { grave: "text-peligro", medio: "text-aviso", agudo: "text-texto-2" };
+const FONDO_NIVEL: Record<NivelChoque, string> = { grave: "bg-peligro", medio: "bg-aviso", agudo: "bg-texto-2" };
+const BORDE_NIVEL: Record<NivelChoque, string> = { grave: "border-peligro", medio: "border-aviso", agudo: "border-texto-2" };
+/** "agudo" se leía como más grave que "medio": en pantalla es "leve". La API sigue diciendo "agudo". */
+export const NOMBRE_NIVEL: Record<NivelChoque, string> = { grave: "grave", medio: "medio", agudo: "leve" };
 const ORDEN: Record<NivelChoque, number> = { grave: 0, medio: 1, agudo: 2 };
 const DISCIPLINA: Record<string, string> = {
   estructura: "Estructura", sanitaria: "Sanitaria", electrica: "Eléctrica", clima: "Clima", gas: "Gas", arquitectura: "Arquitectura", otra: "Sin disciplina",
 };
 
 function PanelChoques({
-  choques, cargando, nivelesOff, alCambiarNivel, elegido, alElegir,
+  choques, porNivel, total, unidades, cargando, nivelesOff, alCambiarNivel, elegido, alElegir,
 }: {
+  unidades: string;
   choques?: GrupoChoque[];
+  /** Conteo real por nivel: `choques` viene recortado a 200. */
+  porNivel?: Record<NivelChoque, number>;
+  total?: number;
   cargando: boolean;
   nivelesOff: Set<NivelChoque>;
   alCambiarNivel: (n: NivelChoque) => void;
@@ -252,7 +274,8 @@ function PanelChoques({
   if (!choques) {
     return <p className="px-3 py-4 text-meta text-texto-2">{cargando ? "Buscando choques en el plano…" : "No se pudieron calcular los choques."}</p>;
   }
-  const cuenta = (n: NivelChoque) => choques.filter((g) => g.nivel === n).length;
+  const cuenta = (n: NivelChoque) => porNivel?.[n] ?? choques.filter((g) => g.nivel === n).length;
+  const recortado = total != null && total > choques.length;
   const lista = choques.map((g, i) => ({ g, i })).filter(({ g }) => !nivelesOff.has(g.nivel));
   const pos = elegido == null ? -1 : lista.findIndex((x) => x.i === elegido);
   const ir = (d: number) => lista.length && alElegir(lista[(pos + d + lista.length) % lista.length].i);
@@ -267,14 +290,19 @@ function PanelChoques({
               type="button"
               aria-pressed={on}
               onClick={() => alCambiarNivel(n)}
-              className={cx("flex flex-1 items-center justify-center gap-1.5 border px-1.5 py-1 font-mono text-rotulo uppercase", on ? "border-borde-fuerte text-texto" : "border-borde text-texto-3 line-through")}
+              className={cx("flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap border px-1.5 py-1 font-mono text-rotulo uppercase", on ? "border-borde-fuerte text-texto" : "border-borde text-texto-3 line-through")}
             >
-              <span className="size-2 rounded-full" style={{ background: on ? COLOR_NIVEL[n] : "transparent", outline: `1px solid ${COLOR_NIVEL[n]}` }} aria-hidden />
-              {n} {cuenta(n)}
+              <span className={cx("size-2 shrink-0 border", BORDE_NIVEL[n], on && FONDO_NIVEL[n])} aria-hidden />
+              {NOMBRE_NIVEL[n]} {numero(cuenta(n))}
             </button>
           );
         })}
       </div>
+      {recortado && (
+        <p className="border-b border-borde px-3 py-1.5 text-rotulo text-texto-3">
+          Se listan los {numero(choques.length)} más graves de {numero(total)}.
+        </p>
+      )}
       {lista.length === 0 ? (
         <p className="px-3 py-4 text-meta text-texto-2">{choques.length ? "Ningún choque con los niveles elegidos." : "No se encontraron choques en este plano."}</p>
       ) : (
@@ -285,21 +313,22 @@ function PanelChoques({
                 type="button"
                 onClick={() => alElegir(i)}
                 aria-current={elegido === i}
-                className={cx("block w-full px-3 py-2 text-left hover:bg-superficie-2", elegido === i && "bg-superficie-2 shadow-[inset_2px_0_0_var(--color-acento)]")}
+                className={cx("block w-full border-l-2 px-3 py-2 text-left hover:bg-superficie-2", elegido === i ? "border-acento bg-superficie-2" : "border-transparent")}
               >
-                <span className="flex items-center gap-1.5 font-mono text-rotulo font-bold uppercase" style={{ color: COLOR_NIVEL[g.nivel] }}>
-                  {g.nivel}
-                  {g.choques > 1 && <span className="font-normal text-texto-3">· {g.choques} piezas</span>}
+                <span className={cx("flex items-center gap-1.5 font-mono text-rotulo font-bold uppercase", TEXTO_NIVEL[g.nivel])}>
+                  {NOMBRE_NIVEL[g.nivel]}
+                  {g.choques > 1 && <span className="font-normal normal-case text-texto-3">· {numero(g.choques)} piezas</span>}
+                  {g.area != null && <span className="ml-auto font-normal normal-case text-texto-3">{numero(g.area, 2)} {unidades}²</span>}
                 </span>
-                <span className="block truncate font-mono text-rotulo text-texto">{g.a.capa}</span>
-                <span className="block truncate font-mono text-rotulo text-texto-2">× {g.b.capa}</span>
+                <span className="block truncate font-mono text-rotulo text-texto" title={g.a.capa}>{g.a.capa}</span>
+                <span className="block truncate font-mono text-rotulo text-texto-2" title={g.b.capa}>× {g.b.capa}{g.a.capa === g.b.capa && <span className="text-texto-3"> (misma capa)</span>}</span>
               </button>
             </li>
           ))}
         </ol>
       )}
       <div className="flex items-center justify-between border-t border-borde px-1 py-1">
-        <button type="button" className="px-2 py-1 text-meta text-texto-2 hover:text-texto" onClick={() => ir(-1)}>← Anterior</button>
+        <button type="button" className="px-2 py-1 text-meta text-texto-2 hover:text-texto" onClick={() => ir(-1)} title="Choque anterior (K)">← Anterior</button>
         <span className="font-mono text-rotulo text-texto-3">{pos < 0 ? "—" : pos + 1} de {lista.length}</span>
         <button type="button" className="px-2 py-1 text-meta text-texto-2 hover:text-texto" onClick={() => ir(1)}>Siguiente →</button>
       </div>
@@ -310,10 +339,63 @@ function PanelChoques({
 const TONO_ZONA = (z: ZonaCambio) =>
   z.modificadas >= z.agregadas && z.modificadas >= z.eliminadas ? "bg-diff-modificado" : z.eliminadas >= z.agregadas ? "bg-diff-eliminado" : "bg-diff-agregado";
 
+/** Zonas con cambios (comparación): lista con anterior y siguiente. N y Shift+N también recorren. */
+function PanelZonas({ zonas, elegida, alElegir }: { zonas: ZonaCambio[]; elegida: number | null; alElegir: (i: number) => void }) {
+  const ir = (d: number) => alElegir(elegida == null ? (d > 0 ? 0 : zonas.length - 1) : (elegida + d + zonas.length) % zonas.length);
+  return (
+    <>
+      <ol className="flex-1 divide-y divide-borde overflow-auto">
+        {zonas.map((z, i) => (
+          <li key={i}>
+            <button
+              type="button"
+              onClick={() => alElegir(i)}
+              aria-current={elegida === i}
+              className={cx("flex w-full gap-3 border-l-2 px-3 py-2.5 text-left hover:bg-superficie-2", elegida === i ? "border-acento bg-superficie-2" : "border-transparent")}
+            >
+              <span className={cx("mt-0.5 grid size-6 shrink-0 place-items-center font-mono text-rotulo font-semibold text-sobre-claro", TONO_ZONA(z))}>{i + 1}</span>
+              <span className="min-w-0 flex-1">
+                {/* En palabras: «1 modificado», no «~1» */}
+                <span className="flex flex-wrap gap-x-2 text-meta">
+                  {z.eliminadas > 0 && <span className="text-diff-eliminado">{numero(z.eliminadas)} {z.eliminadas === 1 ? "eliminado" : "eliminados"}</span>}
+                  {z.modificadas > 0 && <span className="text-diff-modificado">{numero(z.modificadas)} {z.modificadas === 1 ? "modificado" : "modificados"}</span>}
+                  {z.agregadas > 0 && <span className="text-diff-agregado">{numero(z.agregadas)} {z.agregadas === 1 ? "agregado" : "agregados"}</span>}
+                </span>
+                <span className="block truncate text-meta text-texto-3" title={z.capas.join(" · ")}>
+                  {z.capas.length === 1 ? "en la capa " : "en las capas "}<span className="font-mono">{z.capas.join(" · ")}</span>
+                </span>
+              </span>
+            </button>
+          </li>
+        ))}
+      </ol>
+      <div className="flex items-center justify-between border-t border-borde px-1 py-1">
+        <button type="button" className="px-2 py-1 text-meta text-texto-2 hover:text-texto" onClick={() => ir(-1)} title="Zona anterior (Shift+N)">← Anterior</button>
+        <span className="font-mono text-rotulo text-texto-3">{elegida == null ? `${zonas.length} ${zonas.length === 1 ? "zona" : "zonas"}` : `${elegida + 1} de ${zonas.length}`}</span>
+        <button type="button" className="px-2 py-1 text-meta text-texto-2 hover:text-texto" onClick={() => ir(1)} title="Zona siguiente (N)">Siguiente →</button>
+      </div>
+    </>
+  );
+}
+
 type Herramienta = "mover" | "seleccionar" | "medir";
+type Pestana = "zonas" | "choques" | "capas";
+
+/** El canvas no entiende var(): las familias se leen ya resueltas del CSS. */
+function familias(el: Element) {
+  const cs = getComputedStyle(el);
+  return {
+    mono: cs.getPropertyValue("--font-mono").trim() || "ui-monospace, monospace",
+    sans: cs.getPropertyValue("--font-sans").trim() || "system-ui, sans-serif",
+  };
+}
+
+/** Elementos de interfaz sobre el lienzo (tarjetas, mapa, marcas): no seleccionan ni mueven el dibujo. */
+const SOBRE_LIENZO = "[data-sobre-lienzo], button, a, input";
+const esInterfaz = (t: EventTarget | null) => t instanceof Element && !!t.closest(SOBRE_LIENZO);
 
 export function LienzoCad({
-  entidades, capas, estiloDe, estilosOcultos = [], recintos = [], unidades, titulo, zonas = [], elegida = null, alElegir, alto = "h-[72vh] min-h-[480px]", capasAbiertas = true, choques, cargandoChoques = false, totalChoques,
+  entidades, capas, estiloDe, estilosOcultos = [], recintos = [], unidades, titulo, zonas = [], elegida = null, alElegir, alto = "h-[72vh] min-h-[480px]", capasAbiertas = true, choques, cargandoChoques = false, totalChoques, choquesPorNivel, capa, compacto = false, mapaAbierto = true,
 }: Props) {
   const marco = useRef<HTMLDivElement>(null);
   const lienzo = useRef<HTMLCanvasElement>(null);
@@ -323,8 +405,12 @@ export function LienzoCad({
   const [apagadas, setApagadas] = useState<Set<string>>(new Set());
   const [textos, setTextos] = useState(true);
   const [verRecintos, setVerRecintos] = useState(false);
-  const [panelCapas, setPanelCapas] = useState(capasAbiertas || choques !== undefined || cargandoChoques);
-  const [pestana, setPestana] = useState<"capas" | "choques">(choques !== undefined || cargandoChoques ? "choques" : "capas");
+  const conZonas = zonas.length > 0;
+  const conChoques = choques !== undefined || cargandoChoques;
+  const [panelCapas, setPanelCapas] = useState(capasAbiertas || conChoques || conZonas);
+  // Con varios lienzos en la página (p. ej. uno compacto), solo el grande escucha el teclado.
+  const [pestana, setPestana] = useState<Pestana>(conZonas ? "zonas" : conChoques ? "choques" : "capas");
+  const [verMapa, setVerMapa] = useState(mapaAbierto);
   const [nivelesOff, setNivelesOff] = useState<Set<NivelChoque>>(new Set());
   const [choqueSel, setChoqueSel] = useState<number | null>(null);
   const [filtroCapa, setFiltroCapa] = useState("");
@@ -333,6 +419,17 @@ export function LienzoCad({
   const [elegidaEnt, setElegidaEnt] = useState<number | null>(null);
   const [iman, setIman] = useState<Iman | null>(null);
   const [medida, setMedida] = useState<{ a: Punto; b: Punto | null } | null>(null);
+  // Shift: medir solo en horizontal o vertical, como el «orto» de AutoCAD.
+  const [orto, setOrto] = useState(false);
+  useEffect(() => {
+    const tecla = (e: KeyboardEvent) => e.key === "Shift" && setOrto(e.type === "keydown");
+    window.addEventListener("keydown", tecla);
+    window.addEventListener("keyup", tecla);
+    return () => {
+      window.removeEventListener("keydown", tecla);
+      window.removeEventListener("keyup", tecla);
+    };
+  }, []);
   const arrastre = useRef<{ x: number; y: number; v: Vista; movio: boolean } | null>(null);
 
   // ---- preparación (una vez por plano) ----
@@ -420,11 +517,23 @@ export function LienzoCad({
     [tam, inicial, sTodo],
   );
   const verTodo = useCallback(() => caja && setVista(encuadrar(caja, 1.04)), [caja, encuadrar]);
+  const elegirChoque = useCallback(
+    (i: number) => {
+      const g = choques?.[i];
+      if (!g) return;
+      setChoqueSel(i);
+      setElegidaEnt(null);
+      const ext = caja ? Math.max(caja[2] - caja[0], caja[3] - caja[1]) * 0.02 : 1;
+      setVista(encuadrar([g.punto[0] - ext, g.punto[1] - ext, g.punto[0] + ext, g.punto[1] + ext], 1));
+    },
+    [choques, caja, encuadrar],
+  );
 
   useEffect(() => {
     const el = marco.current;
     if (!el) return;
     const rueda = (e: WheelEvent) => {
+      if (e.target instanceof Element && e.target.closest("[data-sobre-lienzo]")) return;
       e.preventDefault();
       const r = el.getBoundingClientRect();
       zoomEn(Math.exp(-e.deltaY * 0.0018), e.clientX - r.left, e.clientY - r.top);
@@ -449,11 +558,16 @@ export function LienzoCad({
     const mundo = () => ctx.setTransform(dpr * vista.s, 0, 0, -dpr * vista.s, tx, ty);
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
+    const fam = familias(cv);
+    const css = getComputedStyle(cv);
+    const colorNivel = (n: NivelChoque) => css.getPropertyValue(TOKEN_NIVEL[n]).trim();
+    // Un estilo puede traer un token (`var(--color-…)`): el canvas necesita el valor resuelto.
+    const resolver = (c: string) => (c.startsWith("var(") ? css.getPropertyValue(c.slice(4, -1).split(",")[0].trim()).trim() : c);
 
     for (const l of lotes) {
       if (apagadas.has(l.capa) || ocultosEst.has(l.est.id)) continue;
       mundo();
-      ctx.strokeStyle = l.est.color;
+      ctx.strokeStyle = resolver(l.est.color);
       ctx.lineWidth = (l.est.ancho ?? 1) / vista.s;
       ctx.setLineDash(l.est.guion ? [6 / vista.s, 4 / vista.s] : []);
       ctx.stroke(l.path);
@@ -466,13 +580,13 @@ export function LienzoCad({
       ctx.textBaseline = "alphabetic";
       for (const l of lotes) {
         if (apagadas.has(l.capa) || ocultosEst.has(l.est.id) || !l.textos.length) continue;
-        ctx.fillStyle = l.est.color;
+        ctx.fillStyle = resolver(l.est.color);
         for (const t of l.textos) {
           const px = t.h * vista.s;
           if (px < 5) continue;
           const [x, y] = [(t.x - vista.cx) * vista.s + tam.w / 2, -(t.y - vista.cy) * vista.s + tam.h / 2];
           if (x < -400 || x > tam.w + 50 || y < -50 || y > tam.h + px) continue;
-          ctx.font = `${px}px var(--font-mono, ui-monospace), monospace`;
+          ctx.font = `${px}px ${fam.mono}`;
           const lineas = t.s.split("\n");
           lineas.forEach((ln, i) => ctx.fillText(ln, x, y + i * px * 1.25));
         }
@@ -489,11 +603,11 @@ export function LienzoCad({
       ctx.lineWidth = ancho / vista.s;
       ctx.stroke(p);
     };
-    const acento = getComputedStyle(cv).getPropertyValue("--color-acento").trim() || "#8fe3c8";
+    const acento = css.getPropertyValue("--color-acento").trim();
     resaltar(sobre, acento, 2);
     resaltar(elegidaEnt, acento, 3);
     const sel = choqueSel != null ? choques?.[choqueSel] : null;
-    if (sel) for (const h of [...sel.a.handles, ...sel.b.handles]) resaltar(porHandle.get(h) ?? null, COLOR_NIVEL[sel.nivel], 3);
+    if (sel) for (const h of [...sel.a.handles, ...sel.b.handles]) resaltar(porHandle.get(h) ?? null, colorNivel(sel.nivel), 3);
 
     // Miras de choques: tamaño fijo en pantalla; etiqueta solo si no hay demasiadas a la vista.
     if (visiblesChoque.length) {
@@ -505,7 +619,7 @@ export function LienzoCad({
       // agudos primero: los graves quedan encima
       enVista.sort((a, b) => ORDEN[b.g.nivel] - ORDEN[a.g.nivel]);
       for (const { g, i, x, y } of enVista) {
-        const c = COLOR_NIVEL[g.nivel];
+        const c = colorNivel(g.nivel);
         const r = g.nivel === "agudo" ? 5 : 8;
         ctx.strokeStyle = c;
         ctx.lineWidth = i === choqueSel ? 2.5 : 1.5;
@@ -521,9 +635,9 @@ export function LienzoCad({
         ctx.lineTo(x, y + r + 5);
         ctx.stroke();
         if (etiquetas && g.nivel !== "agudo") {
-          ctx.font = "700 11px var(--font-mono, ui-monospace), monospace";
+          ctx.font = `700 11px ${fam.mono}`;
           ctx.fillStyle = c;
-          ctx.fillText(g.nivel.toUpperCase(), x + r + 7, y - r - 1);
+          ctx.fillText(NOMBRE_NIVEL[g.nivel].toUpperCase(), x + r + 7, y - r - 1);
         }
       }
     }
@@ -537,13 +651,17 @@ export function LienzoCad({
         if (lado < 46) continue;
         const [x, y] = [(r.centro[0] - vista.cx) * vista.s + tam.w / 2, -(r.centro[1] - vista.cy) * vista.s + tam.h / 2];
         if (x < 0 || y < 0 || x > tam.w || y > tam.h) continue;
-        ctx.fillStyle = "rgba(143,227,200,.14)";
-        ctx.fillRect(x - 44, y - 18, 88, 34);
+        const etiqueta = r.etiqueta ?? "Recinto";
+        const medida = `${numero(r.area, 2)} ${unidades}²`;
+        ctx.font = `600 13px ${fam.sans}`;
+        const ancho = Math.max(ctx.measureText(etiqueta).width, (ctx.font = `11px ${fam.mono}`, ctx.measureText(medida).width)) + 16;
+        ctx.fillStyle = css.getPropertyValue("--color-acento-fondo").trim();
+        ctx.fillRect(x - ancho / 2, y - 18, ancho, 34);
         ctx.fillStyle = acento;
-        ctx.font = "600 12px var(--font-sans, system-ui)";
-        ctx.fillText(r.etiqueta ?? "Recinto", x, y - 3);
-        ctx.font = "11px var(--font-mono, ui-monospace)";
-        ctx.fillText(`${numero(r.area, 2)} ${unidades}²`, x, y + 11);
+        ctx.font = `600 13px ${fam.sans}`;
+        ctx.fillText(etiqueta, x, y - 3);
+        ctx.font = `11px ${fam.mono}`;
+        ctx.fillText(medida, x, y + 11);
       }
       ctx.textAlign = "start";
     }
@@ -595,8 +713,10 @@ export function LienzoCad({
   );
 
   useEffect(() => {
+    if (compacto) return;
     const tecla = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).closest("input, textarea")) return;
+      if ((e.target as HTMLElement).closest("input, textarea, select, [contenteditable]")) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "Escape") {
         setMedida(null);
         setElegidaEnt(null);
@@ -605,10 +725,23 @@ export function LienzoCad({
       else if (e.key === "m" || e.key === "M") setHerramienta("medir");
       else if (e.key === "v" || e.key === "V") setHerramienta("seleccionar");
       else if (e.key === "h" || e.key === "H") setHerramienta("mover");
+      else if ((e.key === "n" || e.key === "N") && zonas.length && alElegir) {
+        // N siguiente zona, Shift+N la anterior, como DWG Compare.
+        const d = e.shiftKey ? -1 : 1;
+        alElegir(elegida == null ? (d > 0 ? 0 : zonas.length - 1) : (elegida + d + zonas.length) % zonas.length);
+        setPestana("zonas");
+      } else if ((e.key === "j" || e.key === "k") && visiblesChoque.length) {
+        // J siguiente choque, K el anterior, dentro de los niveles visibles.
+        const pos = visiblesChoque.findIndex((x) => x.i === choqueSel);
+        const d = e.key === "j" ? 1 : -1;
+        const sig = pos < 0 ? (d > 0 ? 0 : visiblesChoque.length - 1) : (pos + d + visiblesChoque.length) % visiblesChoque.length;
+        elegirChoque(visiblesChoque[sig].i);
+        setPestana("choques");
+      }
     };
     window.addEventListener("keydown", tecla);
     return () => window.removeEventListener("keydown", tecla);
-  }, [verTodo]);
+  }, [compacto, verTodo, zonas.length, alElegir, elegida, visiblesChoque, choqueSel, elegirChoque]);
 
   // Marcas de zonas (comparación): tamaño fijo, agrupadas si quedan a menos de 30 px.
   const marcas = useMemo(() => {
@@ -628,7 +761,12 @@ export function LienzoCad({
   const capasFiltradas = capas.filter((c) => c.nombre.toLowerCase().includes(filtroCapa.toLowerCase()));
   const pinta = (p: Punto) => (vista ? aPantalla(p[0], p[1], vista) : [0, 0]);
   const herr = (activo: boolean) =>
-    cx("grid size-8 place-items-center text-meta", activo ? "bg-acento-fondo text-acento" : "text-texto-2 hover:bg-superficie-2 hover:text-texto");
+    cx(
+      "relative grid size-8 place-items-center text-meta",
+      // Nombre de la herramienta al instante, a la derecha, sin esperar el tooltip del navegador
+      "after:pointer-events-none after:absolute after:left-full after:top-1/2 after:z-40 after:ml-2 after:hidden after:-translate-y-1/2 after:whitespace-nowrap after:border after:border-borde-fuerte after:bg-superficie after:px-2 after:py-1 after:font-sans after:text-meta after:font-normal after:text-texto after:content-[attr(data-tip)] hover:after:block focus-visible:after:block",
+      activo ? "bg-acento-fondo text-acento" : "text-texto-2 hover:bg-superficie-2 hover:text-texto",
+    );
   const u = unidades;
 
   if (!caja) return <p className="border border-borde p-4 text-cuerpo text-texto-2">El plano no tiene geometría para dibujar.</p>;
@@ -636,33 +774,36 @@ export function LienzoCad({
   return (
     <div className={cx("flex border border-borde bg-superficie", alto)}>
       {/* Herramientas */}
-      <div className="flex w-10 shrink-0 flex-col items-center gap-1 border-r border-borde py-2" role="toolbar" aria-label="Herramientas del plano">
-        <button type="button" className={herr(herramienta === "seleccionar")} onClick={() => setHerramienta("seleccionar")} title="Seleccionar (V)" aria-label="Seleccionar" aria-pressed={herramienta === "seleccionar"}>
+      {!compacto && <div className="flex w-10 shrink-0 flex-col items-center gap-1 border-r border-borde py-2" role="toolbar" aria-label="Herramientas del plano">
+        <button type="button" className={herr(herramienta === "seleccionar")} onClick={() => setHerramienta("seleccionar")} data-tip="Seleccionar (V)" aria-label="Seleccionar" aria-pressed={herramienta === "seleccionar"}>
           <svg viewBox="0 0 16 16" className="size-4" fill="currentColor" aria-hidden><path d="M3 1.5v12l3.2-3 2.2 4.8 1.8-.8-2.2-4.7H12z" /></svg>
         </button>
-        <button type="button" className={herr(herramienta === "mover")} onClick={() => setHerramienta("mover")} title="Mover (H)" aria-label="Mover" aria-pressed={herramienta === "mover"}>
+        <button type="button" className={herr(herramienta === "mover")} onClick={() => setHerramienta("mover")} data-tip="Mover (H)" aria-label="Mover" aria-pressed={herramienta === "mover"}>
           <svg viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden><path d="M8 1v14M1 8h14M8 1 6 3m2-2 2 2M8 15l-2-2m2 2 2-2M1 8l2-2M1 8l2 2m12-2-2-2m2 2-2 2" /></svg>
         </button>
-        <button type="button" className={herr(herramienta === "medir")} onClick={() => setHerramienta("medir")} title="Medir distancia (M)" aria-label="Medir" aria-pressed={herramienta === "medir"}>
+        <button type="button" className={herr(herramienta === "medir")} onClick={() => setHerramienta("medir")} data-tip="Medir distancia (M)" aria-label="Medir" aria-pressed={herramienta === "medir"}>
           <svg viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden><path d="m1.5 11 9.5-9.5 3.5 3.5L5 14.5zM4 8.5l1.5 1.5M6.5 6l1.5 1.5M9 3.5 10.5 5" /></svg>
         </button>
         <span className="my-1 h-px w-6 bg-borde" aria-hidden />
-        <button type="button" className={herr(false)} onClick={() => zoomEn(1.6)} title="Acercar" aria-label="Acercar">＋</button>
-        <button type="button" className={herr(false)} onClick={() => zoomEn(1 / 1.6)} title="Alejar" aria-label="Alejar">−</button>
-        <button type="button" className={herr(false)} onClick={verTodo} title="Ver todo el plano (F)" aria-label="Ver todo el plano">
+        <button type="button" className={herr(false)} onClick={() => zoomEn(1.6)} data-tip="Acercar" aria-label="Acercar">＋</button>
+        <button type="button" className={herr(false)} onClick={() => zoomEn(1 / 1.6)} data-tip="Alejar" aria-label="Alejar">−</button>
+        <button type="button" className={herr(false)} onClick={verTodo} data-tip="Ver todo el plano (F)" aria-label="Ver todo el plano">
           <svg viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden><path d="M1 5V1h4M11 1h4v4M15 11v4h-4M5 15H1v-4" /></svg>
         </button>
         <span className="my-1 h-px w-6 bg-borde" aria-hidden />
-        <button type="button" className={cx(herr(textos), "font-semibold")} onClick={() => setTextos((t) => !t)} aria-pressed={textos} title="Textos del plano">Aa</button>
+        <button type="button" className={cx(herr(textos), "font-semibold")} onClick={() => setTextos((t) => !t)} aria-pressed={textos} data-tip="Textos del plano" aria-label="Textos del plano">Aa</button>
         {recintos.length > 0 && (
-          <button type="button" className={herr(verRecintos)} onClick={() => setVerRecintos((r) => !r)} aria-pressed={verRecintos} title="Recintos que leyó el agente">
+          <button type="button" className={herr(verRecintos)} onClick={() => setVerRecintos((r) => !r)} aria-pressed={verRecintos} data-tip="Recintos que leyó el agente" aria-label="Recintos que leyó el agente">
             <svg viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden><path d="M1.5 1.5h13v13h-13zM1.5 8h6v6.5M7.5 1.5V5" /></svg>
           </button>
         )}
-        <button type="button" className={herr(panelCapas)} onClick={() => setPanelCapas((p) => !p)} aria-pressed={panelCapas} title="Panel de capas">
+        <button type="button" className={herr(verMapa)} onClick={() => setVerMapa((m) => !m)} aria-pressed={verMapa} data-tip="Mapa del plano" aria-label="Mapa del plano">
+          <svg viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden><path d="M1.5 3.5h13v9h-13zM8.5 7.5h4v3h-4z" /></svg>
+        </button>
+        <button type="button" className={herr(panelCapas)} onClick={() => setPanelCapas((p) => !p)} aria-pressed={panelCapas} data-tip={conZonas ? "Panel de zonas, choques y capas" : "Panel de capas"} aria-label="Panel lateral">
           <svg viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden><path d="m8 1.5 6.5 3.2L8 8 1.5 4.7zM1.5 8 8 11.3 14.5 8M1.5 11.3 8 14.5l6.5-3.2" /></svg>
         </button>
-      </div>
+      </div>}
 
       <div className="flex min-w-0 flex-1 flex-col">
         <div
@@ -672,7 +813,7 @@ export function LienzoCad({
             herramienta === "mover" ? "cursor-grab active:cursor-grabbing" : "cursor-none",
           )}
           onPointerDown={(e) => {
-            if ((e.target as HTMLElement).closest("button")) return;
+            if (esInterfaz(e.target)) return;
             e.currentTarget.setPointerCapture(e.pointerId);
             if (vista) arrastre.current = { x: e.clientX, y: e.clientY, v: vista, movio: false };
           }}
@@ -681,6 +822,12 @@ export function LienzoCad({
             const r = e.currentTarget.getBoundingClientRect();
             const [px, py] = [e.clientX - r.left, e.clientY - r.top];
             const a = arrastre.current;
+            if (!a && esInterfaz(e.target)) {
+              setCursor(null);
+              setSobre(null);
+              setIman(null);
+              return;
+            }
             if (a && (a.movio || Math.hypot(e.clientX - a.x, e.clientY - a.y) > 3)) {
               a.movio = true;
               setVista({ ...a.v, cx: a.v.cx - (e.clientX - a.x) / a.v.s, cy: a.v.cy + (e.clientY - a.y) / a.v.s });
@@ -688,14 +835,14 @@ export function LienzoCad({
             }
             const w = aMundo(px, py, vista);
             setCursor(w);
+            setOrto(e.shiftKey);
             if (herramienta === "medir") setIman(imanCerca(w[0], w[1], vista));
             else setSobre(herramienta === "seleccionar" ? cercana(w[0], w[1], vista) : null);
-            if (medida && !medida.b) setMedida({ ...medida });
           }}
           onPointerUp={(e) => {
             const a = arrastre.current;
             arrastre.current = null;
-            if (!vista || (a && a.movio)) return;
+            if (!vista || !a || a.movio) return;
             const r = e.currentTarget.getBoundingClientRect();
             const w = aMundo(e.clientX - r.left, e.clientY - r.top, vista);
             if (herramienta === "seleccionar") {
@@ -711,8 +858,8 @@ export function LienzoCad({
               }
             }
             if (herramienta === "medir") {
-              const p = imanCerca(w[0], w[1], vista)?.p ?? w;
-              setMedida((m) => (!m || m.b ? { a: p, b: null } : { ...m, b: p }));
+              const libre = imanCerca(w[0], w[1], vista)?.p ?? w;
+              setMedida((m) => (!m || m.b ? { a: libre, b: null } : { ...m, b: e.shiftKey ? recto(m.a, libre) : libre }));
             }
           }}
           onPointerLeave={() => {
@@ -721,6 +868,7 @@ export function LienzoCad({
             setIman(null);
           }}
           onDoubleClick={(e) => {
+            if (esInterfaz(e.target)) return;
             const r = e.currentTarget.getBoundingClientRect();
             zoomEn(2, e.clientX - r.left, e.clientY - r.top);
           }}
@@ -750,28 +898,36 @@ export function LienzoCad({
             );
           })()}
 
-          {/* Medida */}
+          {/* Medida: mientras se mide, una línea fina; al terminar, una cota con marcas en los extremos */}
           {medida && vista && (() => {
-            const b = medida.b ?? (iman?.p ?? cursor);
-            if (!b) return null;
+            const suelto = medida.b ?? (iman?.p ?? cursor);
+            if (!suelto) return null;
+            const b = !medida.b && orto ? recto(medida.a, suelto) : suelto;
             const [x1, y1] = pinta(medida.a);
             const [x2, y2] = pinta(b);
             const d = Math.hypot(b[0] - medida.a[0], b[1] - medida.a[1]);
+            const largo = Math.hypot(x2 - x1, y2 - y1) || 1;
+            // Normal a la línea, para las marcas de extremo y para despegar la etiqueta
+            const nx = -(y2 - y1) / largo;
+            const ny = (x2 - x1) / largo;
+            const lista = !!medida.b;
             return (
               <>
                 <svg className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden>
-                  <line x1={x1} y1={y1} x2={x2} y2={y2} className="stroke-aviso" strokeWidth={1.5} strokeDasharray={medida.b ? undefined : "5 4"} />
-                  <circle cx={x1} cy={y1} r={3.5} className="fill-aviso" />
-                  {medida.b && <circle cx={x2} cy={y2} r={3.5} className="fill-aviso" />}
+                  <line x1={x1} y1={y1} x2={x2} y2={y2} className={lista ? "stroke-texto" : "stroke-texto-2"} strokeWidth={1} />
+                  {[[x1, y1], [x2, y2]].map(([x, y], i) => (lista || i === 0) && (
+                    <line key={i} x1={x - nx * 6} y1={y - ny * 6} x2={x + nx * 6} y2={y + ny * 6} className="stroke-texto" strokeWidth={1} />
+                  ))}
                 </svg>
                 <span
-                  className="pointer-events-none absolute -translate-x-1/2 -translate-y-[130%] border border-aviso-borde bg-superficie px-2 py-0.5 font-mono text-meta text-texto"
-                  style={{ left: (x1 + x2) / 2, top: (y1 + y2) / 2 }}
+                  className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap border border-borde-fuerte bg-superficie px-2 py-0.5 font-mono text-meta text-texto"
+                  style={{ left: (x1 + x2) / 2 + nx * 16, top: (y1 + y2) / 2 + ny * 16 }}
                 >
-                  {numero(d, 3)} {u}
-                  <span className="ml-2 text-texto-3">
-                    Δx {numero(Math.abs(b[0] - medida.a[0]), 2)} · Δy {numero(Math.abs(b[1] - medida.a[1]), 2)}
-                  </span>
+                  {numero(d, 2)} {u}
+                  {Math.abs(b[0] - medida.a[0]) > 1e-9 && Math.abs(b[1] - medida.a[1]) > 1e-9 && (
+                    <span className="ml-2 text-texto-3">dx {numero(Math.abs(b[0] - medida.a[0]), 2)} · dy {numero(Math.abs(b[1] - medida.a[1]), 2)}</span>
+                  )}
+                  {orto && !lista && <span className="ml-2 text-acento">recto</span>}
                 </span>
               </>
             );
@@ -786,9 +942,10 @@ export function LienzoCad({
                 key={g.idx.join("-")}
                 type="button"
                 className={cx(
-                  "absolute grid -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full font-mono text-meta font-semibold text-sobre-claro ring-2",
-                  una ? cx("size-7", TONO_ZONA(zonas[g.idx[0]])) : "size-9 bg-texto",
-                  activa ? "ring-acento ring-offset-2 ring-offset-lienzo" : "ring-lienzo",
+                  // Cuadradas, como los pines de la revisión: una sola forma para «aquí pasó algo».
+                  "absolute grid -translate-x-1/2 -translate-y-1/2 place-items-center font-mono text-rotulo font-semibold text-sobre-claro ring-1",
+                  una ? cx("size-6", TONO_ZONA(zonas[g.idx[0]])) : "h-6 min-w-8 bg-texto px-1",
+                  activa ? "ring-2 ring-acento ring-offset-2 ring-offset-lienzo" : "ring-lienzo",
                 )}
                 style={{ left: g.x, top: g.y }}
                 onClick={() => {
@@ -805,26 +962,25 @@ export function LienzoCad({
             );
           })}
 
-          <p className="pointer-events-none absolute left-3 top-2 bg-superficie/90 px-2 py-0.5 font-mono text-rotulo uppercase tracking-wide text-texto-2">{titulo}</p>
-          <button type="button" onClick={verTodo} className="absolute right-3 top-2 border border-borde bg-superficie px-2.5 py-1 text-meta font-medium text-acento hover:bg-superficie-2">
-            Ver todo el plano
-          </button>
+          <p className="pointer-events-none absolute left-3 top-2 bg-superficie px-2 py-0.5 font-mono text-rotulo uppercase tracking-wide text-texto-2">{titulo}</p>
+
+          {vista && capa?.((x, y) => aPantalla(x, y, vista), tam)}
 
           {/* Choque elegido */}
           {choqueSel != null && choques?.[choqueSel] && (() => {
             const g = choques[choqueSel];
             return (
-              <div className="absolute left-3 top-10 w-72 border border-borde bg-superficie text-meta">
+              <div data-sobre-lienzo className="absolute left-3 top-10 w-72 cursor-default border border-borde bg-superficie text-meta">
                 <div className="flex items-center justify-between border-b border-borde px-3 py-1.5">
-                  <span className="font-mono text-rotulo font-bold uppercase tracking-wide" style={{ color: COLOR_NIVEL[g.nivel] }}>
-                    Choque {g.nivel}
+                  <span className={cx("font-mono text-rotulo font-bold uppercase tracking-wide", TEXTO_NIVEL[g.nivel])}>
+                    Choque {NOMBRE_NIVEL[g.nivel]}
                   </span>
-                  <button type="button" className="text-texto-3 hover:text-texto" onClick={() => setChoqueSel(null)} aria-label="Cerrar choque">✕</button>
+                  <button type="button" className="grid size-6 place-items-center text-texto-3 hover:text-texto" onClick={() => setChoqueSel(null)} aria-label="Cerrar choque">✕</button>
                 </div>
                 <div className="space-y-2 px-3 py-2">
                   {[g.a, g.b].map((l, k) => (
                     <p key={k} className="flex items-baseline justify-between gap-2">
-                      <span className="truncate font-mono text-texto">{l.capa}</span>
+                      <span className="truncate font-mono text-texto" title={l.capa}>{l.capa}</span>
                       <span className="shrink-0 text-texto-3">{DISCIPLINA[l.disciplina] ?? l.disciplina} · {l.elementos}</span>
                     </p>
                   ))}
@@ -840,16 +996,16 @@ export function LienzoCad({
 
           {/* Propiedades de la entidad elegida */}
           {ent && (
-            <div className="absolute left-3 top-10 w-64 border border-borde bg-superficie text-meta">
+            <div data-sobre-lienzo className="absolute left-3 top-10 w-64 cursor-default select-text border border-borde bg-superficie text-meta">
               <div className="flex items-center justify-between border-b border-borde px-3 py-1.5">
                 <span className="rotulo">Propiedades</span>
-                <button type="button" className="text-texto-3 hover:text-texto" onClick={() => setElegidaEnt(null)} aria-label="Cerrar propiedades">✕</button>
+                <button type="button" className="grid size-6 place-items-center text-texto-3 hover:text-texto" onClick={() => setElegidaEnt(null)} aria-label="Cerrar propiedades">✕</button>
               </div>
               <dl className="grid grid-cols-[88px_1fr] gap-x-2 gap-y-1 px-3 py-2">
                 <dt className="text-texto-3">Tipo</dt>
                 <dd className="text-texto">{NOMBRE_TIPO[ent.t] ?? ent.t}</dd>
                 <dt className="text-texto-3">Capa</dt>
-                <dd className="flex items-center gap-1.5 truncate font-mono text-texto">
+                <dd className="flex items-center gap-1.5 truncate font-mono text-texto" title={ent.c}>
                   <span className="size-2.5 shrink-0" style={{ background: colorCapa.get(ent.c) }} />
                   {ent.c}
                 </dd>
@@ -875,67 +1031,68 @@ export function LienzoCad({
           )}
 
           {/* Mapa del plano */}
-          <MapaPlano lotes={lotes} caja={caja} vista={vista} tam={tam} apagadas={apagadas} alIr={(x, y) => vista && setVista({ ...vista, cx: x, cy: y })} />
+          {!compacto && verMapa && tam.w >= 560 && (
+            <MapaPlano lotes={lotes} caja={caja} vista={vista} tam={tam} apagadas={apagadas} alIr={(x, y) => vista && setVista({ ...vista, cx: x, cy: y })} alCerrar={() => setVerMapa(false)} />
+          )}
         </div>
 
         {/* Barra de estado */}
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-borde px-3 py-1.5 font-mono text-rotulo text-texto-3">
+        {!compacto && <div className="flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-borde px-3 py-1.5 font-mono text-rotulo text-texto-3">
           <span>
             X <span className="text-texto-2">{cursor ? numero(cursor[0], 3) : "—"}</span> Y{" "}
             <span className="text-texto-2">{cursor ? numero(cursor[1], 3) : "—"}</span> {u}
           </span>
-          <span>Zoom <span className="text-texto-2">{vista ? Math.round((vista.s / sTodo) * 100) : 100} %</span></span>
+          <span>Zoom <span className="text-texto-2">{numero(vista ? Math.round((vista.s / sTodo) * 100) : 100)} %</span></span>
           <span>Entidades <span className="text-texto-2">{numero(entidades.length)}</span></span>
           <span>Capas <span className="text-texto-2">{capas.length - apagadas.size}/{capas.length}</span></span>
           {choques && <span>Choques <span className="text-texto-2">{numero(totalChoques ?? choques.length)}</span></span>}
-          <span className={herramienta === "medir" ? "text-aviso" : ""}>IMÁN {herramienta === "medir" ? "ACTIVO" : "—"}</span>
+          <span className={herramienta === "medir" ? "text-aviso" : ""}>Imán <span className={herramienta === "medir" ? "" : "text-texto-2"}>{herramienta === "medir" ? "activo" : "—"}</span></span>
           <span className="ml-auto hidden lg:inline">
             {herramienta === "medir"
-              ? medida?.b ? "Clic para medir otra · Esc para salir" : medida ? "Clic en el segundo punto" : "Clic en el primer punto · se pega a extremos, medios y centros"
-              : "V seleccionar · H mover · M medir · F ver todo · rueda para acercar"}
+              ? medida?.b ? "Clic para medir otra · Esc para salir" : medida ? "Clic en el segundo punto · Shift para medir recto" : "Clic en el primer punto · se pega a extremos, medios y centros"
+              : `V seleccionar · H mover · M medir · F ver todo${zonas.length ? " · N zonas" : ""}${visiblesChoque.length ? " · J/K choques" : ""} · rueda para acercar`}
           </span>
-        </div>
+        </div>}
       </div>
 
       {/* Panel derecho: capas y choques */}
-      {panelCapas && (
-        <aside className="flex min-h-0 w-64 shrink-0 flex-col border-l border-borde" aria-label="Capas y choques del plano">
-          {(choques !== undefined || cargandoChoques) && (
-            <div className="flex border-b border-borde" role="tablist">
-              {(["choques", "capas"] as const).map((t) => (
+      {panelCapas && !compacto && (
+        <aside className="flex min-h-0 w-64 shrink-0 flex-col border-l border-borde" aria-label="Zonas, choques y capas del plano">
+          {(conChoques || conZonas) && (
+            <div className="flex border-b border-borde" role="tablist" aria-label="Contenido del panel">
+              {([...(conZonas ? ["zonas"] : []), ...(conChoques ? ["choques"] : []), "capas"] as Pestana[]).map((t) => (
                 <button
                   key={t}
                   type="button"
                   role="tab"
                   aria-selected={pestana === t}
                   onClick={() => setPestana(t)}
-                  className={cx("flex-1 px-3 py-2 text-left rotulo", pestana === t ? "text-texto shadow-[inset_0_-2px_0_var(--color-acento)]" : "text-texto-3 hover:text-texto-2")}
+                  className={cx("flex-1 whitespace-nowrap border-b-2 px-2 py-2 text-left rotulo", pestana === t ? "border-acento text-texto" : "border-transparent text-texto-3 hover:text-texto-2")}
                 >
-                  {t === "choques" ? `Choques · ${choques ? numero(totalChoques ?? choques.length) : "…"}` : `Capas · ${capas.length}`}
+                  {t === "zonas" ? `Zonas · ${zonas.length}` : t === "choques" ? `Choques · ${choques ? numero(totalChoques ?? choques.length) : "…"}` : `Capas · ${capas.length}`}
                 </button>
               ))}
             </div>
           )}
-          {pestana === "choques" && (choques !== undefined || cargandoChoques) ? (
+          {pestana === "zonas" && conZonas ? (
+            <PanelZonas zonas={zonas} elegida={elegida} alElegir={(i) => alElegir?.(i)} />
+          ) : pestana === "choques" && conChoques ? (
             <PanelChoques
+              unidades={unidades}
+              porNivel={choquesPorNivel}
+              total={totalChoques}
               choques={choques}
               cargando={cargandoChoques}
               nivelesOff={nivelesOff}
               alCambiarNivel={(n) => setNivelesOff((o) => { const x = new Set(o); if (x.has(n)) x.delete(n); else x.add(n); return x; })}
               elegido={choqueSel}
-              alElegir={(i) => {
-                const g = choques![i];
-                setChoqueSel(i);
-                setElegidaEnt(null);
-                const ext = caja ? Math.max(caja[2] - caja[0], caja[3] - caja[1]) * 0.02 : 1;
-                setVista(encuadrar([g.punto[0] - ext, g.punto[1] - ext, g.punto[0] + ext, g.punto[1] + ext], 1));
-              }}
+              alElegir={elegirChoque}
             />
           ) : (
             <>
           <div className="flex items-center justify-between border-b border-borde px-3 py-2">
               <span className="rotulo">Capas · {capas.length}</span>
-              <button type="button" className="text-meta text-acento hover:underline" onClick={() => setApagadas(new Set())}>Todas</button>
+              <button type="button" className="text-meta text-acento hover:underline disabled:text-texto-3 disabled:no-underline" disabled={apagadas.size === 0} onClick={() => setApagadas(new Set())}>Prender todas</button>
             </div>
             <input
               value={filtroCapa}
@@ -954,13 +1111,14 @@ export function LienzoCad({
                       onClick={() => setApagadas((a) => { const n = new Set(a); if (visible) n.add(c.nombre); else n.delete(c.nombre); return n; })}
                       aria-pressed={visible}
                       aria-label={`${visible ? "Apagar" : "Prender"} capa ${c.nombre}`}
-                      className={cx("grid size-4 shrink-0 place-items-center border", visible ? "border-transparent" : "border-borde-fuerte")}
-                      style={visible ? { background: c.color } : undefined}
-                    />
+                      className="grid size-6 shrink-0 place-items-center"
+                    >
+                      <span className={cx("size-3.5 border", visible ? "border-transparent" : "border-borde-fuerte")} style={visible ? { background: c.color } : undefined} />
+                    </button>
                     <button
                       type="button"
                       className={cx("min-w-0 flex-1 truncate text-left font-mono text-rotulo", visible ? "text-texto" : "text-texto-3 line-through")}
-                      title="Clic: ver solo esta capa"
+                      title={`${c.nombre} · clic para ver solo esta capa`}
                       onClick={() => setApagadas(new Set(capas.map((x) => x.nombre).filter((n) => n !== c.nombre)))}
                     >
                       {c.nombre}
@@ -980,8 +1138,9 @@ export function LienzoCad({
 
 /** Mapa del plano completo, dibujado una vez en chico; el rectángulo es lo que se ve. */
 function MapaPlano({
-  lotes, caja, vista, tam, apagadas, alIr,
+  lotes, caja, vista, tam, apagadas, alIr, alCerrar,
 }: {
+  alCerrar: () => void;
   lotes: { capa: string; est: Estilo; path: Path2D }[];
   caja: Caja;
   vista: Vista | null;
@@ -1003,9 +1162,11 @@ function MapaPlano({
     ctx.setTransform(dpr * s, 0, 0, -dpr * s, dpr * (W / 2 - ((caja[0] + caja[2]) / 2) * s), dpr * (H / 2 + ((caja[1] + caja[3]) / 2) * s));
     ctx.lineWidth = 1 / s;
     ctx.globalAlpha = 0.75;
+    const css = getComputedStyle(cv);
     for (const l of lotes) {
       if (apagadas.has(l.capa)) continue;
-      ctx.strokeStyle = l.est.color;
+      const c = l.est.color;
+      ctx.strokeStyle = c.startsWith("var(") ? css.getPropertyValue(c.slice(4, -1).split(",")[0].trim()).trim() : c;
       ctx.stroke(l.path);
     }
   }, [lotes, caja, s, H, apagadas]);
@@ -1020,22 +1181,26 @@ function MapaPlano({
       return { left: cl(x0, W), top: cl(y0, H), width: cl(x0 + w, W) - cl(x0, W), height: cl(y0 + h, H) - cl(y0, H) };
     })();
   return (
-    <button
-      type="button"
-      className="absolute bottom-3 right-3 border border-borde bg-superficie p-1.5"
-      aria-label="Mapa del plano: toca para ir a esa parte"
-      onClick={(e) => {
-        const r = e.currentTarget.querySelector("canvas")!.getBoundingClientRect();
-        const px = e.clientX - r.left;
-        const py = e.clientY - r.top;
-        alIr((caja[0] + caja[2]) / 2 + (px - W / 2) / s, (caja[1] + caja[3]) / 2 - (py - H / 2) / s);
-      }}
-    >
-      <span className="mb-1 block text-left font-mono text-rotulo uppercase tracking-wide text-texto-3">Mapa del plano</span>
-      <span className="lienzo relative block" style={{ width: W, height: H }}>
+    <div data-sobre-lienzo className="absolute bottom-3 right-3 cursor-default border border-borde bg-superficie p-1.5">
+      <div className="mb-1 flex items-center justify-between">
+        <span className="font-mono text-rotulo uppercase tracking-wide text-texto-3">Mapa del plano</span>
+        <button type="button" className="grid size-5 place-items-center text-texto-3 hover:text-texto" onClick={alCerrar} aria-label="Ocultar mapa del plano" title="Ocultar mapa">✕</button>
+      </div>
+      <button
+        type="button"
+        className="lienzo relative block"
+        style={{ width: W, height: H }}
+        aria-label="Mapa del plano: haz clic para ir a esa parte"
+        onClick={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          const px = e.clientX - r.left;
+          const py = e.clientY - r.top;
+          alIr((caja[0] + caja[2]) / 2 + (px - W / 2) / s, (caja[1] + caja[3]) / 2 - (py - H / 2) / s);
+        }}
+      >
         <canvas ref={ref} style={{ width: W, height: H }} className="absolute inset-0" />
         {rect && <span className="absolute border border-acento bg-acento/15" style={rect} />}
-      </span>
-    </button>
+      </button>
+    </div>
   );
 }

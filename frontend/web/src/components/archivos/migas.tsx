@@ -1,22 +1,12 @@
-import Link from "next/link";
-import { Fragment } from "react";
+"use client";
 
-/** Ruta de navegación: Proyectos / Proyecto / Documento. */
-export function Migas({ items }: { items: { texto: string; href?: string }[] }) {
-  return (
-    <nav aria-label="Ruta" className="flex flex-wrap items-center gap-1.5 text-cuerpo text-texto-2">
-      {items.map((it, i) => (
-        <Fragment key={i}>
-          {i > 0 && <span aria-hidden>/</span>}
-          {it.href ? (
-            <Link href={it.href} className="hover:text-texto hover:underline">
-              {it.texto}
-            </Link>
-          ) : (
-            <span className="text-texto">{it.texto}</span>
-          )}
-        </Fragment>
-      ))}
-    </nav>
-  );
+import { type Celda, useCajetin } from "@/components/cajetin";
+
+/**
+ * Ruta de la pantalla: Proyectos / Proyecto / Documento… No se dibuja aquí: va a las celdas del
+ * cajetín de la barra superior (ver components/cajetin.tsx), que es donde se lee "dónde estoy".
+ */
+export function Migas({ items }: { items: Celda[] }) {
+  useCajetin(items);
+  return null;
 }

@@ -64,6 +64,51 @@ async function proyecto(env: Env, id: string): Promise<Proyecto> {
   return aProyecto(f);
 }
 
+ruta("PATCH", "/proyectos/:pid", async ({ req, env, p }) => {
+  await proyecto(env, p.pid);
+  const cuerpo = (await req.json().catch(() => null)) as { nombre?: unknown; descripcion?: unknown } | null;
+  const nombre = typeof cuerpo?.nombre === "string" ? cuerpo.nombre.trim() : undefined;
+  if (nombre !== undefined && !nombre) throw new ErrorHttp(400, "El proyecto necesita un nombre.");
+  if (nombre && nombre.length > 120) throw new ErrorHttp(400, "El nombre del proyecto no puede pasar de 120 caracteres.");
+  const descripcion = typeof cuerpo?.descripcion === "string" ? cuerpo.descripcion.trim().slice(0, 2000) : undefined;
+  await env.DB.prepare(`UPDATE proyectos SET nombre = COALESCE(?, nombre), descripcion = COALESCE(?, descripcion) WHERE id = ?`)
+    .bind(nombre ?? null, descripcion ?? null, p.pid)
+    .run();
+  return json(await proyecto(env, p.pid));
+});
+
+/**
+ * Borra el proyecto con todo lo que cuelga de él: documentos, versiones, trabajos, fragmentos,
+ * revisiones, decisiones y contextos de agente, y sus archivos en el bucket. No se puede deshacer.
+ */
+ruta("DELETE", "/proyectos/:pid", async ({ env, p }) => {
+  await proyecto(env, p.pid);
+  const deVersiones = `version_id IN (SELECT v.id FROM versiones v JOIN documentos d ON d.id = v.documento_id WHERE d.proyecto_id = ?)`;
+  // Las tablas de agentes y decisiones vienen de otras migraciones: solo se limpian si existen.
+  const { results: tablas } = await env.DB.prepare(`SELECT name FROM sqlite_master WHERE type = 'table'`).all<{ name: string }>();
+  const hay = new Set(tablas.map((t) => t.name));
+  const sentencias: [string, string][] = [
+    ["fragmentos", `DELETE FROM fragmentos WHERE ${deVersiones}`],
+    ["trabajos", `DELETE FROM trabajos WHERE ${deVersiones}`],
+    ["revisiones", `DELETE FROM revisiones WHERE proyecto_id = ?`],
+    ["decisiones", `DELETE FROM decisiones WHERE proyecto_id = ?`],
+    ["contextos_agente", `DELETE FROM contextos_agente WHERE proyecto_id = ?`],
+    ["versiones", `DELETE FROM versiones WHERE documento_id IN (SELECT id FROM documentos WHERE proyecto_id = ?)`],
+    ["documentos", `DELETE FROM documentos WHERE proyecto_id = ?`],
+    ["proyectos", `DELETE FROM proyectos WHERE id = ?`],
+  ];
+  // En un solo lote: o se borra todo, o nada.
+  await env.DB.batch(sentencias.filter(([t]) => hay.has(t)).map(([, sql]) => env.DB.prepare(sql).bind(p.pid)));
+  // Los archivos del bucket, de a páginas.
+  let cursor: string | undefined;
+  do {
+    const lista = await env.BUCKET.list({ prefix: `proyectos/${p.pid}/`, cursor });
+    if (lista.objects.length) await env.BUCKET.delete(lista.objects.map((o) => o.key));
+    cursor = lista.truncated ? lista.cursor : undefined;
+  } while (cursor);
+  return json({ borrado: p.pid });
+});
+
 ruta("GET", "/proyectos/:pid", async ({ env, p }) => {
   const detalle: ProyectoDetalle = { ...(await proyecto(env, p.pid)), documentos: await documentosCon(env.DB, { proyecto: p.pid }) };
   return json(detalle);

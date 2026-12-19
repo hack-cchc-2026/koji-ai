@@ -1,22 +1,25 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import { useSWRConfig } from "swr";
+import { useEffect, useRef, useState } from "react";
 
-import { crearProyecto } from "@/api/archivos";
 import { useProyectos } from "@/hooks/use-archivos";
 import { hace } from "@/lib/formato";
-import { boton, campo, EstadoVacio, FilasEsqueleto, MensajeError, Tarjeta } from "@/components/ui";
+import { boton, EstadoVacio, FilasEsqueleto, MensajeError, Tarjeta } from "@/components/ui";
+import { ConfirmarBorrado, FormularioProyecto } from "./formularios-proyecto";
+import { Migas } from "./migas";
 
 export function ListaProyectos() {
   const { data, error, isLoading } = useProyectos();
   const [creando, setCreando] = useState(false);
+  const [editando, setEditando] = useState<string | null>(null);
+  const [borrando, setBorrando] = useState<string | null>(null);
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
+          <Migas items={[{ texto: "Proyectos" }]} />
           <h1 className="text-titulo-l font-semibold tracking-tight text-texto">Proyectos</h1>
           <p className="mt-1 text-cuerpo text-texto-2">
             Planos y normativa de cada obra, con historial de versiones y listos para el agente.
@@ -42,10 +45,16 @@ export function ListaProyectos() {
         {data && data.length > 0 && (
           <ul className="divide-y divide-borde">
             {data.map((p) => (
-              <li key={p.id}>
+              <li key={p.id} className="relative">
+                {editando === p.id ? (
+                  <FormularioProyecto proyecto={p} alCerrar={() => setEditando(null)} enLinea />
+                ) : borrando === p.id ? (
+                  <ConfirmarBorrado proyecto={p} alCerrar={() => setBorrando(null)} />
+                ) : (
+                <div className="flex items-stretch">
                 <Link
                   href={`/proyectos/${p.id}`}
-                  className="group flex flex-wrap items-center gap-x-6 gap-y-1 px-4 py-3 hover:bg-fondo focus-visible:bg-fondo"
+                  className="group flex min-w-0 flex-1 flex-wrap items-center gap-x-6 gap-y-1 py-3 pl-4 pr-2 hover:bg-fondo focus-visible:bg-fondo"
                 >
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-medium text-texto group-hover:text-acento">{p.nombre}</p>
@@ -66,6 +75,9 @@ export function ListaProyectos() {
                     </div>
                   </dl>
                 </Link>
+                <MenuProyecto nombre={p.nombre} alEditar={() => setEditando(p.id)} alBorrar={() => setBorrando(p.id)} />
+                </div>
+                )}
               </li>
             ))}
           </ul>
@@ -75,64 +87,37 @@ export function ListaProyectos() {
   );
 }
 
-function FormularioProyecto({ alCerrar }: { alCerrar: () => void }) {
-  const { mutate } = useSWRConfig();
-  const [nombre, setNombre] = useState("");
-  const [descripcion, setDescripcion] = useState("");
-  const [enviando, setEnviando] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-
-  async function enviar(e: React.FormEvent) {
-    e.preventDefault();
-    if (!nombre.trim()) return;
-    setEnviando(true);
-    setError(null);
-    try {
-      await crearProyecto(nombre.trim(), descripcion.trim() || undefined);
-      await mutate("archivos/proyectos");
-      alCerrar();
-    } catch (err) {
-      setError(err);
-    } finally {
-      setEnviando(false);
-    }
-  }
-
+/** Menú de cada proyecto: editar o borrar, al extremo de la fila. */
+function MenuProyecto({ nombre, alEditar, alBorrar }: { nombre: string; alEditar: () => void; alBorrar: () => void }) {
+  const [abierto, setAbierto] = useState(false);
+  const caja = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!abierto) return;
+    const fuera = (e: MouseEvent) => !caja.current?.contains(e.target as Node) && setAbierto(false);
+    const tecla = (e: KeyboardEvent) => e.key === "Escape" && setAbierto(false);
+    document.addEventListener("mousedown", fuera);
+    document.addEventListener("keydown", tecla);
+    return () => {
+      document.removeEventListener("mousedown", fuera);
+      document.removeEventListener("keydown", tecla);
+    };
+  }, [abierto]);
   return (
-    <Tarjeta titulo="Nuevo proyecto">
-      <form onSubmit={enviar} className="grid gap-3 p-4 sm:grid-cols-[1fr_1.5fr_auto] sm:items-end">
-        <label className="block text-cuerpo">
-          <span className="mb-1 block font-medium text-texto">Nombre</span>
-          <input
-            autoFocus
-            required
-            value={nombre}
-            onChange={(e) => setNombre(e.target.value)}
-            placeholder="Edificio Los Aromos"
-            className={campo}
-          />
-        </label>
-        <label className="block text-cuerpo">
-          <span className="mb-1 block font-medium text-texto">
-            Descripción <span className="font-normal text-texto-3">(opcional)</span>
-          </span>
-          <input
-            value={descripcion}
-            onChange={(e) => setDescripcion(e.target.value)}
-            placeholder="Vivienda en altura, 12 pisos, Ñuñoa"
-            className={campo}
-          />
-        </label>
-        <div className="flex gap-2">
-          <button type="button" className={boton.secundario} onClick={alCerrar}>
-            Cancelar
+    <div ref={caja} className="relative flex items-center pr-2">
+      <button type="button" onClick={() => setAbierto((v) => !v)} aria-haspopup="menu" aria-expanded={abierto} aria-label={`Acciones de ${nombre}`}
+        className="grid size-8 place-items-center text-texto-3 hover:bg-superficie-2 hover:text-texto">
+        <svg viewBox="0 0 16 16" className="size-4" fill="currentColor" aria-hidden><circle cx="3" cy="8" r="1.3" /><circle cx="8" cy="8" r="1.3" /><circle cx="13" cy="8" r="1.3" /></svg>
+      </button>
+      {abierto && (
+        <div role="menu" className="absolute right-2 top-full z-20 w-44 border border-borde-fuerte bg-superficie py-1">
+          <button role="menuitem" type="button" onClick={() => { setAbierto(false); alEditar(); }} className="block w-full px-3 py-1.5 text-left text-cuerpo text-texto hover:bg-superficie-2">
+            Editar nombre
           </button>
-          <button type="submit" className={boton.primario} disabled={enviando || !nombre.trim()}>
-            {enviando ? "Creando…" : "Crear"}
+          <button role="menuitem" type="button" onClick={() => { setAbierto(false); alBorrar(); }} className="block w-full px-3 py-1.5 text-left text-cuerpo text-peligro hover:bg-peligro-fondo">
+            Borrar proyecto…
           </button>
         </div>
-        {error != null && <MensajeError error={error} className="sm:col-span-3" />}
-      </form>
-    </Tarjeta>
+      )}
+    </div>
   );
 }

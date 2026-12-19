@@ -1,13 +1,17 @@
 "use client";
 
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useSWRConfig } from "swr";
 
 import type { Alcance } from "@/api/archivos-tipos";
 import { useActividad, useCola, useProyecto } from "@/hooks/use-archivos";
-import { cx, FilasEsqueleto, MensajeError, Tarjeta } from "@/components/ui";
+import { numero, plural } from "@/lib/formato";
+import { boton, cx, FilasEsqueleto, MensajeError, Tarjeta } from "@/components/ui";
 import { PanelRevisiones } from "@/components/agentes/panel-revisiones";
 import { BusquedaNormas } from "./busqueda-normas";
+import { ConfirmarBorrado, FormularioProyecto } from "./formularios-proyecto";
 import { Migas } from "./migas";
 import { ResumenCambios } from "./resumen-cambios";
 import { PanelActividad, PanelCola } from "./paneles";
@@ -23,6 +27,8 @@ export function VistaProyecto({ pid }: { pid: string }) {
   const cola = useCola(ocupado);
   const actividad = useActividad(pid, ocupado);
   const [pestana, setPestana] = useState<Pestana>("plano");
+  const [accion, setAccion] = useState<"editar" | "borrar" | null>(null);
+  const router = useRouter();
   const [alcance, setAlcance] = useState<FiltroAlcance>("todas");
 
   /** Tras subir o procesar, se refresca todo lo que depende de la cola. */
@@ -62,15 +68,35 @@ export function VistaProyecto({ pid }: { pid: string }) {
   return (
     <main className="mx-auto w-full max-w-pagina flex-1 space-y-5 px-4 py-6 sm:px-6">
       <div className="space-y-1">
-        <Migas items={[{ texto: "Proyectos", href: "/" }, { texto: proyecto?.nombre ?? "…" }]} />
-        <h1 className="text-titulo-l font-semibold tracking-tight text-texto">{proyecto?.nombre ?? "Cargando proyecto…"}</h1>
-        {proyecto?.descripcion && <p className="text-cuerpo text-texto-2">{proyecto.descripcion}</p>}
+        <Migas items={[{ texto: "Proyectos", href: "/" }, { rotulo: "Proy.", texto: proyecto?.nombre ?? "…" }]} />
+        {proyecto && accion === "editar" ? (
+          <div className="border border-borde"><FormularioProyecto proyecto={proyecto} alCerrar={() => setAccion(null)} enLinea /></div>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center gap-3">
+              <h1 className="text-titulo-l font-semibold tracking-tight text-texto">{proyecto?.nombre ?? "Cargando proyecto…"}</h1>
+              {proyecto && (
+                <span className="flex gap-1">
+                  <button type="button" className={boton.fantasma} onClick={() => setAccion("editar")}>Editar</button>
+                  <button type="button" className={cx(boton.fantasma, "hover:text-peligro")} onClick={() => setAccion("borrar")}>Borrar</button>
+                </span>
+              )}
+            </div>
+            {proyecto?.descripcion && <p className="text-cuerpo text-texto-2">{proyecto.descripcion}</p>}
+          </>
+        )}
+        {proyecto && accion === "borrar" && (
+          <ConfirmarBorrado proyecto={proyecto} alCerrar={() => setAccion(null)} alBorrar={() => router.push("/")} />
+        )}
         {proyecto && (
           <div className="flex flex-wrap gap-x-5 gap-y-1 pt-1 text-cuerpo text-texto-2">
-            <Dato etiqueta="planos" valor={planos.length} />
-            <Dato etiqueta="normas" valor={normas.length} />
-            <Dato etiqueta="versiones" valor={totalVersiones} />
+            <Dato etiqueta={plural(planos.length, "plano")} valor={planos.length} />
+            <Dato etiqueta={plural(normas.length, "norma")} valor={normas.length} />
+            <Dato etiqueta={plural(totalVersiones, "versión", "versiones")} valor={totalVersiones} />
             {enProceso > 0 && <Dato etiqueta="en proceso" valor={enProceso} />}
+            <Link href={`/proyectos/${pid}/agentes`} className="text-acento hover:underline">
+              Contextos de los agentes
+            </Link>
           </div>
         )}
       </div>
@@ -163,7 +189,7 @@ export function VistaProyecto({ pid }: { pid: string }) {
 function Dato({ etiqueta, valor }: { etiqueta: string; valor: number }) {
   return (
     <span className="flex items-baseline gap-1">
-      <span className="font-mono font-medium text-texto">{valor}</span>
+      <span className="font-mono font-medium text-texto">{numero(valor)}</span>
       {etiqueta}
     </span>
   );

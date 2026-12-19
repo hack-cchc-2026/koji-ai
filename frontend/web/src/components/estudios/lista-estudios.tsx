@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEstudios } from "@/hooks/use-estudios";
 import { hace } from "@/lib/formato";
 import { EstadoVacio, FilasEsqueleto, MensajeError, Tarjeta } from "@/components/ui";
+import { Migas } from "@/components/archivos/migas";
 import { FASES, PildoraEstudio } from "./comun";
 
 export function ListaEstudios() {
@@ -12,21 +13,22 @@ export function ListaEstudios() {
   return (
     <main className="mx-auto w-full max-w-pagina flex-1 space-y-5 px-4 py-6 sm:px-6">
       <div className="space-y-1">
+        <Migas items={[{ texto: "Estudios" }]} />
         <h1 className="text-titulo-l font-bold tracking-tight text-texto">Estudios de proyectos</h1>
         <p className="max-w-prose text-cuerpo text-texto-2">
           Lo que el agente aprendió de las carpetas de proyectos de una empresa: calidad de los datos, casos de
           interferencias resueltas y cómo revisa cada disciplina. Se inician desde Claude con la rutina
-          <span className="font-mono"> estudiar_proyectos</span> del conector de Koji.
+          <span className="font-mono"> estudiar_proyectos</span> del conector de Muzubi.
         </p>
       </div>
       <Tarjeta titulo="Estudios">
         {error ? (
-          <MensajeError error={error} className="m-4" />
+          <MensajeError error={error} className="m-4" servicio="agentes" />
         ) : !data ? (
           <FilasEsqueleto filas={3} />
         ) : data.length === 0 ? (
           <EstadoVacio titulo="Todavía no hay estudios">
-            En Claude Code, con el conector de Koji, corre el prompt estudiar_proyectos sobre la carpeta de proyectos.
+            En Claude Code, con el conector de Muzubi, corre el prompt estudiar_proyectos sobre la carpeta de proyectos.
           </EstadoVacio>
         ) : (
           <ul className="divide-y divide-borde">

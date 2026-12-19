@@ -11,14 +11,18 @@ import { boton, cx, FilasEsqueleto, IconoTipo, Insignia, MensajeError, Tarjeta }
 import { BotonReprocesar } from "./boton-reprocesar";
 import { LineaVersiones } from "./linea-versiones";
 import { Migas } from "./migas";
+import { ZonaSubida } from "./zona-subida";
+import { RevisionesDelPlano } from "@/components/agentes/panel-revisiones";
 import { PanelAgente } from "./panel-agente";
 import { SelectorVersiones } from "./selector-versiones";
 
-export function VistaDocumento({ pid, did }: { pid: string; did: string }) {
+export function VistaDocumento({ pid, did, vistaInicial = "lienzo" }: { pid: string; did: string; vistaInicial?: "lienzo" | "datos" | "revisiones" }) {
   const { data: doc, error, isLoading, mutate } = useDocumento(did);
   const { data: proyecto } = useProyecto(pid);
   const [elegida, setElegida] = useState<string | null>(null);
-  const [historial, setHistorial] = useState(true);
+  // En un plano el historial parte cerrado para que el lienzo tenga todo el ancho; en una norma, abierto.
+  const [historialElegido, setHistorial] = useState<boolean | null>(null);
+  const [vista, setVista] = useState<"lienzo" | "datos" | "revisiones">(vistaInicial);
 
   if (error) {
     return (
@@ -28,7 +32,9 @@ export function VistaDocumento({ pid, did }: { pid: string; did: string }) {
     );
   }
 
+  const esPlano = doc?.tipo === "plano";
   const versiones = doc?.versiones ?? [];
+  const historial = historialElegido ?? (doc?.tipo !== "plano" && versiones.length > 1);
   // Más nueva primero (así llegan del backend).
   const version: Version | undefined = versiones.find((v) => v.id === elegida) ?? versiones[0];
 
@@ -39,8 +45,9 @@ export function VistaDocumento({ pid, did }: { pid: string; did: string }) {
           <Migas
             items={[
               { texto: "Proyectos", href: "/" },
-              { texto: proyecto?.nombre ?? "Proyecto", href: `/proyectos/${pid}` },
-              { texto: doc?.nombre ?? "…" },
+              { rotulo: "Proy.", texto: proyecto?.nombre ?? "Proyecto", href: `/proyectos/${pid}` },
+              { rotulo: doc?.tipo === "norma" ? "Norma" : "Plano", texto: doc?.nombre ?? "…" },
+              ...(esPlano ? [{ rotulo: "Vista", texto: vista === "lienzo" ? "Lienzo" : vista === "datos" ? "Datos" : "Revisiones" }] : []),
             ]}
           />
           <h1 className="flex items-center gap-2 text-titulo-l font-semibold tracking-tight text-texto">
@@ -63,7 +70,42 @@ export function VistaDocumento({ pid, did }: { pid: string; did: string }) {
 
       {isLoading && <FilasEsqueleto filas={5} />}
 
-      {doc && version && (
+      {doc && <ZonaSubida pid={pid} documentos={[doc]} destino={doc} alSubir={() => mutate()} compacta />}
+
+      {/* Un plano siempre tiene las mismas vistas, como las pestañas de vista de Revit */}
+      {esPlano && version && (
+        <div className="flex items-end border-b border-borde" role="tablist" aria-label="Vista del plano">
+          {([
+            ["lienzo", "Lienzo", "El dibujo y sus choques"],
+            ["datos", "Datos", "Lo que leyó el agente"],
+            ["revisiones", "Revisiones", "Lo que dijeron los agentes"],
+          ] as const).map(([v, t, d]) => (
+            <button key={v} type="button" role="tab" aria-selected={vista === v} onClick={() => {
+                setVista(v);
+                // La pestaña queda en la dirección: «atrás» y los enlaces vuelven a la misma vista.
+                const url = new URL(window.location.href);
+                if (v === "lienzo") url.searchParams.delete("vista");
+                else url.searchParams.set("vista", v);
+                window.history.replaceState(null, "", url);
+              }}
+              className={cx("-mb-px flex items-baseline gap-2 border-b-2 px-4 py-2.5", vista === v ? "border-acento text-texto" : "border-transparent text-texto-2 hover:text-texto")}>
+              <span className="text-cuerpo font-medium">{t}</span>
+              <span className="hidden text-meta text-texto-3 md:inline">{d}</span>
+            </button>
+          ))}
+          {versiones.length >= 2 && (
+            <Link href={`/proyectos/${pid}/documentos/${did}/comparar?a=${versiones[1].numero}&b=${versiones[0].numero}`}
+              className="-mb-px flex items-baseline gap-2 border-b-2 border-transparent px-4 py-2.5 text-texto-2 hover:text-texto">
+              <span className="text-cuerpo font-medium">Comparar</span>
+              <span className="hidden text-meta text-texto-3 md:inline">v{versiones[1].numero} → v{versiones[0].numero}</span>
+            </Link>
+          )}
+        </div>
+      )}
+
+      {esPlano && vista === "revisiones" && version && <RevisionesDelPlano pid={pid} versiones={versiones} version={version} />}
+
+      {doc && version && (!esPlano || vista !== "revisiones") && (
         <div className={cx("grid gap-5", historial && "lg:grid-cols-[320px_minmax(0,1fr)]")}>
           {historial && (
             <Tarjeta
@@ -98,14 +140,15 @@ export function VistaDocumento({ pid, did }: { pid: string; did: string }) {
               </span>
             }
           >
-            <PanelAgente version={version} pid={pid} />
+            <PanelAgente version={version} pid={pid} vista={vista === "datos" ? "datos" : "lienzo"} />
           </Tarjeta>
         </div>
       )}
 
+
       {doc && versiones.length < 2 && (
         <p className="text-cuerpo text-texto-2">
-          Cuando alguien suba otra versión con el mismo nombre podrás compararlas aquí.{" "}
+          Cuando subas otra versión podrás compararlas aquí.{" "}
           <Link href={`/proyectos/${pid}`} className="text-acento hover:underline">
             Volver al proyecto
           </Link>
