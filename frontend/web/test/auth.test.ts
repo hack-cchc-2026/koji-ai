@@ -165,18 +165,28 @@ describe("acceso a la plataforma (koji-ai-web)", () => {
     const env = { ...configurado(db), ADMIN_CORREOS: "jefe@koji.cl" };
     await registrarIngreso(db, { correo: "jefe@koji.cl", nombre: null }, correosAdmin(env.ADMIN_CORREOS));
     await registrarIngreso(db, { correo: "ana@obra.cl", nombre: null }, new Set());
-    const enviar = async (origin: string) =>
+    const enviar = async (origin: string, sitio: string, habilitado = "1") =>
       controlarAcceso(
         await pedir("/admin", "jefe@koji.cl", {
           method: "POST",
-          headers: { origin, "content-type": "application/x-www-form-urlencoded" },
-          body: "correo=ana%40obra.cl&habilitado=1&rol=miembro",
+          headers: { origin, "sec-fetch-site": sitio, "content-type": "application/x-www-form-urlencoded" },
+          body: `correo=ana%40obra.cl&habilitado=${habilitado}&rol=miembro`,
         }),
         env,
       );
-    expect((await enviar("https://malo.example")).respuesta?.status).toBe(403);
+    expect((await enviar("https://malo.example", "cross-site")).respuesta?.status).toBe(403);
+    // Otro sitio con Referrer-Policy no-referrer también manda Origin: null; Sec-Fetch-Site lo delata.
+    expect((await enviar("null", "cross-site")).respuesta?.status).toBe(403);
     expect((await leerUsuario(db, "ana@obra.cl"))?.habilitado).toBe(false);
-    expect((await enviar(WEB)).respuesta?.status).toBe(302);
+    expect((await enviar(WEB, "same-origin")).respuesta?.status).toBe(302);
     expect((await leerUsuario(db, "ana@obra.cl"))?.habilitado).toBe(true);
+    // Lo que manda el navegador si la página no envía el origen: Origin null, pero mismo sitio.
+    expect((await enviar("null", "same-origin", "0")).respuesta?.status).toBe(302);
+    expect((await leerUsuario(db, "ana@obra.cl"))?.habilitado).toBe(false);
+  });
+
+  it("las páginas no piden al navegador ocultar el origen (si no, /admin no guarda)", async () => {
+    const r = await controlarAcceso(await pedir("/login"), configurado(baseFalsa()));
+    expect(r.respuesta?.headers.get("referrer-policy")).toBe("same-origin");
   });
 });
