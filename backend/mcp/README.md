@@ -26,6 +26,7 @@ contexto del modelo. Nunca salen las `entidades` completas ni el SVG de la compa
 | `detect_choques` | Choques entre elementos de un plano (ver abajo) | `/versiones/:vid/extraccion` |
 | `read_decisiones` | Decisiones vigentes del coordinador y sus restricciones, por plano, disciplina o handle | D1 `decisiones` |
 | `registrar_decision` | **Escribe.** Guarda una decisión del coordinador (ver abajo) | D1 `decisiones` |
+| `estudio_rutina` | Devuelve la rutina del estudio (la misma del prompt `estudiar_proyectos`), para clientes que no muestran prompts | — |
 | `estudio_iniciar`, `estudio_avance`, `estudio_registrar_proyecto`, `estudio_registrar_casos`, `estudio_concluir` | **Escriben.** Estudio de los proyectos de una empresa (ver abajo) | D1 `estudios`, `estudio_eventos`, `estudio_casos` |
 | `cubicacion` | **Sin implementar.** Cantidades de obra de un plano | Pendiente |
 | `ver_plano` | Maqueta 3D del plano dentro del chat (MCP App, ver abajo) | `/versiones/:vid/extraccion` |
@@ -76,7 +77,8 @@ Para aprender, desde las carpetas de proyectos de una persona, cómo revisa cada
 decide el coordinador y cómo se resuelven las interferencias. El servidor no ve el disco: el cliente
 (Claude Code en el computador de la persona) recorre y lee las carpetas, y deja cada paso en Koji.
 
-- **Rutina:** el prompt MCP `estudiar_proyectos` (`src/prompts/estudiar_proyectos.ts`). Cinco fases:
+- **Rutina:** el prompt MCP `estudiar_proyectos` (`src/prompts/estudiar_proyectos.ts`), también
+  como tool `estudio_rutina` para clientes que no muestran prompts. Cinco fases:
   inventario, calidad de los datos (rúbrica de 0 a 3 en versiones, actas, EETT y trazabilidad),
   evidencia (casos de interferencias resueltas con fuente y cita), síntesis y resultado.
 - **Registro:** las tools `estudio_*` (`src/estudios.ts`, migración `0006_estudios.sql`). La
@@ -98,6 +100,17 @@ claude mcp add --transport http koji https://mcp.muzubi.win/mcp
 Dentro de `claude`, abrir la carpeta de proyectos (o agregarla con `/add-dir`), conectar con `/mcp`
 (abre el login de Google) y escribir `/mcp__koji__estudiar_proyectos`. La rutina pide confirmar la
 carpeta, da el enlace de la página y pide permiso antes de cargar criterios a los agentes.
+
+Con Codex (OpenAI), que también lee el disco pero no muestra prompts MCP:
+
+```bash
+codex mcp add koji --url https://mcp.muzubi.win/mcp
+codex mcp login koji
+```
+
+Abrir `codex` en la carpeta de proyectos (en un hilo nuevo después del login) y pedir: "Usa la tool
+estudio_rutina de Koji y síguela para estudiar los proyectos de esta carpeta". ChatGPT web no sirve:
+no ve las carpetas del computador.
 
 ## Maqueta 3D (`ver_plano`)
 

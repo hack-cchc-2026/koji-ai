@@ -1,9 +1,11 @@
 // Rutina para estudiar los proyectos de una empresa desde el computador de una persona. Es un
-// prompt MCP: en Claude Code aparece como comando /mcp__<conector>__estudiar_proyectos. El servidor
+// prompt MCP (en Claude Code, el comando /mcp__<conector>__estudiar_proyectos) y también la tool
+// estudio_rutina, para clientes que no muestran prompts (Codex, Cursor y otros). El servidor
 // no ve el disco: quien recorre y lee las carpetas es el cliente, con sus propias herramientas, y
 // deja cada paso en Koji con las tools estudio_* para que se vea en /estudios/<id>.
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { SOLO_LECTURA, seguro } from "../tools/comun";
 
 export const RUTINA = `# Rutina: estudiar los proyectos de la empresa
 
@@ -75,6 +77,10 @@ proyecto con estudio_registrar_proyecto, con una nota que diga qué hay y qué f
 3. Pregunta si quiere cargar los criterios de confianza media o alta a los agentes revisores de un
    proyecto de Koji (cargar_conocimiento_agente, un rol por vez). Hazlo solo si dice que sí.`;
 
+/** La rutina con la carpeta y el nombre propuestos, si vienen. */
+export const rutina = (carpeta?: string, nombre?: string) =>
+  RUTINA.replace("{CARPETA}", carpeta ? ` (propuesta: "${carpeta}")` : "").replace("{NOMBRE}", nombre ? `: "${nombre}"` : "");
+
 export function registrarEstudiarProyectos(server: McpServer) {
   server.registerPrompt(
     "estudiar_proyectos",
@@ -95,10 +101,31 @@ export function registrarEstudiarProyectos(server: McpServer) {
           role: "user" as const,
           content: {
             type: "text" as const,
-            text: RUTINA.replace("{CARPETA}", carpeta ? ` (propuesta: "${carpeta}")` : "").replace("{NOMBRE}", nombre ? `: "${nombre}"` : ""),
+            text: rutina(carpeta, nombre),
           },
         },
       ],
     }),
+  );
+}
+
+/** La misma rutina como tool: hay clientes MCP que leen y escriben el disco pero no muestran prompts. */
+export function registrarEstudioRutina(server: McpServer) {
+  server.registerTool(
+    "estudio_rutina",
+    {
+      title: "Rutina para estudiar los proyectos de la empresa",
+      description:
+        "Devuelve las instrucciones paso a paso para estudiar las carpetas de proyectos de este computador: " +
+        "cómo evaluar la calidad de los datos, juntar casos de interferencias resueltas y concluir cómo revisa " +
+        "cada disciplina y cómo decide el coordinador, registrando todo con las tools estudio_*. Llámala primero " +
+        "cuando te pidan estudiar o revisar los proyectos de la empresa, y síguela.",
+      inputSchema: {
+        carpeta: z.string().optional().describe("Carpeta raíz con los proyectos, si la persona la nombró."),
+        nombre: z.string().optional().describe("Nombre del estudio, si la persona lo dio."),
+      },
+      annotations: SOLO_LECTURA,
+    },
+    seguro(async ({ carpeta, nombre }: { carpeta?: string; nombre?: string }) => ({ rutina: rutina(carpeta, nombre) })),
   );
 }
