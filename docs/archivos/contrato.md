@@ -145,8 +145,11 @@ export interface EntidadPlano {
   t: string;          // tipo: LINE, LWPOLYLINE, TEXT, INSERT, DIMENSION...
   c: string;          // capa
   g: string;          // huella de la geometría y propiedades (para detectar cambios)
-  b: [number, number, number, number] | null; // caja: minx, miny, maxx, maxy
+  b: [number, number, number, number] | null; // caja: minx, miny, maxx, maxy (INSERT: la de sus partes)
   geo?: Geo;          // solo tipos dibujables
+  partes?: Geo[];     // solo INSERT: geometría del bloque en coordenadas del dibujo (escala, rotación,
+                      // anidados y MINSERT aplicados; sin textos ni sombreados). Sin ella, b es el
+                      // punto de inserción.
 }
 
 export interface PlanoExtraccion {

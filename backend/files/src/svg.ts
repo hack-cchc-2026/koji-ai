@@ -1,7 +1,7 @@
 // Dibuja entidades de un plano como SVG. Se usa para la vista de una versión y para la
 // superposición de dos versiones en la comparación.
 import { unirCajas } from "./geometria";
-import type { Caja, EntidadPlano } from "./tipos";
+import type { Caja, EntidadPlano, Geo } from "./tipos";
 
 export interface Capa {
   color: string;
@@ -83,6 +83,7 @@ export function dibujarSvg(capas: Capa[], caja: Caja | null, maxBytes = 2_000_00
   }
 
   function elemento(e: EntidadPlano, color: string): string | null {
+    if (e.partes) return e.partes.map((g) => dibujo(g, color)).filter(Boolean).join("\n") || null;
     const g = e.geo;
     if (!g) {
       // Bloques sin geometría: una cruz chica en su punto de inserción.
@@ -93,6 +94,10 @@ export function dibujarSvg(capas: Capa[], caja: Caja | null, maxBytes = 2_000_00
       }
       return null;
     }
+    return dibujo(g, color);
+  }
+
+  function dibujo(g: Geo, color: string): string | null {
     switch (g.k) {
       case "l":
         return `<path d="M${X(g.p[0])} ${Y(g.p[1])}L${X(g.p[2])} ${Y(g.p[3])}"/>`;
