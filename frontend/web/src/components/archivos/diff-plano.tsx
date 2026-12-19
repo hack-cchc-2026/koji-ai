@@ -4,7 +4,8 @@ import { useCallback, useMemo, useState } from "react";
 
 import type { ComparacionPlano, EntidadPlano } from "@/api/archivos-tipos";
 import { useChoques, useExtraccion } from "@/hooks/use-archivos";
-import { boton, cx, EstadoVacio, MensajeError, Tarjeta } from "@/components/ui";
+import { cx, EstadoVacio, MensajeError, Tarjeta } from "@/components/ui";
+import { numero } from "@/lib/formato";
 import { colorAci, type Estilo, LienzoCad } from "./lienzo-cad";
 import { unidadesReales } from "./panel-agente";
 
@@ -55,7 +56,6 @@ export function DiffPlano({ comp }: { comp: ComparacionPlano }) {
   const [elegida, setElegida] = useState<number | null>(null);
   const zonas = comp.zonas ?? [];
   const th = "px-3 py-1.5 text-left text-rotulo font-medium uppercase tracking-wide text-texto-2";
-  const ir = (i: number) => setElegida((i + zonas.length) % zonas.length);
   const sup = useSuperposicion(comp);
   const { data: choques, isLoading: cargandoChoques } = useChoques(comp.b.id, comp.b.procesado_en);
   const fn = sup?.datos?.estiloDe ?? null;
@@ -67,37 +67,41 @@ export function DiffPlano({ comp }: { comp: ComparacionPlano }) {
       <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Qué mostrar en el plano">
         <span className="rotulo mr-1">Ver</span>
         {FILTROS.map((f) => {
-          const visible = !ocultas.includes(f.clase);
+          const vacio = r[f.campo] === 0;
+          const visible = !vacio && !ocultas.includes(f.clase);
           return (
             <button
               key={f.clase}
               type="button"
+              disabled={vacio}
+              title={vacio ? `No hay ${f.texto.toLowerCase()}` : undefined}
               aria-pressed={visible}
               onClick={() => setOcultas((o) => (visible ? [...o, f.clase] : o.filter((c) => c !== f.clase)))}
               className={cx(
                 "inline-flex items-center gap-2 border px-2.5 py-1 text-meta",
-                visible ? "border-borde-fuerte bg-superficie-2 text-texto" : "border-borde text-texto-3 line-through",
+                vacio ? "border-borde text-texto-3" : visible ? "border-borde-fuerte bg-superficie-2 text-texto" : "border-borde text-texto-3 line-through",
               )}
             >
               <span className={cx("size-2.5", visible ? f.muestra : "border border-texto-3")} aria-hidden />
-              {f.texto} <span className="font-mono">{r[f.campo].toLocaleString("es-CL")}</span>
+              {f.texto} <span className="font-mono">{numero(r[f.campo])}</span>
             </button>
           );
         })}
         <span className="ml-auto text-meta text-texto-3">
-          Emparejado por {comp.metodo === "handle" ? "identificador del DWG" : "huella de geometría"}
+          {comp.metodo === "handle" ? "Emparejado por identificador del DWG" : "Comparado por forma: el archivo no trae identificadores"}
         </span>
       </div>
 
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_300px]">
+      <div>
         {!sup ? (
-          <div className="lienzo h-[72vh] min-h-[480px] animate-pulse border border-borde" aria-label="Cargando el plano" />
+          <div className="lienzo esqueleto h-[72vh] min-h-[480px] border border-borde" aria-label="Cargando el plano" />
         ) : !sup.datos ? (
           <MensajeError error={sup.error ?? new Error("No se pudo cargar el plano.")} />
         ) : (
           <LienzoCad
             entidades={sup.datos.entidades}
-            capas={sup.datos.capas}
+            // El dibujo va en gris y el color queda para los cambios: las capas no muestran su color del archivo.
+            capas={sup.datos.capas.map((c) => ({ ...c, color: "var(--color-texto-3)" }))}
             estiloDe={estiloDe}
             estilosOcultos={ocultas}
             unidades={sup.datos.unidades}
@@ -108,55 +112,11 @@ export function DiffPlano({ comp }: { comp: ComparacionPlano }) {
             capasAbiertas={false}
             choques={choques?.grupos}
             totalChoques={choques?.total}
+            choquesPorNivel={choques?.por_nivel}
             cargandoChoques={cargandoChoques}
           />
         )}
 
-        <section className="flex h-[72vh] min-h-[480px] flex-col border border-borde bg-superficie" aria-label="Zonas con cambios">
-          <header className="flex items-center justify-between border-b border-borde px-4 py-2">
-            <h2 className="rotulo">Zonas con cambios · {zonas.length}</h2>
-          </header>
-          {zonas.length === 0 ? (
-            <EstadoVacio titulo="Sin cambios en el dibujo" />
-          ) : (
-            <ol className="flex-1 divide-y divide-borde overflow-auto">
-              {zonas.map((z, i) => (
-                <li key={i}>
-                  <button
-                    type="button"
-                    onClick={() => setElegida(i)}
-                    aria-current={elegida === i}
-                    className={cx(
-                      "flex w-full gap-3 px-4 py-2.5 text-left hover:bg-superficie-2",
-                      elegida === i && "bg-superficie-2 shadow-[inset_2px_0_0_var(--color-acento)]",
-                    )}
-                  >
-                    <span className="mt-0.5 grid size-6 shrink-0 place-items-center rounded-full bg-texto font-mono text-rotulo font-semibold text-sobre-claro">
-                      {i + 1}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="flex flex-wrap gap-x-2 font-mono text-meta">
-                        {z.eliminadas > 0 && <span className="text-diff-eliminado">−{z.eliminadas}</span>}
-                        {z.modificadas > 0 && <span className="text-diff-modificado">~{z.modificadas}</span>}
-                        {z.agregadas > 0 && <span className="text-diff-agregado">+{z.agregadas}</span>}
-                      </span>
-                      <span className="block truncate font-mono text-rotulo text-texto-3">{z.capas.join(" · ")}</span>
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ol>
-          )}
-          {zonas.length > 0 && (
-            <footer className="flex items-center justify-between border-t border-borde px-2 py-1.5">
-              <button type="button" className={boton.fantasma} onClick={() => ir((elegida ?? 0) - 1)}>← Anterior</button>
-              <span className="font-mono text-meta text-texto-3">
-                {elegida == null ? "—" : elegida + 1} de {zonas.length}
-              </span>
-              <button type="button" className={boton.fantasma} onClick={() => ir(elegida == null ? 0 : elegida + 1)}>Siguiente →</button>
-            </footer>
-          )}
-        </section>
       </div>
 
       <div className="grid gap-5 xl:grid-cols-2">

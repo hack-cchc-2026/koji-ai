@@ -1,7 +1,7 @@
 "use client";
 
 import type { Version } from "@/api/archivos-tipos";
-import { fecha, formatoBytes, hace } from "@/lib/formato";
+import { errorLegible, fecha, formatoBytes, hace } from "@/lib/formato";
 import { cx, Insignia, PildoraEstado } from "@/components/ui";
 
 /** Historial tipo commits: la más nueva arriba. */
@@ -41,7 +41,7 @@ export function LineaVersiones({
               <span className="min-w-0 flex-1 space-y-1">
                 <span className="flex flex-wrap items-center gap-2">
                   <span className="font-mono text-cuerpo font-semibold text-texto">v{v.numero}</span>
-                  <PildoraEstado estado={v.estado} titulo={v.error ?? undefined} />
+                  <PildoraEstado estado={v.estado} titulo={v.estado === "error" ? errorLegible(v.error) : undefined} />
                   {v.conflicto && (
                     <Insignia tono="ambar">
                       Conflicto{v.version_base != null && <> · basada en v{v.version_base}</>}
@@ -59,7 +59,7 @@ export function LineaVersiones({
                     {v.sha256.slice(0, 7)}
                   </span>
                 </span>
-                {v.estado === "error" && v.error && <span className="block text-meta text-peligro">{v.error}</span>}
+                {v.estado === "error" && <span className="block text-meta text-peligro">{errorLegible(v.error)}</span>}
               </span>
             </button>
           </li>

@@ -5,12 +5,14 @@ import type { ReactNode } from "react";
 
 import type { Disciplina, LecturaIA, NormaExtraccion, PlanoExtraccion, Version } from "@/api/archivos-tipos";
 import { useChoques, useComparacion, useExtraccion } from "@/hooks/use-archivos";
-import { numero } from "@/lib/formato";
+import { errorLegible, numero, plural } from "@/lib/formato";
 import { cx, EstadoVacio, FilasEsqueleto, MensajeError } from "@/components/ui";
 import { colorAci, LienzoCad } from "./lienzo-cad";
 
 /** Lo que el agente leerá de una versión: la extracción, una vez procesada. */
-export function PanelAgente({ version, pid }: { version: Version; pid: string }) {
+export type VistaPlano = "lienzo" | "datos";
+
+export function PanelAgente({ version, pid, vista = "lienzo" }: { version: Version; pid: string; vista?: VistaPlano }) {
   const lista = version.estado === "listo";
   const { data, error, isLoading } = useExtraccion(lista ? version.id : null, version.procesado_en);
 
@@ -24,18 +26,18 @@ export function PanelAgente({ version, pid }: { version: Version; pid: string })
   if (version.estado === "error") {
     return (
       <div className="p-4">
-        <MensajeError error={new Error(version.error ?? "No se pudo procesar este archivo.")} />
+        <MensajeError error={new Error(errorLegible(version.error))} />
       </div>
     );
   }
   if (isLoading) return <FilasEsqueleto filas={6} />;
   if (error) return <MensajeError error={error} className="m-4" />;
-  if (!data) return null;
+  if (!data) return <EstadoVacio titulo="Sin lectura">Todavía no hay nada que mostrar de esta versión.</EstadoVacio>;
 
   return (
     <div className="space-y-5 p-4">
       {data.advertencias.length > 0 && <Avisos avisos={data.advertencias} />}
-      {data.tipo === "plano" ? <ExtraccionPlano version={version} ex={data} /> : <ExtraccionNorma version={version} pid={pid} ex={data} />}
+      {data.tipo === "plano" ? <ExtraccionPlano version={version} ex={data} vista={vista} /> : <ExtraccionNorma version={version} pid={pid} ex={data} />}
     </div>
   );
 }
@@ -90,7 +92,7 @@ function extension(limites: [number, number, number, number] | null, unidades: s
 function Seccion({ titulo, children, extra }: { titulo: string; children: ReactNode; extra?: ReactNode }) {
   return (
     <section className="space-y-2">
-      <h3 className="flex items-baseline gap-2 text-meta font-semibold uppercase tracking-wide text-texto-2">
+      <h3 className="rotulo flex items-baseline gap-2">
         {titulo}
         {extra && <span className="font-mono font-normal normal-case tracking-normal text-texto-3">{extra}</span>}
       </h3>
@@ -126,9 +128,24 @@ export function Cifras({ items }: { items: [string, ReactNode][] }) {
   );
 }
 
-function ExtraccionPlano({ version, ex }: { version: Version; ex: PlanoExtraccion }) {
+function ExtraccionPlano({ version, ex, vista }: { version: Version; ex: PlanoExtraccion; vista: VistaPlano }) {
   const { data: choques, isLoading: cargandoChoques } = useChoques(version.id, version.procesado_en);
   const r = version.resumen?.tipo === "plano" ? version.resumen : null;
+  if (vista === "lienzo") {
+    return (
+      <LienzoCad
+        entidades={ex.entidades}
+        capas={ex.capas.map((c) => ({ nombre: c.nombre, color: colorAci(c.color), entidades: c.entidades }))}
+        recintos={ex.recintos}
+        unidades={unidadesReales(ex)}
+        titulo={`Plano v${version.numero} · espacio modelo`}
+        choques={choques?.grupos}
+        totalChoques={choques?.total}
+        choquesPorNivel={choques?.por_nivel}
+        cargandoChoques={cargandoChoques}
+      />
+    );
+  }
   return (
     <>
       <Cifras
@@ -165,18 +182,16 @@ function ExtraccionPlano({ version, ex }: { version: Version; ex: PlanoExtraccio
         )}
       </dl>
 
+      <DatosPlano ex={ex} />
+
       {ex.ia && <LecturaConIA ia={ex.ia} />}
 
-      <LienzoCad
-        entidades={ex.entidades}
-        capas={ex.capas.map((c) => ({ nombre: c.nombre, color: colorAci(c.color), entidades: c.entidades }))}
-        recintos={ex.recintos}
-        unidades={unidadesReales(ex)}
-        titulo={`Plano v${version.numero} · espacio modelo`}
-        choques={choques?.grupos}
-        totalChoques={choques?.total}
-        cargandoChoques={cargandoChoques}
-      />
+      <details className="group border border-borde">
+        <summary className="rotulo flex cursor-pointer items-center gap-2 px-3 py-2.5 hover:text-texto-2">
+          <svg viewBox="0 0 10 10" className="size-2.5 -rotate-90 transition-transform duration-(--dur-corto) group-open:rotate-0" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden><path d="m2 3.5 3 3 3-3" /></svg>
+          Tablas completas · capas, recintos, textos y bloques
+        </summary>
+        <div className="border-t border-borde p-3">
 
       <div className="grid gap-5 xl:grid-cols-2">
         <Seccion titulo="Capas" extra={ex.capas.length}>
@@ -208,7 +223,7 @@ function ExtraccionPlano({ version, ex }: { version: Version; ex: PlanoExtraccio
           )}
         </Seccion>
 
-        <Seccion titulo="Textos principales" extra={ex.textos.length > 100 ? `100 de ${ex.textos.length}` : ex.textos.length}>
+        <Seccion titulo="Textos principales" extra={ex.textos.length > 100 ? `100 de ${numero(ex.textos.length)}` : numero(ex.textos.length)}>
           <Tabla cabeza={<tr><th className={th}>Texto</th><th className={th}>Capa</th></tr>}>
             {ex.textos.slice(0, 100).map((t, i) => (
               <tr key={i}>
@@ -231,11 +246,19 @@ function ExtraccionPlano({ version, ex }: { version: Version; ex: PlanoExtraccio
         </Seccion>
       </div>
 
-      <Seccion titulo="Resumen para el agente">
-        <pre className="max-h-96 overflow-auto whitespace-pre-wrap border border-borde bg-fondo p-3 font-mono text-meta leading-relaxed text-texto">
+        </div>
+      </details>
+
+      <details className="group border border-borde">
+        <summary className="flex cursor-pointer items-center gap-2 px-3 py-2.5 hover:text-texto-2">
+          <svg viewBox="0 0 10 10" className="size-2.5 -rotate-90 text-texto-3 transition-transform duration-(--dur-corto) group-open:rotate-0" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden><path d="m2 3.5 3 3 3-3" /></svg>
+          <span className="rotulo">Texto exacto que recibe el agente</span>
+          <span className="text-meta text-texto-3">Lo que leyó, nada más: para auditar la revisión</span>
+        </summary>
+        <pre className="max-h-96 overflow-auto whitespace-pre-wrap border-t border-borde bg-fondo p-3 font-mono text-meta leading-relaxed text-texto">
           {ex.resumen_md}
         </pre>
-      </Seccion>
+      </details>
     </>
   );
 }
@@ -309,7 +332,7 @@ function ExtraccionNorma({ version, pid, ex }: { version: Version; pid: string; 
     <>
       <p className="text-meta text-texto-2">
         Alcance: <span className="font-medium text-texto">{ex.alcance === "general" ? "General" : "Local"}</span> · Leída con{" "}
-        <span className="font-mono">{ex.metodo}</span> · <span className="font-mono">{ex.fragmentos.length}</span> fragmentos
+        <span className="font-mono">{ex.metodo}</span> · <span className="font-mono">{numero(ex.fragmentos.length)}</span> {plural(ex.fragmentos.length, "fragmento")}
       </p>
       {comp?.tipo === "norma" && cambios.size > 0 && (
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 border border-borde bg-fondo px-3 py-2 text-meta">
@@ -361,3 +384,131 @@ function ExtraccionNorma({ version, pid, ex }: { version: Version; pid: string; 
     </>
   );
 }
+
+// ---------- Datos: lo que leyó el agente, dibujado ----------
+
+const TINTA_DISCIPLINA: Record<Disciplina, string> = {
+  electrico: "var(--color-agente-electrico)",
+  sanitario: "var(--color-agente-sanitario)",
+  gas: "var(--color-agente-gas)",
+  arquitecto: "var(--color-agente-arquitecto)",
+  estructura: "var(--color-texto)",
+  otra: "var(--color-texto-3)",
+};
+
+/** Sin lectura de IA, la disciplina se estima por el nombre de la capa. */
+function disciplinaPorNombre(capa: string): Disciplina {
+  const n = capa.toLowerCase();
+  if (/elec|ilum|enchuf|corrient|tabler|dato/.test(n)) return "electrico";
+  if (/sanit|agua|alcant|desag|ap[-_ ]|ac[-_ ]|ll[-_ ]|wc/.test(n)) return "sanitario";
+  if (/(^|[^a-z])gas([^a-z]|$)/.test(n)) return "gas";
+  if (/est|ref|viga|muro|losa|pilar|fund|malla|hor|fierro|enfier/.test(n)) return "estructura";
+  if (/arq|puert|vent|tabiq|mob|piso|cielo|elev|cort|plant|recint/.test(n)) return "arquitecto";
+  return "otra";
+}
+
+function DatosPlano({ ex }: { ex: PlanoExtraccion }) {
+  const conIa = !!ex.ia?.capas.length;
+  const disc = new Map(ex.ia?.capas.map((c) => [c.capa, c.disciplina]) ?? []);
+  const deCapa = (c: string) => disc.get(c) ?? disciplinaPorNombre(c);
+
+  // Entidades por disciplina
+  const porDisc = new Map<Disciplina, number>();
+  for (const c of ex.capas) porDisc.set(deCapa(c.nombre), (porDisc.get(deCapa(c.nombre)) ?? 0) + c.entidades);
+  const totalEnt = [...porDisc.values()].reduce((a, b) => a + b, 0) || 1;
+  const discOrden = [...porDisc.entries()].filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
+
+  // Capas más cargadas
+  const capas = [...ex.capas].filter((c) => c.entidades > 0).sort((a, b) => b.entidades - a.entidades);
+  const top = capas.slice(0, 10);
+  const maxCapa = top[0]?.entidades || 1;
+
+  // Tipos de entidad
+  const tipos = new Map<string, number>();
+  for (const e of ex.entidades) tipos.set(e.t, (tipos.get(e.t) ?? 0) + 1);
+  const tiposOrden = [...tipos.entries()].sort((a, b) => b[1] - a[1]);
+  const maxTipo = tiposOrden[0]?.[1] || 1;
+
+  // Recintos por área
+  // Etiquetas de fierros (Ø, @, L=) no son recintos: se dejan fuera de este gráfico.
+  const pareceFierro = (t: string | null) => !!t && /[Ø∅@]|L\s*=/.test(t);
+  const recintosReales = ex.recintos.filter((r) => !pareceFierro(r.etiqueta));
+  const recintos = [...recintosReales].sort((a, b) => b.area - a.area).slice(0, 8);
+  const maxArea = recintos[0]?.area || 1;
+
+  return (
+    <div className="grid gap-5 xl:grid-cols-2">
+      <Seccion titulo="Qué hay en el plano, por especialidad" extra={conIa ? "según la lectura con IA" : "estimado por nombre de capa"}>
+        <div className="space-y-3 border border-borde bg-superficie p-3">
+          {/* Una barra apilada: de un vistazo, cuánto es estructura, arquitectura, instalaciones */}
+          <div className="flex h-3 w-full overflow-hidden bg-fondo" role="img" aria-label="Entidades por especialidad">
+            {discOrden.map(([d, n]) => (
+              <span key={d} title={`${DISCIPLINAS[d]}: ${numero(n)}`} style={{ width: `${(n / totalEnt) * 100}%`, background: TINTA_DISCIPLINA[d] }} className="border-r border-fondo last:border-r-0" />
+            ))}
+          </div>
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 sm:grid-cols-3">
+            {discOrden.map(([d, n]) => (
+              <div key={d} className="flex items-baseline gap-2">
+                <span className="size-2 shrink-0 translate-y-px" style={{ background: TINTA_DISCIPLINA[d] }} aria-hidden />
+                <dt className="text-meta text-texto-2">{DISCIPLINAS[d]}</dt>
+                <dd className="ml-auto font-mono text-meta text-texto">{Math.round((n / totalEnt) * 100)}%</dd>
+              </div>
+            ))}
+          </dl>
+          {!porDisc.get("electrico") && !porDisc.get("sanitario") && !porDisc.get("gas") && (
+            <p className="text-meta text-aviso">No se ven capas de instalaciones: los especialistas de eléctrico, sanitario y gas tendrán poco que revisar.</p>
+          )}
+        </div>
+      </Seccion>
+
+      <Seccion titulo="Capas con más elementos" extra={`${top.length} de ${ex.capas.length}`}>
+        <ul className="space-y-1 border border-borde bg-superficie p-3">
+          {top.map((c) => (
+            <li key={c.nombre} className="grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)_4rem] items-center gap-3">
+              <span className="flex min-w-0 items-center gap-2">
+                <span className="size-2 shrink-0" style={{ background: TINTA_DISCIPLINA[deCapa(c.nombre)] }} aria-hidden />
+                <span className="truncate font-mono text-meta text-texto" title={c.nombre}>{c.nombre}</span>
+              </span>
+              <span className="h-2 bg-fondo"><span className="block h-full bg-texto-3" style={{ width: `${(c.entidades / maxCapa) * 100}%` }} /></span>
+              <span className="text-right font-mono text-meta text-texto-2">{numero(c.entidades)}</span>
+            </li>
+          ))}
+        </ul>
+      </Seccion>
+
+      <Seccion titulo="De qué está hecho" extra={`${tiposOrden.length} tipos`}>
+        <ul className="space-y-1 border border-borde bg-superficie p-3">
+          {tiposOrden.slice(0, 8).map(([t, n]) => (
+            <li key={t} className="grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)_4rem] items-center gap-3">
+              <span className="truncate text-meta text-texto" title={t}>{TIPO_LEGIBLE[t] ?? t}</span>
+              <span className="h-2 bg-fondo"><span className="block h-full bg-texto-3" style={{ width: `${(n / maxTipo) * 100}%` }} /></span>
+              <span className="text-right font-mono text-meta text-texto-2">{numero(n)}</span>
+            </li>
+          ))}
+        </ul>
+      </Seccion>
+
+      <Seccion titulo="Recintos por superficie" extra={recintosReales.length !== ex.recintos.length ? `${recintosReales.length} de ${ex.recintos.length} · sin etiquetas de fierros` : ex.recintos.length}>
+        {recintos.length === 0 ? (
+          <p className="border border-borde bg-superficie p-3 text-cuerpo text-texto-2">No se detectaron recintos cerrados: sin recintos, los agentes ubican sus observaciones solo por coordenadas.</p>
+        ) : (
+          <ul className="space-y-1 border border-borde bg-superficie p-3">
+            {recintos.map((r, i) => (
+              <li key={i} className="grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)_5rem] items-center gap-3">
+                <span className="truncate text-meta text-texto">{r.etiqueta ?? <span className="text-texto-3">Sin etiqueta</span>}</span>
+                <span className="h-2 bg-fondo"><span className="block h-full bg-texto-2" style={{ width: `${(r.area / maxArea) * 100}%` }} /></span>
+                <span className="text-right font-mono text-meta text-texto-2">{numero(r.area, 1)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Seccion>
+    </div>
+  );
+}
+
+const TIPO_LEGIBLE: Record<string, string> = {
+  LINE: "Líneas", LWPOLYLINE: "Polilíneas", POLYLINE: "Polilíneas", POLYLINE3D: "Polilíneas 3D", TEXT: "Textos", MTEXT: "Textos de párrafo",
+  INSERT: "Bloques insertados", DIMENSION: "Cotas", ATTRIB: "Atributos de bloque", ATTDEF: "Definiciones de atributo", CIRCLE: "Círculos",
+  ARC: "Arcos", SPLINE: "Curvas", HATCH: "Sombreados", ELLIPSE: "Elipses", SHAPE: "Formas", REGION: "Regiones", POINT: "Puntos", SOLID: "Rellenos",
+};

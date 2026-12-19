@@ -69,8 +69,8 @@ form.fila{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:0}
 
 function marco(o: { titulo: string; barraDerecha?: string; cuerpo: string }): string {
   return `<!doctype html><html lang="es-CL"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex"><link rel="icon" href="/favicon.ico"><title>${esc(o.titulo)} · Koji</title><style>${ESTILO}</style></head>
-<body><header class="barra">${LOGO}<span class="marca">Koji</span><span class="sub ocultable">/ Archivos</span><span class="der">${o.barraDerecha ?? ""}</span></header>
+<meta name="robots" content="noindex"><link rel="icon" href="/favicon.ico"><title>${esc(o.titulo)} · Muzubi</title><style>${ESTILO}</style></head>
+<body><header class="barra">${LOGO}<span class="marca">Muzubi</span><span class="sub ocultable">by Koji AI</span><span class="der">${o.barraDerecha ?? ""}</span></header>
 <main>${o.cuerpo}</main></body></html>`;
 }
 
@@ -100,7 +100,7 @@ export function paginaEntrar(o: { accion: string; error?: string | null }): stri
     barraDerecha: `<span class="ocultable">Planos y normativa del proyecto</span>`,
     cuerpo: caja({
       rotulo: "Coordinación BIM",
-      titulo: "Entrar a Koji",
+      titulo: "Entrar a Muzubi",
       cuerpo: `${o.error ? `<div class="aviso error">${esc(o.error)}</div>` : ""}
 <a class="boton" href="${esc(o.accion)}">${G}Entrar con Google</a>`,
       pie: PIE,
@@ -116,7 +116,7 @@ export function paginaPendiente(o: { correo: string; salir: string }): string {
     cuerpo: caja({
       rotulo: "Acceso",
       titulo: "Tu cuenta está pendiente",
-      cuerpo: `<div class="aviso">Un administrador tiene que habilitarla antes de que puedas usar Koji.</div>
+      cuerpo: `<div class="aviso">Un administrador tiene que habilitarla antes de que puedas usar Muzubi.</div>
 <div><div class="dato"><span>Cuenta</span><span>${esc(o.correo)}</span></div>
 <div class="dato"><span>Estado</span><span class="estado no">Deshabilitada</span></div></div>
 <a class="boton" href="${esc(o.salir)}">Entrar con otra cuenta</a>`,
@@ -142,8 +142,8 @@ export function paginaConectar(o: { cliente: string; dominio?: string; destino: 
     titulo: "Conectar",
     cuerpo: caja({
       rotulo: "Conector MCP",
-      titulo: `Conectar ${o.cliente} con Koji`,
-      cuerpo: `<p><b style="color:var(--texto);font-weight:600">${esc(o.cliente)}</b> pide leer con tu cuenta los planos y normas de tus proyectos en Koji.</p>
+      titulo: `Conectar ${o.cliente} con Muzubi`,
+      cuerpo: `<p><b style="color:var(--texto);font-weight:600">${esc(o.cliente)}</b> pide leer con tu cuenta los planos y normas de tus proyectos en Muzubi.</p>
 <div>${o.dominio ? `<div class="dato"><span>Cliente verificado</span><span>${esc(o.dominio)}</span></div>` : ""}
 <div class="dato"><span>Devuelve el acceso a</span><span>${esc(o.destino)}</span></div></div>
 ${o.local ? `<div class="aviso">El acceso vuelve a un programa de este computador. Continúa solo si lo abriste tú.</div>` : ""}

@@ -61,12 +61,12 @@ export function AplicarAgentes({ e, alAplicar }: { e: EstudioDetalle; alAplicar:
     <Tarjeta titulo="Aplicar a los agentes revisores">
       <div className="space-y-3 border-b border-borde px-4 py-3">
         <p className="max-w-prose text-cuerpo text-texto-2">
-          Los criterios no pasan solos a los agentes: el agente que hizo el estudio no puede cargarlos. Elige el proyecto de Koji y
+          Los criterios no pasan solos a los agentes: el agente que hizo el estudio no puede cargarlos. Elige el proyecto de Muzubi y
           marca los que apruebas. Quedan en el contexto de los agentes (eléctrico, sanitario, gas y arquitecto) con su evidencia, y la
           aprobación queda registrada con tu cuenta.
         </p>
         <label className="block max-w-sm space-y-1">
-          <span className="rotulo">Proyecto de Koji</span>
+          <span className="rotulo">Proyecto de Muzubi</span>
           <select className={campo} value={proyecto} onChange={(ev) => setProyecto(ev.target.value)}>
             <option value="">Elige un proyecto…</option>
             {proyectos.data?.map((p) => (

@@ -15,6 +15,8 @@ escribir o revisar código, `karpathy-guidelines`. Ambas están en `.skills/`.
 Antes de escribir o cambiar UI en `frontend/web`, lee `DESIGN.md`. Usa solo los tokens semánticos
 (`bg-superficie`, `text-texto-2`, `border-borde`, `text-meta`…). No escribas colores a mano, valores
 arbitrarios de Tailwind (`text-[13px]`), `rounded-*` ni colores por defecto de Tailwind: no existen.
-Las diferencias entre versiones usan `diff-*`. Si necesitas un token que no existe, propónlo en
-`DESIGN.md` en vez de inventarlo en el componente.
+Las diferencias entre versiones usan `diff-*`. El movimiento usa solo los tokens de "Movimiento"
+(`--dur-*`, `ease-*`): productivo en el trabajo diario, expresivo solo en los momentos
+protagonistas. Si necesitas un token que no existe, propónlo en `DESIGN.md` en vez de inventarlo
+en el componente.
 

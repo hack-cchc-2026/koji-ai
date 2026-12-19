@@ -5,7 +5,7 @@ import { useState } from "react";
 
 import { procesarCola } from "@/api/archivos";
 import type { Evento, Trabajo } from "@/api/archivos-tipos";
-import { hace } from "@/lib/formato";
+import { errorLegible, hace } from "@/lib/formato";
 import { boton, cx, EstadoVacio, FilasEsqueleto, IconoTipo, MensajeError, Tarjeta } from "@/components/ui";
 
 export function PanelCola({
@@ -28,7 +28,11 @@ export function PanelCola({
   const enFila = delProyecto
     .filter((t) => t.estado === "tomado" || t.posicion != null)
     .sort((a, b) => (a.estado === "tomado" ? -1 : b.estado === "tomado" ? 1 : (a.posicion ?? 0) - (b.posicion ?? 0)));
-  const recientes = delProyecto.filter((t) => t.estado === "hecho" || t.estado === "error").slice(0, 4);
+  // Un reproceso deja dos trabajos de la misma versión: se muestra solo el último intento.
+  const vistas = new Set<string>();
+  const recientes = delProyecto
+    .filter((t) => (t.estado === "hecho" || t.estado === "error") && !vistas.has(t.version.id) && !!vistas.add(t.version.id))
+    .slice(0, 4);
 
   async function procesar() {
     setProcesando(true);
@@ -159,7 +163,10 @@ export function PanelActividad({
                   </Link>{" "}
                   <span className="font-mono text-meta text-texto-2">v{e.version}</span>
                 </p>
-                {e.detalle && <p className={cx("truncate text-meta", e.tipo === "error" ? "text-peligro" : "text-texto-2")} title={e.detalle}>{e.detalle}</p>}
+                {e.detalle && (() => {
+                  const d = e.tipo === "error" ? errorLegible(e.detalle) : e.detalle;
+                  return <p className={cx("line-clamp-2 text-meta", e.tipo === "error" ? "text-peligro" : "text-texto-2")} title={d}>{d}</p>;
+                })()}
                 <p className="text-meta text-texto-3">{hace(e.en)}</p>
               </div>
             </li>

@@ -26,9 +26,9 @@ export function VistaComparar({ pid, did, a, b }: { pid: string; did: string; a:
           <Migas
             items={[
               { texto: "Proyectos", href: "/" },
-              { texto: proyecto?.nombre ?? "Proyecto", href: `/proyectos/${pid}` },
-              { texto: doc?.nombre ?? "Documento", href: `/proyectos/${pid}/documentos/${did}` },
-              { texto: "Comparar" },
+              { rotulo: "Proy.", texto: proyecto?.nombre ?? "Proyecto", href: `/proyectos/${pid}` },
+              { rotulo: doc?.tipo === "norma" ? "Norma" : "Plano", texto: doc?.nombre ?? "Documento", href: `/proyectos/${pid}/documentos/${did}` },
+              { rotulo: "Comparar", texto: va != null && vb != null ? `v${va} → v${vb}` : "…" },
             ]}
           />
           <h1 className="text-titulo-l font-semibold tracking-tight text-texto">

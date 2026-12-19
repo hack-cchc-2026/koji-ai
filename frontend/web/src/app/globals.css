@@ -24,12 +24,12 @@
   --p-papel-2: #aaa69d;
   --p-papel-1: #bdb9b0;
   --p-papel-0: #ece8df;
-  /* hoja → tinta (tema claro) */
-  --p-hoja-0: #fbfaf8;
-  --p-hoja-1: #f3f1ec;
-  --p-hoja-2: #ebe8e1;
-  --p-hoja-3: #dcd8cf;
-  --p-hoja-4: #b9b4a9;
+  /* hoja → tinta (tema claro): grises fríos, sin crema */
+  --p-hoja-0: #fbfcfd;
+  --p-hoja-1: #f1f3f5;
+  --p-hoja-2: #e6e9ed;
+  --p-hoja-3: #d4d9df;
+  --p-hoja-4: #a9b1bb;
   --p-tinta-3: #5d6168;
   --p-tinta-2: #474b51;
   --p-tinta-0: #17191c;
@@ -105,7 +105,7 @@
   --marca-agente-arquitecto: var(--p-verde-azulado);
 }
 
-/* Capa 2, tema claro: papel cálido, tinta casi negra, menta oscurecida. */
+/* Capa 2, tema claro: grises fríos, tinta casi negra, menta oscurecida. */
 [data-tema="claro"] {
   color-scheme: light;
   --marca-fondo: var(--p-hoja-1);
@@ -139,12 +139,35 @@
   /* --marca-lienzo no cambia: el plano siempre va sobre oscuro. */
 }
 
+/* Duraciones del movimiento (DESIGN.md, "Movimiento"). Productivo: micro, corto, medio.
+   Expresivo: largo, escena. Se usan como duration-(--dur-medio) y el canvas las lee con
+   getComputedStyle. */
+:root {
+  --dur-micro: 100ms;
+  --dur-corto: 150ms;
+  --dur-medio: 240ms;
+  --dur-largo: 400ms;
+  --dur-escena: 700ms;
+}
+
 @theme {
   /* Se apagan los colores, tamaños y radios por defecto de Tailwind:
      solo existen los del sistema. */
   --color-*: initial;
   --text-*: initial;
   --radius-*: initial;
+  --ease-*: initial;
+
+  /* Movimiento (DESIGN.md, "Movimiento"): curvas de Material 3. Generan ease-estandar, ease-enfasis… */
+  --ease-estandar: cubic-bezier(0.2, 0, 0, 1);
+  --ease-entrada: cubic-bezier(0, 0, 0, 1);
+  --ease-salida: cubic-bezier(0.3, 0, 1, 1);
+  --ease-enfasis: cubic-bezier(0.05, 0.7, 0.1, 1);
+  --ease-enfasis-salida: cubic-bezier(0.3, 0, 0.8, 0.15);
+  --ease-lineal: linear;
+  /* Una transición sin curva ni duración usa la estándar y la corta. */
+  --default-transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+  --default-transition-duration: 150ms;
 
   --color-transparent: transparent;
   --color-current: currentColor;
@@ -294,11 +317,20 @@ mark {
 }
 @media (prefers-reduced-motion: reduce) {
   .esqueleto { animation: none; }
+  /* Nada se mueve solo: ni pulsos, ni giros de flechas, ni transiciones. */
+  *, ::before, ::after { animation: none !important; transition: none !important; }
 }
 
 /* ---------- Firma: lámina técnica ---------- */
 
 /* Rótulo de cajetín: mayúsculas condensadas y espaciadas. */
+/* La marca en la barra: Archivo expandida y negra. */
+.marca {
+  font-weight: 800;
+  font-stretch: 125%;
+  letter-spacing: 0.04em;
+}
+
 .rotulo {
   font-size: var(--text-rotulo);
   font-weight: 500;
@@ -341,5 +373,5 @@ mark {
   clip-path: polygon(50% 0, 100% 100%, 0 100%);
   background: var(--marca-sello);
   color: var(--marca-sello-tinta);
-  font: 700 10px/1 var(--font-mono);
+  font: 700 11px/1 var(--font-mono);
 }

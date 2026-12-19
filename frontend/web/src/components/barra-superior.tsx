@@ -1,84 +1,101 @@
 "use client";
 
 import Link from "next/link";
-import { useSyncExternalStore } from "react";
+import { usePathname } from "next/navigation";
+import { type ReactNode } from "react";
 
-import { Cuenta } from "./cuenta";
+import { type Celda, useCeldas } from "./cajetin";
+import { MenuCuenta } from "./cuenta";
+import { cx } from "./ui";
 
-type Tema = "claro" | "oscuro";
+const SECCIONES = [
+  { texto: "Proyectos", href: "/" },
+  { texto: "Estudios", href: "/estudios" },
+] as const;
 
-// El tema vive en <html data-tema>, lo pone antes de pintar el script de app/layout.tsx.
-const leerTema = (): Tema => (document.documentElement.dataset.tema === "claro" ? "claro" : "oscuro");
-
-function suscribirTema(avisar: () => void) {
-  const observador = new MutationObserver(avisar);
-  observador.observe(document.documentElement, { attributes: true, attributeFilter: ["data-tema"] });
-  // Sin elección guardada, sigue al sistema si este cambia.
-  const sistema = matchMedia("(prefers-color-scheme: light)");
-  const alCambiarSistema = () => {
-    if (!localStorage.getItem("koji-tema")) document.documentElement.dataset.tema = sistema.matches ? "claro" : "oscuro";
-  };
-  sistema.addEventListener("change", alCambiarSistema);
-  return () => {
-    observador.disconnect();
-    sistema.removeEventListener("change", alCambiarSistema);
-  };
-}
-
-/** Cambia entre tema oscuro (por defecto) y claro, y recuerda la elección. */
-function BotonTema() {
-  const tema = useSyncExternalStore(suscribirTema, leerTema, () => "oscuro" as Tema);
-  const otro: Tema = tema === "claro" ? "oscuro" : "claro";
-  const etiqueta = otro === "claro" ? "Tema claro" : "Tema oscuro";
-
-  return (
-    <button
-      type="button"
-      onClick={() => {
-        document.documentElement.dataset.tema = otro;
-        try {
-          localStorage.setItem("koji-tema", otro);
-        } catch {}
-      }}
-      title={`Cambiar a ${etiqueta.toLowerCase()}`}
-      className="rotulo flex items-center gap-2 px-4 hover:bg-superficie-2 hover:text-texto"
-    >
-      {/* Cuadro vacío: claro; lleno: oscuro. */}
-      <span aria-hidden className={`size-2.5 border border-current ${otro === "claro" ? "bg-transparent" : "bg-current"}`} />
-      {etiqueta}
-    </button>
-  );
-}
-
-/** Barra superior como cajetín de lámina: celdas separadas por líneas finas. */
+/**
+ * Barra superior como cajetín de lámina: celdas separadas por líneas finas. De izquierda a
+ * derecha: la marca, las dos secciones (Proyectos y Estudios, siempre a la vista), dónde estás
+ * dentro de la sección (cada celda lleva a su nivel) y, al extremo, la cuenta.
+ *
+ * Volver = el nivel de arriba. Esa misma celda lleva la flecha ‹, en vez de un botón aparte que
+ * repetiría el destino. Si el nivel de arriba es la sección, la flecha va en la sección.
+ */
 export function BarraSuperior() {
+  const celdas = useCeldas();
+  const ruta = usePathname();
+  const seccion = ruta.startsWith("/estudios") ? "Estudios" : "Proyectos";
+  // Las pantallas declaran su ruta desde la sección; la sección ya está dibujada a la izquierda.
+  const resto: Celda[] = SECCIONES.some((s) => s.texto === celdas[0]?.texto) ? celdas.slice(1) : celdas;
+  const iPadre = celdas.slice(0, -1).findLastIndex((c) => c.href) - (resto.length === celdas.length ? 0 : 1);
+  const padreEsSeccion = iPadre === -1 && resto.length > 0;
+
   return (
-    <header className="sticky top-0 z-20 border-b border-borde bg-superficie/95 backdrop-blur">
-      <div className="mx-auto flex h-12 max-w-pagina items-stretch justify-between">
-        <Link href="/" className="flex items-stretch">
-          <span
-            className="grid place-items-center border-r border-borde px-5 text-cuerpo font-extrabold tracking-[0.04em] text-texto"
-            style={{ fontStretch: "125%" }}
-          >
-            KOJI
-          </span>
-          <span className="hidden items-center gap-2 border-r border-borde px-4 sm:flex">
-            <span className="rotulo">Lámina</span>
-            <span className="text-cuerpo text-texto">Archivos del proyecto</span>
-          </span>
+    <header className="sticky top-0 z-30 border-b border-borde bg-superficie">
+      <div className="mx-auto flex h-12 max-w-pagina items-stretch">
+        <Link href="/" className="marca grid place-items-center border-r border-borde px-5 text-cuerpo text-texto hover:bg-superficie-2">
+          MUZUBI
         </Link>
-        <div className="flex items-stretch">
-          <Link href="/estudios" className="rotulo flex items-center border-l border-borde px-4 hover:bg-superficie-2 hover:text-texto">
-            Estudios
-          </Link>
-          <div className="flex items-stretch border-l border-borde">
-            <BotonTema />
-          </div>
-          <div className="flex items-center border-l border-borde px-4">
-            <Cuenta />
-          </div>
+
+        <nav aria-label="Secciones" className="flex shrink-0 items-stretch">
+          {SECCIONES.map((s) => {
+            const activa = s.texto === seccion;
+            const actual = activa && resto.length === 0;
+            const flecha = activa && padreEsSeccion;
+            return (
+              <CeldaBarra
+                key={s.texto}
+                href={actual ? undefined : s.href}
+                actual={actual}
+                flecha={flecha}
+                titulo={flecha ? `Volver a ${s.texto}` : undefined}
+              >
+                <span className={cx("text-cuerpo", activa ? "font-medium text-texto" : "text-texto-2 group-hover:text-texto")}>{s.texto}</span>
+              </CeldaBarra>
+            );
+          })}
+        </nav>
+
+        <nav aria-label="Dónde estás" className="flex min-w-0 flex-1 items-stretch overflow-x-auto">
+          {resto.map((c, i) => {
+            const ultima = i === resto.length - 1;
+            const esPadre = i === iPadre;
+            return (
+              <CeldaBarra key={i} href={!ultima ? c.href : undefined} actual={ultima} flecha={esPadre} titulo={esPadre ? `Volver a ${c.texto}` : undefined}>
+                {c.rotulo && <span className="rotulo">{c.rotulo}</span>}
+                <span className={cx("truncate text-cuerpo", ultima ? "font-medium text-texto" : "text-texto-2 underline-offset-4 group-hover:text-texto group-hover:underline")}>{c.texto}</span>
+              </CeldaBarra>
+            );
+          })}
+        </nav>
+
+        <div className="flex items-stretch border-l border-borde">
+          <MenuCuenta />
         </div>
       </div>
     </header>
+  );
+}
+
+function CeldaBarra({ href, actual, flecha, titulo, children }: { href?: string; actual: boolean; flecha: boolean; titulo?: string; children: ReactNode }) {
+  const clase = cx(
+    "group relative flex max-w-64 shrink-0 items-center gap-2 border-r border-borde px-4",
+    // La línea menta marca dónde estás
+    actual && "after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-acento",
+  );
+  const contenido = (
+    <>
+      {flecha && (
+        <svg viewBox="0 0 16 16" className="size-3.5 shrink-0 text-texto-2 transition-transform duration-(--dur-micro) group-hover:-translate-x-0.5 group-hover:text-texto" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
+          <path d="M10 3 5 8l5 5" />
+        </svg>
+      )}
+      {children}
+    </>
+  );
+  return href ? (
+    <Link href={href} className={cx(clase, "hover:bg-superficie-2")} title={titulo}>{contenido}</Link>
+  ) : (
+    <span className={clase} aria-current={actual ? "page" : undefined}>{contenido}</span>
   );
 }

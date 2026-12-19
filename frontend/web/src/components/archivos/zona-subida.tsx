@@ -35,12 +35,15 @@ export function ZonaSubida({
   documentos,
   alSubir,
   compacta = false,
+  destino,
 }: {
   pid: string;
   documentos: Documento[];
   alSubir: () => void;
   /** Una sola línea (el proyecto ya tiene archivos); sigue siendo una zona de arrastre visible. */
   compacta?: boolean;
+  /** En la página de un documento: todo lo que se suelte es su versión siguiente, se llame como se llame. */
+  destino?: Documento;
 }) {
   const [items, setItems] = useState<Item[]>([]);
   const [encima, setEncima] = useState(false);
@@ -49,9 +52,9 @@ export function ZonaSubida({
   function agregar(lista: FileList | null) {
     if (!lista?.length) return;
     const nuevos = Array.from(lista, (archivo, i): Item => {
-      const tipo = tipoPorExtension(archivo.name);
-      const nombre = sinExtension(archivo.name);
-      const doc = buscarDoc(documentos, nombre, tipo);
+      const tipo = destino?.tipo ?? tipoPorExtension(archivo.name);
+      const nombre = destino?.nombre ?? sinExtension(archivo.name);
+      const doc = destino ?? buscarDoc(documentos, nombre, tipo);
       return {
         clave: `${Date.now()}-${i}-${archivo.name}`,
         archivo,
@@ -151,7 +154,18 @@ export function ZonaSubida({
         >
           <path d="M12 16V4m0 0l-4 4m4-4l4 4M4 15v3a2 2 0 002 2h12a2 2 0 002-2v-3" />
         </svg>
-        {compacta ? (
+        {destino ? (
+          <>
+            <p className="text-cuerpo text-texto">
+              <span className="font-medium">Sube aquí la nueva versión</span> de {destino.nombre}: quedará como{" "}
+              <span className="font-mono">v{destino.ultima_version.numero + 1}</span>, o{" "}
+              <span className="font-medium text-acento underline underline-offset-2">elige el archivo</span>
+            </p>
+            <p className="text-meta text-texto-3 sm:ml-auto">
+              {destino.tipo === "plano" ? <span className="font-mono">.dwg .dxf</span> : <span className="font-mono">.pdf .docx .html .txt .md</span>} · el historial no se pierde
+            </p>
+          </>
+        ) : compacta ? (
           <>
             <p className="text-cuerpo text-texto">
               <span className="font-medium">Arrastra aquí</span> planos <span className="font-mono text-meta">.dwg</span> o normas{" "}
@@ -299,7 +313,7 @@ function FilaSubida({
                       title={a === "general" ? "Aplica a todo proyecto (OGUC, NCh)" : "Solo este proyecto (bases, especificaciones, ordenanza local)"}
                       className={cx(
                         "px-2.5 py-1",
-                        item.alcance === a ? "bg-superficie font-medium text-texto shadow-sm" : "text-texto-2 hover:text-texto",
+                        item.alcance === a ? "bg-superficie font-medium text-texto ring-1 ring-borde-fuerte" : "text-texto-2 hover:text-texto",
                       )}
                     >
                       {a === "general" ? "General" : "Local"}

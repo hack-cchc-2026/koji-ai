@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import type { Documento } from "@/api/archivos-tipos";
-import { formatoBytes, hace } from "@/lib/formato";
+import { errorLegible, formatoBytes, hace } from "@/lib/formato";
 import { EstadoVacio, Insignia, PildoraEstado } from "@/components/ui";
 
 export function TablaDocumentos({
@@ -67,7 +67,7 @@ export function TablaDocumentos({
                   </span>
                 </td>
                 <td className="px-3 py-2.5">
-                  <PildoraEstado estado={v.estado} posicion={posiciones.get(v.id)} titulo={v.error ?? undefined} />
+                  <PildoraEstado estado={v.estado} posicion={posiciones.get(v.id)} titulo={v.estado === "error" ? errorLegible(v.error) : undefined} />
                 </td>
                 <td className="whitespace-nowrap px-3 py-2.5">
                   <span className="text-texto">{v.subido_por.nombre}</span>{" "}
