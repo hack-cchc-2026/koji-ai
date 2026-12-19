@@ -85,12 +85,12 @@ export function PanelRevisiones({ pid, planos }: { pid: string; planos: Document
             <label className="block text-meta text-texto-2">
               Unidad real del plano principal para el IFC
               <select className={campo} value={unidad} onChange={e => setUnidad(e.target.value)}>
-                <option value="">Usar la declarada en el CAD</option>
+                <option value="">Automática para el proyecto</option>
                 <option value="cm">Centímetros</option>
                 <option value="m">Metros</option>
                 <option value="mm">Milímetros</option>
               </select>
-              El IFC del proyecto incluye todos los planos como referencias 2D y solo superpone plantas con alineación comprobada. Selecciona arquitectura como principal.
+              Selecciona arquitectura como principal. El IFC del proyecto estima la unidad con los arcos de puertas y conserva la declarada si faltan datos. Cada grupo explica su alineación en Muzubi_Coordinacion. Los planos sin ajuste fiable quedan como referencias 2D independientes.
             </label>
             {listos.length > 1 && <details className="text-meta text-texto-2">
               <summary className="cursor-pointer">Ajustar planos del IFC del proyecto</summary>

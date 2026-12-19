@@ -57,7 +57,7 @@ export function federar(
   const manual = inverso && transformar(inverso);
   if (par && !manual) throw new ErrorPlanoIfc("Puntos de alineación inválidos.");
   let vertices = 0;
-  const incluir = (p: Plano, m: Mapa, base: string, ventana?: Caja) => {
+  const incluir = (p: Plano, m: Mapa, base: string, ventana?: Caja, conEjes = false) => {
     const dentro = (b: Caja) =>
       !ventana || !(b[2] < ventana[0] || b[0] > ventana[2] || b[3] < ventana[1] || b[1] > ventana[3]);
     for (const e of p.x.entidades) {
@@ -65,6 +65,7 @@ export function federar(
       if (/isom[eé]tric/i.test(e.c) || /^(?:T-|TEXT|COTA|ISOM|NIVEL|CORTE|FORMATO|VIÑETA|PUBLICO|ESCONDER)/i.test(e.c))
         continue;
       if (
+        !(conEjes && /eje|grid|axis|axes/i.test(e.c) && !/cota|texto|dimens/i.test(e.c)) &&
         !/muro|wall|tabiq|puerta|ventana|artefact|recinto|room|space|alcantar|sanit|tuber|desag|agua|duct|elect|enchuf|canaliz|cable|gas|viga|pilar|losa|estruct|ilum|clima|red|fierro/i.test(
           e.c,
         )
@@ -77,6 +78,16 @@ export function federar(
         if (!geo || geo.k !== "p" || geo.p.length < 4 || !geo.p.every(Number.isFinite)) continue;
         const b = caja(geo.p);
         if (!dentro(b)) continue;
+        // Un marco puede envolver la planta sin que ningún lado la toque.
+        if (ventana && geo.p.length > 4) {
+          const puntos = geo.p;
+          let toca = false;
+          for (let i = geo.cerrada ? 0 : 2; i < puntos.length && !toca; i += 2) {
+            const j = i ? i - 2 : puntos.length - 2;
+            toca = dentro(caja([puntos[j], puntos[j+1], puntos[i], puntos[i+1]]));
+          }
+          if (!toca) continue;
+        }
         vertices += geo.p.length / 2;
         if (vertices > 100000) throw new ErrorPlanoIfc("Más de 100.000 vértices CAD. Divide la revisión por sectores.");
         const clave = JSON.stringify([p.id, base, e.c]);
@@ -116,8 +127,8 @@ export function federar(
       const vuelta:Mapa=(x,y)=>[((x-tx)*c+(y-ty)*s)/escala,((y-ty)*c-(x-tx)*s)/escala];
       const [x,y,u,v]=ventana;
       const limite=invertir?caja([ ...vuelta(x,y),...vuelta(x,v),...vuelta(u,y),...vuelta(u,v)]):ventana;
-      incluir(arq,invertir?vuelta:identidad,r.bloque.h,limite);
-      incluir(san,invertir?identidad:ida,r.bloque.h,limite);
+      incluir(arq,invertir?vuelta:identidad,r.bloque.h,limite,true);
+      incluir(san,invertir?identidad:ida,r.bloque.h,limite,true);
       continue;
     }
     const a: Mapa = invertir ? (x, y) => [(x - r.tx) / r.escala, (y - r.ty) / r.escala] : identidad;
