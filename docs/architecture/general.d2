@@ -19,6 +19,7 @@ cloudflare: Cloudflare {
   web: "koji-ai-web\nNext.js (OpenNext)" { class: box; icon: https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/nextjs/nextjs-original.svg }
   api: "koji-ai-api\nFastAPI (Python Worker)" { class: box; icon: https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/fastapi/fastapi-original.svg }
   web -> api: "/api/*\nservice binding"
+  mcp: "koji-ai-mcp\nServidor MCP" { class: box; icon: https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/typescript/typescript-original.svg }
   r2: "R2\nkoji-ai-files" { shape: cylinder; icon: https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/cloudflare/cloudflare-original.svg ; height: 150; width: 150 }
   api -> r2: "API S3\nfirmada"
   d1: "D1\nkoji-ai-db" { shape: cylinder; icon: https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/cloudflare/cloudflare-original.svg ; height: 150; width: 150 }
@@ -33,6 +34,8 @@ local: Local {
 }
 
 user -> cloudflare.web: HTTPS
+agente: "Claude / ChatGPT" { class: box }
+agente -> cloudflare.mcp: "MCP /mcp"
 dev -> github.repo: git push
 dev -> local.next: make dev
 github.actions -> cloudflare: wrangler deploy

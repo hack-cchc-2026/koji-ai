@@ -5,8 +5,8 @@ Repositorio del equipo **Kōji AI** en el Hack 2026 CChC (18 al 20 de diciembre 
 **Track:** Agentes para el desarrollo del proyecto
 
 
-Monorepo con un frontend Next.js y un backend FastAPI, desplegados como dos Workers
-de Cloudflare bajo el mismo dominio.
+Monorepo con un frontend Next.js, un backend FastAPI y un servidor MCP, desplegados como
+Workers de Cloudflare.
 
 ## Stack
 
@@ -14,6 +14,7 @@ de Cloudflare bajo el mismo dominio.
 |---|---|
 | `frontend/web` | Next.js 16, React 19, TypeScript, Tailwind CSS 4, SWR, Bun |
 | `backend/orchestrator` | FastAPI, Pydantic, uv, Python 3.14 (Granian en local) |
+| `backend/mcp` | Servidor MCP en TypeScript (`@modelcontextprotocol/server` + `agents`), Bun |
 | Datos | Cloudflare D1 (SQLite) y R2 |
 | Deploy | Cloudflare Workers (OpenNext + Python Workers), GitHub Actions |
 
@@ -50,6 +51,9 @@ Las fuentes están en `docs/architecture/*.d2`. Para regenerarlos: `make diagram
 │   ├── src/worker.py           # entrada del Python Worker
 │   ├── migrations/             # migraciones de D1
 │   ├── tests/
+│   └── wrangler.jsonc
+├── backend/mcp/                # servidor MCP (tools para Claude, ChatGPT...)
+│   ├── src/tools/              # una tool por archivo
 │   └── wrangler.jsonc
 ├── infra/                      # bootstrap de D1, vars y secretos de Cloudflare
 ├── docs/architecture/          # diagramas D2
@@ -94,14 +98,15 @@ Workers con `make cf-preview` (http://localhost:3000).
 |---|---|
 | `make install` | Instala dependencias |
 | `make dev` | Next + Granian |
-| `make test` | Tests del backend |
-| `make lint` | ESLint y Ruff |
+| `make test` | Tests del backend y del MCP |
+| `make lint` | ESLint, Ruff y typecheck del MCP |
 | `make fmt` | Ruff format |
 | `make cf-preview` | Los dos Workers en local |
+| `make mcp-dev` | Servidor MCP en local (http://localhost:8788/mcp) |
 | `make cf-login` | `wrangler login` |
 | `make infra` | Crea la D1 y el bucket R2 si no existen |
 | `make migrate` | Aplica las migraciones de D1 |
-| `make deploy` | Despliega API y web |
+| `make deploy` | Despliega API, web y MCP |
 | `make secretos` | Sube los secrets que estén en el entorno |
 | `make diagrams` | Regenera los diagramas |
 
@@ -157,6 +162,9 @@ deploy, porque el Worker tiene que existir).
 |---|---|
 | `koji-ai-web` | https://koji-ai-web.andres-seba-ai.workers.dev |
 | `koji-ai-api` | sin URL pública; se accede por `/api/*` en la URL de la web |
+| `koji-ai-mcp` | https://koji-ai-mcp.andres-seba-ai.workers.dev/mcp (sin autenticación por ahora) |
+
+El MCP y sus tools: [backend/mcp/README.md](backend/mcp/README.md).
 
 Los Workers se crean solos en el primer deploy. Desde tu máquina, con `APP_*` y
 `HTTP_TIMEOUT` exportadas (y los secrets de R2 si quieres subirlos):
