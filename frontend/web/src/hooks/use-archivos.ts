@@ -46,9 +46,12 @@ export const useDocumento = (did: string) =>
     refreshInterval: (d) => (alguna(d?.versiones) ? INTERVALO : 0),
   });
 
-/** La extracción es inmutable: solo se pide cuando la versión está lista. */
-export const useExtraccion = (vid: string | null) =>
-  useSWR(vid ? ["archivos/extraccion", vid] : null, () => getExtraccion(vid!), {
+/**
+ * La extracción no cambia mientras no se reprocese: solo se pide cuando la versión está lista, y
+ * `procesadoEn` va en la clave para que una versión reprocesada se vuelva a pedir.
+ */
+export const useExtraccion = (vid: string | null, procesadoEn: string | null) =>
+  useSWR(vid ? ["archivos/extraccion", vid, procesadoEn] : null, () => getExtraccion(vid!), {
     revalidateOnFocus: false,
     revalidateIfStale: false,
   });

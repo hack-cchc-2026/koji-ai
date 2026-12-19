@@ -12,7 +12,7 @@ import { VistaSvg } from "./vista-svg";
 /** Lo que el agente leerá de una versión: la extracción, una vez procesada. */
 export function PanelAgente({ version }: { version: Version }) {
   const lista = version.estado === "listo";
-  const { data, error, isLoading } = useExtraccion(lista ? version.id : null);
+  const { data, error, isLoading } = useExtraccion(lista ? version.id : null, version.procesado_en);
 
   if (version.estado === "en_cola" || version.estado === "procesando") {
     return (
@@ -109,7 +109,7 @@ function ExtraccionPlano({ version, ex }: { version: Version; ex: PlanoExtraccio
       </p>
 
       <Seccion titulo="Vista del plano">
-        <VistaSvg src={urlVista(version.id)} alt={`Vista del plano v${version.numero}`} />
+        <VistaSvg src={urlVista(version.id, version.procesado_en)} alt={`Vista del plano v${version.numero}`} />
       </Seccion>
 
       <div className="grid gap-5 xl:grid-cols-2">

@@ -10,6 +10,7 @@ import type {
   ResultadoBusqueda,
   ResultadoSubida,
   Trabajo,
+  Version,
 } from "./archivos-tipos";
 import { ApiError, apiFetch } from "./client";
 
@@ -45,7 +46,10 @@ export const getCola = () => get<Trabajo[]>("/cola");
 export const procesarCola = () => post<{ procesados: number }>("/cola/procesar");
 
 export const urlDescarga = (vid: string) => `/api${BASE}/versiones/${vid}/descargar`;
-export const urlVista = (vid: string) => `/api${BASE}/versiones/${vid}/vista.svg`;
+/** `procesadoEn` evita que el navegador muestre la vista guardada de antes de reprocesar. */
+export const urlVista = (vid: string, procesadoEn: string | null) =>
+  `/api${BASE}/versiones/${vid}/vista.svg?p=${encodeURIComponent(procesadoEn ?? "")}`;
+export const reprocesarVersion = (vid: string) => post<Version>(`/versiones/${vid}/reprocesar`);
 
 export interface DatosSubida {
   archivo: File;

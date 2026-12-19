@@ -8,13 +8,14 @@ import type { Version } from "@/api/archivos-tipos";
 import { useDocumento, useProyecto } from "@/hooks/use-archivos";
 import { formatoBytes } from "@/lib/formato";
 import { boton, FilasEsqueleto, IconoTipo, Insignia, MensajeError, Tarjeta } from "@/components/ui";
+import { BotonReprocesar } from "./boton-reprocesar";
 import { LineaVersiones } from "./linea-versiones";
 import { Migas } from "./migas";
 import { PanelAgente } from "./panel-agente";
 import { SelectorVersiones } from "./selector-versiones";
 
 export function VistaDocumento({ pid, did }: { pid: string; did: string }) {
-  const { data: doc, error, isLoading } = useDocumento(did);
+  const { data: doc, error, isLoading, mutate } = useDocumento(did);
   const { data: proyecto } = useProyecto(pid);
   const [elegida, setElegida] = useState<string | null>(null);
 
@@ -74,9 +75,12 @@ export function VistaDocumento({ pid, did }: { pid: string; did: string }) {
               </span>
             }
             accion={
-              <a href={urlDescarga(version.id)} className={boton.secundario} download>
-                Descargar original <span className="font-mono text-xs text-neutro-500">{formatoBytes(version.tamano)}</span>
-              </a>
+              <span className="flex items-center gap-2">
+                <BotonReprocesar version={version} alEncolar={() => mutate()} />
+                <a href={urlDescarga(version.id)} className={boton.secundario} download>
+                  Descargar original <span className="font-mono text-xs text-neutro-500">{formatoBytes(version.tamano)}</span>
+                </a>
+              </span>
             }
           >
             <PanelAgente version={version} />

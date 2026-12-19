@@ -62,6 +62,7 @@ mostrando a estos usuarios simulados.
 | `GET /versiones/:vid/descargar` | El archivo original | bytes |
 | `GET /versiones/:vid/extraccion` | Lo que leerá el agente | `PlanoExtraccion` o `NormaExtraccion` |
 | `GET /versiones/:vid/vista.svg` | Vista del plano (solo planos listos) | SVG |
+| `POST /versiones/:vid/reprocesar` | Vuelve a procesar una versión `listo` o `error` (el original no cambia; extracción, vista y fragmentos se reemplazan). 409 si ya está en cola o procesando | `Version` (202) |
 | `GET /cola` | Últimos 50 trabajos, con posición en la fila | `Trabajo[]` |
 | `POST /cola/procesar` | Procesa lo pendiente ahora (útil en local) | `{procesados: number}` |
 
