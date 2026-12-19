@@ -15,7 +15,7 @@ import { getAgentByName } from "agents";
 import { LIMITES, ROLES } from "./config";
 import { generarContexto, guardarContexto, integrarConocimiento, listarContextos, type ArchivoLocal } from "./contextos";
 import { leerExtraccion, leerProyecto } from "./expediente";
-import { generarIfc } from "./ifc";
+import { ErrorPlanoIfc, generarIfc } from "./ifc";
 import type { Env, RevisionFila, Rol } from "./tipos";
 
 export { EspecialistaAgent } from "./agentes/especialista";
@@ -139,6 +139,7 @@ export default {
     try {
       return await manejar(req, env);
     } catch (e) {
+      if (e instanceof ErrorPlanoIfc) return json({ error: e.message }, 422);
       if (e instanceof ErrorHttp) return json({ error: e.message }, e.estado);
       console.error(e);
       return json({ error: e instanceof Error ? e.message : "Error interno" }, 500);
