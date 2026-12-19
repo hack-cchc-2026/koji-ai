@@ -31,7 +31,28 @@ export interface Aplicacion {
 
 export class ErrorAplicacion extends Error {}
 
-const ROL_DE_DISCIPLINA = Object.fromEntries(Object.entries(DISCIPLINA_DE_ROL).map(([r, d]) => [d, r as Rol])) as Record<string, Rol>;
+/** Nombres con que el agente del estudio puede escribir una disciplina que sí tiene agente revisor. */
+const SINONIMOS: Record<string, string> = {
+  sanitario: "sanitaria",
+  "agua potable": "sanitaria",
+  alcantarillado: "sanitaria",
+  "aguas servidas": "sanitaria",
+  "aguas lluvias": "sanitaria",
+  electrico: "electrica",
+  electricidad: "electrica",
+  "corrientes debiles": "electrica",
+  arquitecto: "arquitectura",
+};
+
+/**
+ * La disciplina como la usan los roles ("sanitaria", "electrica"...). El estudio las escribe en texto
+ * libre ("Sanitaria", "Eléctrica", "Aguas lluvias"): sin esto, un criterio de "Sanitaria" no llegaba
+ * al agente sanitario. "coordinador" se mantiene.
+ */
+export function disciplinaCanonica(d: string): string {
+  const n = d.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim().replace(/\s+/g, " ");
+  return SINONIMOS[n] ?? n;
+}
 
 export function criteriosDelEstudio(e: Pick<EstudioDetalle, "resultado">): CriterioAplicable[] {
   if (!e.resultado) return [];
@@ -48,7 +69,7 @@ export function criteriosDelEstudio(e: Pick<EstudioDetalle, "resultado">): Crite
  */
 export function rolesDe(c: CriterioAplicable, casos: Caso[]): Rol[] {
   if (c.disciplina === "coordinador") return [...ROLES];
-  const disciplinas = new Set([c.disciplina, ...casos.filter((k) => c.evidencia.includes(k.id)).flatMap((k) => k.disciplinas)]);
+  const disciplinas = new Set([c.disciplina, ...casos.filter((k) => c.evidencia.includes(k.id)).flatMap((k) => k.disciplinas)].map(disciplinaCanonica));
   return ROLES.filter((r) => disciplinas.has(DISCIPLINA_DE_ROL[r]));
 }
 
@@ -79,9 +100,9 @@ export function seccionMd(
 ): string {
   const propia = DISCIPLINA_DE_ROL[rol];
   const grupos: [string, CriterioAplicable[]][] = [
-    [`### Tu disciplina (${propia})`, criterios.filter((c) => c.disciplina === propia)],
+    [`### Tu disciplina (${propia})`, criterios.filter((c) => disciplinaCanonica(c.disciplina) === propia)],
     ["### Cómo decide el coordinador", criterios.filter((c) => c.disciplina === "coordinador")],
-    ["### De otras disciplinas que te involucran", criterios.filter((c) => c.disciplina !== propia && c.disciplina !== "coordinador")],
+    ["### De otras disciplinas que te involucran", criterios.filter((c) => disciplinaCanonica(c.disciplina) !== propia && c.disciplina !== "coordinador")],
   ];
   const cuerpo = grupos
     .filter(([, cs]) => cs.length)
