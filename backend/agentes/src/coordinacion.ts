@@ -24,7 +24,7 @@ function segmentos(geos: Geo[], h: string): Segmento[] {
 
 // Los bloques insertados de base conservan los vectores del original. Las unidades
 // declaradas por los DWG pueden ser iguales aunque la escala del dibujo difiera.
-function alinear(muros: Segmento[], base: Segmento[], arquitectura: Plano, sanitario: Plano) {
+function alinear(muros: Segmento[], base: Segmento[], arquitectura: Plano, sanitario: Plano, restringido = false) {
   const votos = new Map<string, { escala: number; tx: number; ty: number; puntos: Set<string> }>();
   const clave = (x: number, y: number) => Math.round(x * 10) + ":" + Math.round(y * 10);
   const indice = new Map<string, Segmento[]>();
@@ -58,7 +58,7 @@ function alinear(muros: Segmento[], base: Segmento[], arquitectura: Plano, sanit
   const candidatas = [...votos.values()]
     .filter((v) => v.puntos.size >= 6)
     .filter((v) => {
-      if (!titulo) return true;
+      if (restringido || !titulo) return true;
       const tipo = arquitectura.x.textos.some(
         (t) =>
           /^PISO TIPO$/i.test(t.texto) &&
@@ -99,6 +99,30 @@ const filtrar = (p: Plano, re: RegExp) =>
 // Registro único para detectar y para exportar. La transformación siempre va
 // desde la base insertada de instalaciones hacia la arquitectura.
 export type Registro = ReturnType<typeof registros> extends Generator<infer R> ? R : never;
+
+// Un rótulo limita la búsqueda. La transformación se vuelve a medir contra
+// los muros de la planta destino, sin copiar el desplazamiento de otro DWG.
+export function ajustarEnVentana(arq: Plano, otro: Plano, r: Registro, caja: number[]) {
+  const [x, y, u, v] = caja;
+  const muros = filtrar(arq, /muro|wall/i).filter(m =>
+    m.x >= x && m.x <= u && m.y >= y && m.y <= v);
+  const base = segmentos(r.bloque.partes ?? [], r.bloque.h).slice(0, 4000);
+  const ajuste = alinear(muros, base, arq, otro, true);
+  if (!ajuste || ajuste.puntos.size < 12 || ajuste.escala !== r.escala) return;
+  const { escala, tx, ty } = ajuste;
+  const w = u - x, h = v - y;
+  if (Math.abs(r.xmin * escala + tx - x) > w * .05 ||
+      Math.abs(r.xmax * escala + tx - u) > w * .05 ||
+      Math.abs(r.ymin * escala + ty - y) > h * .05 ||
+      Math.abs(r.ymax * escala + ty - v) > h * .05) return;
+  const puntos = [...ajuste.puntos].map(p => p.split(":").map(Number));
+  const rango = (i: number) => {
+    const valores = puntos.map(p => p[i]);
+    return (Math.max(...valores) - Math.min(...valores)) / 10;
+  };
+  if (rango(0) < .3 * w || rango(1) < .3 * h) return;
+  return { ...r, ...ajuste };
+}
 export function* registros(arq: Plano, san: Plano, puntosManual?: number[]) {
   const muros = filtrar(arq, /muro|wall/i);
   const manual = puntosManual && transformar(puntosManual);
@@ -127,9 +151,11 @@ export function* registros(arq: Plano, san: Plano, puntosManual?: number[]) {
   const bases = directo
     ? [{ h: manual ? "manual" : compartido ? "muros comunes" : "ejes", partes: [] }]
     : san.x.entidades
-        .filter((e) => e.partes?.length)
+        .filter((e) => e.partes?.length && !/formato|viñeta|simbolog|title.?block/i.test(e.c))
         .sort((a, b) => b.partes!.length - a.partes!.length)
-        .slice(0, 6);
+        // Al expandir plantas grandes también aparecen fondos de otras vistas.
+        // Mantener un presupuesto acotado sin desplazar las plantas menores.
+        .slice(0, 12);
 
   for (const bloque of bases) {
     const base = segmentos(bloque.partes!, bloque.h).slice(0, 4000);

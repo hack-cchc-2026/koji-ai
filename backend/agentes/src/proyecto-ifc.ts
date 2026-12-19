@@ -1,4 +1,4 @@
-import { registros, type Registro } from "./coordinacion";
+import { ajustarEnVentana, registros, type Registro } from "./coordinacion";
 import { aMetros } from "./expediente";
 import { ErrorPlanoIfc, federar, geometria } from "./federacion";
 import { cabecera, estructura, num, texto } from "./ifc";
@@ -53,7 +53,27 @@ function destino(r: Registro) {
   if(r.red)return "reticula-"+r.red.j;
   return r.directo ? "directo" : [r.xmin * r.escala + r.tx, r.ymin * r.escala + r.ty].map(Math.round).join(",");
 }
-type Patron = { lineas: Set<string>; x: number; y: number; destino: string };
+export function nivelPlanta(texto: string) {
+  const t = texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[_\s]+/g, " ");
+  if (/\b(?:PISO|PLANTA) TIPO\b|\bTYPICAL FLOOR\b/.test(t)) return "tipo";
+  if (/\bULTIM[OA] (?:PISO|PLANTA)\b|\bTOP FLOOR\b/.test(t)) return "último";
+  if (/\b(?:AL|A) \d|\d\s*[-/]\s*\d/.test(t)) return;
+  const m = t.match(/\b(?:PISO|PLANTA|FLOOR)\s*(\d+)\b|\b(\d+)\s*[°ºª]?\s*(?:PISO|PLANTA)\b/);
+  if (m) return String(Number(m[1] ?? m[2]));
+}
+
+function nivel(r: Registro, x: PlanoExtraccion) {
+  if (r.red || r.directo) return;
+  const nombre = "nombreBloque" in r.bloque ? r.bloque.nombreBloque : undefined;
+  const propio = nombre && nivelPlanta(nombre);
+  const alto = r.ymax - r.ymin;
+  const rotulos = x.textos.filter(t => /^\s*PLANTA\b/i.test(t.texto) &&
+    t.y < r.ymin && r.ymin - t.y < alto * .5 &&
+    Math.abs(t.x - r.xmin) < (r.xmax - r.xmin) * .3);
+  const niveles = new Set([propio, ...rotulos.map(t => nivelPlanta(t.texto))].filter(Boolean));
+  return niveles.size === 1 ? [...niveles][0] : undefined;
+}
+type Patron = { lineas: Set<string>; x: number; y: number; destino: string; nivel?: string; caja: number[] };
 function porPatron(r: Registro, patrones: Patron[]) {
   const lineas = firma(r);
   const candidatos = patrones.filter((p) => {
@@ -198,9 +218,10 @@ export async function* proyectoIfc(
       throw e;
     }
     decisiones[i] = anclas.has(b.id) ? "Dos puntos manuales" : bases.map(r => {
+      const piso = nivel(r, b.x);
       const metodo = r.red ? `Retícula con ${r.red.nx + r.red.ny} ejes y ${r.red.muros} muros`
         : `${r.directo ? r.bloque.h : "Bloque"} con ${r.puntos.size} puntos`;
-      return `${metodo}, escala relativa ${Number(r.escala.toPrecision(10))}`;
+      return `${piso ? "Planta " + piso + ", " : ""}${metodo}, escala relativa ${Number(r.escala.toPrecision(10))}`;
     }).join(" / ");
     origen ??= par.x.limites!;
     const [ox, oy] = origen;
@@ -261,6 +282,8 @@ export async function* proyectoIfc(
       continue;
     }
     const bases = [...registros(a, b)];
+    if (!bases.length && b.x.textos.some(t => /\bS\s*\/\s*ESC\b|\bSIN ESCALA\b/i.test(t.texto)))
+      decisiones[i] = "Referencia independiente. Hay vistas sin escala y no se confirmó una base común.";
     if (new Set(bases.map(destino)).size !== bases.length) {
       pendientes.push(i);
       continue;
@@ -272,14 +295,33 @@ export async function* proyectoIfc(
           x: r.xmin * r.escala + r.tx,
           y: r.ymin * r.escala + r.ty,
           destino: destino(r),
+          nivel: nivel(r, b.x),
+          caja: [r.xmin*r.escala+r.tx, r.ymin*r.escala+r.ty, r.xmax*r.escala+r.tx, r.ymax*r.escala+r.ty],
         });
     yield* superponer(i, b, bases);
   }
   // Segunda pasada solo para los planos ambiguos, independiente del orden de subida.
   for (const i of pendientes) {
     const b = { ...docs[i], x: await leer(docs[i].id) };
-    const bases = [...registros(a, b)].map((r) => porPatron(r, patrones)).filter((r): r is Registro => !!r);
+    const registrosB = [...registros(a, b)];
+    const omitidos: string[] = [];
+    const bases: Registro[] = [];
+    for (const r of registrosB) {
+      const piso = nivel(r, b.x);
+      if (!piso) {
+        const ajuste = porPatron(r, patrones);
+        if (ajuste) bases.push(ajuste);
+        continue;
+      }
+      const candidatos = patrones.filter(p => p.nivel === piso);
+      const unico = new Set(candidatos.map(p => p.destino)).size === 1 &&
+        registrosB.filter(v => nivel(v, b.x) === piso).length === 1;
+      const ajuste = unico && ajustarEnVentana(a, b, r, candidatos[0].caja);
+      if (ajuste) bases.push(ajuste);
+      else omitidos.push(piso);
+    }
     yield* superponer(i, b, bases);
+    if (omitidos.length) decisiones[i] += ". Sin ajuste confirmado para nivel " + omitidos.join(", ");
   }
   grupos.forEach((grupo, i) => pset("decision-" + i, "Muzubi_Coordinacion", [grupo], [
     ["AlineacionXY", textoLargo(decisiones[i])],

@@ -14,8 +14,16 @@ Cuando no hay retículas comparables se pueden emplear muros, ejes o bloques com
 
 Cada IfcGroup contiene el conjunto de propiedades Muzubi_Coordinacion con AlineacionXY, UnidadBaseDeclarada, UnidadBaseAplicada y CriterioUnidad. La escala relativa convierte coordenadas del documento a unidades de la base. La unidad automática descrita aquí se aplica a la descarga del proyecto.
 
+## Plantas repetidas
+
+El extractor conserva el nombre de cada inserción y expande hasta 4096 piezas por bloque con un máximo global de 100 000. Los documentos ya procesados requieren una nueva extracción para recuperar bloques descartados. En cada plano se evalúan hasta doce bloques grandes, excluyendo capas de formato y simbología.
+
+Cuando varias vistas compiten por un destino, Muzubi busca el nivel en el nombre del bloque o en el rótulo próximo a su borde inferior. Una referencia ya registrada de otra disciplina puede delimitar la búsqueda si identifica un destino único para ese nivel. La posición se recalcula contra los muros de la base. Se exigen al menos doce puntos, distribución en ambas direcciones de al menos el 30 % de la ventana, la misma escala y márgenes compatibles dentro del 5 %. Un piso sin correspondencia conserva su dibujo en la lámina. Si no se identifica el nivel, sigue disponible el reconocimiento por geometría de bloques.
+
+Los rótulos de vistas sin escala se indican en la referencia cuando no se confirma un ajuste. Un esquema no aporta por sí solo una posición métrica.
+
 ## Comprobación
 
 Ejecuta `bun run test` y `bun run lint` en `backend/agentes`. Las pruebas incluyen escalas, giros, ejes interiores y exteriores ausentes, longitudes desiguales, plantas duplicadas, marcos, unidades contradictorias y propiedades del IFC.
 
-En la comprobación local de seis DWG se usó arquitectura v2 como base sin unidad manual. Los 29 radios respaldaron centímetros. Al reabrir en web-ifc se obtuvieron seis grupos, 113 642 curvas y cuatro documentos con vistas alineadas. La estructura compartió ocho ejes verticales y doce horizontales con arquitectura, con desviación máxima de 2,634 mm. Se conservaron ambas referencias eléctricas por separado. No se ejecutó detección de interferencias sobre estos documentos.
+En la comprobación local de seis DWG se usó arquitectura v2 como base sin unidad manual. Los 29 radios respaldaron centímetros. La estructura compartió ocho ejes verticales y doce horizontales con arquitectura, con desviación máxima de 2,634 mm. Tras repetir la extracción se verificaron en web-ifc cinco documentos con vistas alineadas. Canalización aportó 1160 curvas en dos plantas, con 30 y 37 puntos coincidentes. El último piso y empalme quedaron sin ajuste. No se ejecutó detección de interferencias sobre estos documentos.

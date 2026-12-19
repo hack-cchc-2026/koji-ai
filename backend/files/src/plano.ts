@@ -194,7 +194,8 @@ function dibujar(e: EntidadDwg): Dibujo {
 // La geometría de cada INSERT se expande a coordenadas del dibujo: escala, rotación, arreglos de
 // MINSERT y bloques anidados. Los textos y sombreados de adentro no se expanden. Como un bloque
 // se repite en cada inserción, hay topes para que la extracción no crezca sin límite.
-const MAX_PARTES_BLOQUE = 2_000;
+// Una planta insertada puede reunir miles de trazos. Se conserva el tope global.
+const MAX_PARTES_BLOQUE = 4_096;
 const MAX_PARTES_TOTAL = 100_000;
 const MAX_ANIDAMIENTO = 8;
 const TRAMOS_CURVA = 48;
@@ -376,6 +377,7 @@ export function extraerPlano(base: BaseDwg, formato: "dwg" | "dxf", versionCad: 
     const ent: EntidadPlano = { h: e.handle, t: e.type, c: capa, g: huellaEntidad(e), b: dibujo.b };
     if (dibujo.geo) ent.geo = dibujo.geo;
     if (e.type === "INSERT") {
+      if (e.name) ent.nombreBloque = e.name;
       let partes: Geo[] | "excede";
       try {
         partes = expandirInsert(e, definiciones, Math.min(MAX_PARTES_BLOQUE, MAX_PARTES_TOTAL - partesTotal));

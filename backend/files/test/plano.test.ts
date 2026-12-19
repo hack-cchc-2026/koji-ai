@@ -121,6 +121,14 @@ describe("geometría de bloques", () => {
     expect(e.b).toEqual([-1, 0, 11, 5]);
   });
 
+  it("conserva el nombre y plantas grandes sin entregar geometría truncada", () => {
+    const serie = { insertionPoint: p(0, 0), columnCount: 40, columnSpacing: 5, rowSpacing: 4 };
+    const grande = extraer({ ...serie, rowCount: 35 });
+    expect(grande.nombreBloque).toBe("EQUIPO");
+    expect(grande.partes).toHaveLength(2800);
+    expect(extraer({ ...serie, rowCount: 60 }).partes).toBeUndefined();
+  });
+
   it("la vista SVG dibuja las partes del bloque", () => {
     const e = extraer({ insertionPoint: p(10, 5) });
     expect(vistaPlano([e], e.b)).toContain("<circle");

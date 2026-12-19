@@ -69,6 +69,7 @@ export interface EntidadPlano {
   h: string; t: string; c: string; g: string;
   b: Caja | null;
   geo?: Geo;
+  nombreBloque?: string;
   /** Solo INSERT: la geometría del bloque en coordenadas del dibujo (sin textos ni sombreados). */
   partes?: Geo[];
 }
