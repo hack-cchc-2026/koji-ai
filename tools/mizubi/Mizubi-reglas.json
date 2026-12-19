@@ -1,0 +1,415 @@
+﻿{
+  "version": "0.1",
+  "estado": "Propuesta sin implementar ni validar en obra",
+  "archivos": {
+    "ARQ": "ARQUITECTURA.dwg",
+    "EST": "ESTRUCTURA.dwg",
+    "AP": "AGUA POTABLE.dwg",
+    "AL": "ALCANTARILLADO.dwg",
+    "EC": "ELECTRICO Canalizacion Dpto.dwg",
+    "EE": "ELECTRICO Disposicion de Empalme.dwg"
+  },
+  "operadores": {
+    "OCUPA": "Buscar área interior común entre las huellas físicas o los espacios libres exigidos. Un contacto de borde por sí solo no basta. Con geometría 3D válida comprobar volumen común superior a la tolerancia numérica.",
+    "PASO": "Buscar intersección del trazado con el elemento estructural. Restar solo huecos verificados y vinculados. Si la pasada contiene el tramo completo en sección y profundidad, registrar como coordinado para esta regla. Una reserva dibujada sin validar queda pendiente.",
+    "CONECTA": "Para cada punto que requiere conexión buscar un terminal compatible dentro de la tolerancia de montaje documentada. Asignar por identificador y luego por posición, sin reutilizar un terminal exclusivo. Si no hay candidato y la cobertura está completa, informar conexión sin correspondencia.",
+    "ACCESO": "Intersectar el obstáculo con la zona de operación, barrido o mantención especificada. Si falta esa zona, solicitarla. La huella cerrada del equipo no representa su espacio de uso.",
+    "CONTIENE": "Restar al objeto su recinto útil asignado. Si queda una porción exterior mayor que la tolerancia, señalarla. Verificar profundidad y altura antes de confirmar.",
+    "PERFIL": "Dividir el recorrido en tramos de pendiente constante. Para cada tramo de longitud L en planta calcular z(s) = z inicial + (z final − z inicial) × s/L. Usar la misma referencia vertical, convertir cotas de fondo o eje a caras exteriores y evaluar el intervalo común completo. Si L es cero, tratar como tramo vertical. Descontar pasadas verificadas.",
+    "DISTANCIA": "Seleccionar la fuente aplicable y su métrica, referencias, dirección y umbral. Comparar la distancia medida con el límite según el operador de la fuente. Si faltan criterios o la incertidumbre afecta el resultado, dejar pendiente. No deducir incumplimiento de un cruce 2D.",
+    "ENLACE": "Recorrer la cadena de referencias entre origen y destino. Si los extremos son incompatibles o queda un extremo sin pareja con documentación completa, registrar discrepancia. Una referencia faltante exige pedir la lámina. No exigir coincidencia XY entre pisos.",
+    "ATRIBUTO": "Homologar nombres, unidades y convenciones. Comparar valores explícitos del mismo tramo sin transiciones intermedias. Si discrepan fuera de la tolerancia aplicable, mostrar ambos valores y fuentes. Un campo vacío es información faltante."
+  },
+  "reglas": [
+    {
+      "id": "ARQ-EST-01",
+      "planos": [
+        "ARQ",
+        "EST"
+      ],
+      "operador": "OCUPA",
+      "prioridad": "P1",
+      "objeto": "Pilar o muro estructural",
+      "referencia": "Vano libre de puerta o ventana",
+      "verificacion": "Verificar sección y cotas del vano. Descontar el marco y el dintel fuera de la abertura.",
+      "revisor": "Arquitectura"
+    },
+    {
+      "id": "ARQ-EST-02",
+      "planos": [
+        "ARQ",
+        "EST"
+      ],
+      "operador": "OCUPA",
+      "prioridad": "P1",
+      "objeto": "Viga o losa",
+      "referencia": "Volumen libre de escalera",
+      "verificacion": "Comparar la cara inferior con la envolvente libre definida en el proyecto a lo largo de los peldaños.",
+      "revisor": "Estructura"
+    },
+    {
+      "id": "ARQ-AP-01",
+      "planos": [
+        "ARQ",
+        "AP"
+      ],
+      "operador": "CONECTA",
+      "prioridad": "P2",
+      "objeto": "Artefacto con alimentación prevista",
+      "referencia": "Punto terminal de agua",
+      "verificacion": "Buscar terminal compatible de la misma unidad y servicio. No usar el centro del símbolo como conexión.",
+      "revisor": "Sanitario"
+    },
+    {
+      "id": "ARQ-AP-02",
+      "planos": [
+        "ARQ",
+        "AP"
+      ],
+      "operador": "ACCESO",
+      "prioridad": "P2",
+      "objeto": "Mueble fijo o puerta",
+      "referencia": "Área de operación de válvula",
+      "verificacion": "Revisar apertura y alcance con la ficha del equipo.",
+      "revisor": "Arquitectura"
+    },
+    {
+      "id": "ARQ-AL-01",
+      "planos": [
+        "ARQ",
+        "AL"
+      ],
+      "operador": "CONECTA",
+      "prioridad": "P2",
+      "objeto": "Artefacto con descarga prevista",
+      "referencia": "Boca de descarga",
+      "verificacion": "Contrastar eje de salida y tipo de conexión con la ficha del artefacto.",
+      "revisor": "Sanitario"
+    },
+    {
+      "id": "ARQ-AL-02",
+      "planos": [
+        "ARQ",
+        "AL"
+      ],
+      "operador": "CONTIENE",
+      "prioridad": "P2",
+      "objeto": "Bajante asignada a un shaft",
+      "referencia": "Interior útil del shaft",
+      "verificacion": "Incluir aislación y uniones si están documentadas. Verificar el nivel de cada tramo.",
+      "revisor": "Sanitario"
+    },
+    {
+      "id": "ARQ-EC-01",
+      "planos": [
+        "ARQ",
+        "EC"
+      ],
+      "operador": "OCUPA",
+      "prioridad": "P2",
+      "objeto": "Caja de enchufe o interruptor",
+      "referencia": "Vano libre o cavidad de puerta corredera",
+      "verificacion": "Verificar altura de montaje y cara del muro. Excluir etiquetas desplazadas.",
+      "revisor": "Eléctrico"
+    },
+    {
+      "id": "ARQ-EC-02",
+      "planos": [
+        "ARQ",
+        "EC"
+      ],
+      "operador": "ACCESO",
+      "prioridad": "P2",
+      "objeto": "Puerta o mueble fijo",
+      "referencia": "Área de apertura del tablero",
+      "verificacion": "Verificar posición de bisagras y recorrido real de apertura.",
+      "revisor": "Arquitectura"
+    },
+    {
+      "id": "ARQ-EE-01",
+      "planos": [
+        "ARQ",
+        "EE"
+      ],
+      "operador": "ACCESO",
+      "prioridad": "P1",
+      "objeto": "Puerta, tabique o cierre",
+      "referencia": "Frente de operación del gabinete de empalme",
+      "verificacion": "Revisar envolvente de servicio documentada y sentido de apertura.",
+      "revisor": "Eléctrico"
+    },
+    {
+      "id": "ARQ-EE-02",
+      "planos": [
+        "ARQ",
+        "EE"
+      ],
+      "operador": "CONTIENE",
+      "prioridad": "P2",
+      "objeto": "Gabinete de empalme",
+      "referencia": "Nicho asignado",
+      "verificacion": "Contrastar medidas exteriores y profundidad útil. Excluir montaje superficial previsto.",
+      "revisor": "Arquitectura"
+    },
+    {
+      "id": "EST-AP-01",
+      "planos": [
+        "EST",
+        "AP"
+      ],
+      "operador": "PASO",
+      "prioridad": "P1",
+      "objeto": "Tubería de agua",
+      "referencia": "Viga, pilar o muro estructural",
+      "verificacion": "Buscar pasada vinculada en la versión estructural vigente y verificar diámetro exterior.",
+      "revisor": "Estructura"
+    },
+    {
+      "id": "EST-AP-02",
+      "planos": [
+        "EST",
+        "AP"
+      ],
+      "operador": "OCUPA",
+      "prioridad": "P1",
+      "objeto": "Barra de armadura",
+      "referencia": "Cuerpo de tubería o manga",
+      "verificacion": "Exigir detalle de armadura localizado en el mismo elemento. Excluir esquemas de doblado.",
+      "revisor": "Estructura"
+    },
+    {
+      "id": "EST-AL-01",
+      "planos": [
+        "EST",
+        "AL"
+      ],
+      "operador": "PASO",
+      "prioridad": "P1",
+      "objeto": "Bajante sanitaria",
+      "referencia": "Losa o fundación",
+      "verificacion": "Contrastar abertura y manga con el contorno completo de la bajante en la cota de paso.",
+      "revisor": "Estructura"
+    },
+    {
+      "id": "EST-AL-02",
+      "planos": [
+        "EST",
+        "AL"
+      ],
+      "operador": "PERFIL",
+      "prioridad": "P1",
+      "objeto": "Colector por gravedad",
+      "referencia": "Viga o fundación",
+      "verificacion": "Interpolar cotas en todo el tramo común. Verificar cambios de pendiente y pasadas.",
+      "revisor": "Sanitario"
+    },
+    {
+      "id": "EST-EC-01",
+      "planos": [
+        "EST",
+        "EC"
+      ],
+      "operador": "PASO",
+      "prioridad": "P1",
+      "objeto": "Canalización eléctrica",
+      "referencia": "Viga, pilar o muro estructural",
+      "verificacion": "Distinguir paso transversal de canalización embebida prevista. Revisar detalle estructural.",
+      "revisor": "Estructura"
+    },
+    {
+      "id": "EST-EC-02",
+      "planos": [
+        "EST",
+        "EC"
+      ],
+      "operador": "OCUPA",
+      "prioridad": "P1",
+      "objeto": "Caja eléctrica o rebaje",
+      "referencia": "Armadura localizada",
+      "verificacion": "Verificar profundidad de caja y posición de barras en sección.",
+      "revisor": "Estructura"
+    },
+    {
+      "id": "EST-EE-01",
+      "planos": [
+        "EST",
+        "EE"
+      ],
+      "operador": "PASO",
+      "prioridad": "P1",
+      "objeto": "Alimentador de empalme",
+      "referencia": "Muro estructural o fundación",
+      "verificacion": "Buscar manga y detalle de ingreso asociados al alimentador.",
+      "revisor": "Estructura"
+    },
+    {
+      "id": "EST-EE-02",
+      "planos": [
+        "EST",
+        "EE"
+      ],
+      "operador": "OCUPA",
+      "prioridad": "P1",
+      "objeto": "Nicho o rebaje de gabinete",
+      "referencia": "Pilar o viga",
+      "verificacion": "Validar profundidad y detalle de reserva. Excluir gabinete adosado sin penetración.",
+      "revisor": "Estructura"
+    },
+    {
+      "id": "AP-AL-01",
+      "planos": [
+        "AP",
+        "AL"
+      ],
+      "operador": "OCUPA",
+      "prioridad": "P2",
+      "objeto": "Cuerpo de tubería de agua",
+      "referencia": "Cuerpo de colector o bajante",
+      "verificacion": "Revisar cotas de ambos trazados y pendiente del colector. Excluir puntos de servicio sin geometría física.",
+      "revisor": "Sanitario"
+    },
+    {
+      "id": "AP-AL-02",
+      "planos": [
+        "AP",
+        "AL"
+      ],
+      "operador": "DISTANCIA",
+      "prioridad": "P2",
+      "objeto": "Red de agua",
+      "referencia": "Red de alcantarillado",
+      "verificacion": "Distinguir paralelismo y cruce. Aplicar solo el criterio documentado para ese contexto.",
+      "revisor": "Sanitario"
+    },
+    {
+      "id": "AP-EC-01",
+      "planos": [
+        "AP",
+        "EC"
+      ],
+      "operador": "OCUPA",
+      "prioridad": "P2",
+      "objeto": "Tubería de agua",
+      "referencia": "Ducto, caja o bandeja eléctrica",
+      "verificacion": "Contrastar cara del muro y profundidad. Excluir líneas de circuito simbólicas.",
+      "revisor": "Eléctrico"
+    },
+    {
+      "id": "AP-EC-02",
+      "planos": [
+        "AP",
+        "EC"
+      ],
+      "operador": "DISTANCIA",
+      "prioridad": "P1",
+      "objeto": "Punto de agua o zona húmeda definida",
+      "referencia": "Equipo o punto eléctrico",
+      "verificacion": "Usar la zona, métrica y clase de equipo que especifique la fuente. No inferir un radio genérico.",
+      "revisor": "Eléctrico"
+    },
+    {
+      "id": "AP-EE-01",
+      "planos": [
+        "AP",
+        "EE"
+      ],
+      "operador": "OCUPA",
+      "prioridad": "P1",
+      "objeto": "Tubería o válvula",
+      "referencia": "Gabinete de empalme",
+      "verificacion": "Comprobar profundidad y lado del muro antes de declarar ocupación.",
+      "revisor": "Eléctrico"
+    },
+    {
+      "id": "AP-EE-02",
+      "planos": [
+        "AP",
+        "EE"
+      ],
+      "operador": "ACCESO",
+      "prioridad": "P1",
+      "objeto": "Red de agua o medidor",
+      "referencia": "Volumen de servicio del empalme",
+      "verificacion": "Usar la envolvente del fabricante o proyecto y verificar accesos compartidos.",
+      "revisor": "Eléctrico"
+    },
+    {
+      "id": "AL-EC-01",
+      "planos": [
+        "AL",
+        "EC"
+      ],
+      "operador": "PERFIL",
+      "prioridad": "P2",
+      "objeto": "Colector por gravedad",
+      "referencia": "Bandeja o ducto eléctrico",
+      "verificacion": "Contrastar cotas a lo largo del cruce con la altura exterior de la canalización.",
+      "revisor": "Sanitario"
+    },
+    {
+      "id": "AL-EC-02",
+      "planos": [
+        "AL",
+        "EC"
+      ],
+      "operador": "ACCESO",
+      "prioridad": "P2",
+      "objeto": "Caja o bandeja eléctrica",
+      "referencia": "Área de apertura de registro sanitario",
+      "verificacion": "Verificar extracción de tapa y zona de mantención definida.",
+      "revisor": "Sanitario"
+    },
+    {
+      "id": "AL-EE-01",
+      "planos": [
+        "AL",
+        "EE"
+      ],
+      "operador": "OCUPA",
+      "prioridad": "P1",
+      "objeto": "Bajante, ventilación o colector",
+      "referencia": "Gabinete o alimentador de empalme",
+      "verificacion": "Verificar cotas, separación por recinto y contorno exterior.",
+      "revisor": "Eléctrico"
+    },
+    {
+      "id": "AL-EE-02",
+      "planos": [
+        "AL",
+        "EE"
+      ],
+      "operador": "ACCESO",
+      "prioridad": "P1",
+      "objeto": "Gabinete o canalización de empalme",
+      "referencia": "Área de servicio de cámara sanitaria",
+      "verificacion": "Verificar apertura y acceso a la cámara según el detalle del proyecto.",
+      "revisor": "Sanitario"
+    },
+    {
+      "id": "EC-EE-01",
+      "planos": [
+        "EC",
+        "EE"
+      ],
+      "operador": "ENLACE",
+      "prioridad": "P2",
+      "objeto": "Origen del alimentador del departamento",
+      "referencia": "Salida de empalme o interfaz intermedia",
+      "verificacion": "Vincular por identificador de circuito, unidad y tablero. Seguir referencias a montantes y láminas intermedias.",
+      "revisor": "Eléctrico"
+    },
+    {
+      "id": "EC-EE-02",
+      "planos": [
+        "EC",
+        "EE"
+      ],
+      "operador": "ATRIBUTO",
+      "prioridad": "P2",
+      "objeto": "Alimentador en canalización",
+      "referencia": "Mismo alimentador en empalme",
+      "verificacion": "Comparar solo atributos del mismo tramo y revisión, por ejemplo cantidad de ductos o diámetro nominal homologado.",
+      "revisor": "Eléctrico"
+    }
+  ]
+}
