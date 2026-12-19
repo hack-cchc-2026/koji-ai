@@ -31,6 +31,8 @@ cloudflare: Cloudflare {
   api -> r2: "API S3\nfirmada"
   d1: "D1\nkoji-ai-db" { shape: cylinder; icon: https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/cloudflare/cloudflare-original.svg ; height: 150; width: 150 }
   api -> d1: "binding DB"
+  cad: "Lector CAD\n(Container, LibreDWG)" { class: box; icon: https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/docker/docker-original.svg }
+  files -> cad: "binding CAD"
   files -> r2: "binding BUCKET"
   files -> d1: "binding DB\ncola FIFO"
   web -> d1: "binding DB\ncuentas"
