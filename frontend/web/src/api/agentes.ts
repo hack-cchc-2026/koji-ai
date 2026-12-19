@@ -24,6 +24,13 @@ export const getRevision = (rid: string) => apiFetch<Revision>(`${BASE}/revision
 export const detenerRevision = (rid: string) => enviar<Revision>("POST", `/revisiones/${rid}/detener`);
 export const urlIfc = (rid: string) => `/api${BASE}/revisiones/${rid}/revision.ifc`;
 
+/** Lo que decide el coordinador sobre una observación. `reemplaza` = id de la decisión anterior, si cambia de opinión. */
+export interface NuevaDecision {
+  observacion: string; decision: string; motivo: string; cede?: string; restriccion?: string; reemplaza?: string;
+}
+export const decidir = (rid: string, d: NuevaDecision) =>
+  enviar<{ decision: { id: string }; revision: Revision }>("POST", `/revisiones/${rid}/decisiones`, d);
+
 export const ROLES: Rol[] = ["electrico", "sanitario", "gas", "arquitecto"];
 export const NOMBRE: Record<Rol | "orquestador", string> = {
   orquestador: "Orquestador",

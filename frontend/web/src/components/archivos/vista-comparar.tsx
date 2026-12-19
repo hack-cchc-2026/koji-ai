@@ -31,14 +31,7 @@ export function VistaComparar({ pid, did, a, b }: { pid: string; did: string; a:
               { rotulo: "Comparar", texto: va != null && vb != null ? `v${va} → v${vb}` : "…" },
             ]}
           />
-          <h1 className="text-titulo-l font-semibold tracking-tight text-texto">
-            {doc?.nombre ?? "…"}{" "}
-            {va != null && vb != null && (
-              <span className="font-mono text-titulo text-texto-2">
-                v{va} → v{vb}
-              </span>
-            )}
-          </h1>
+          <h1 className="text-titulo-l font-semibold tracking-tight text-texto">{doc?.nombre ?? "…"}</h1>
         </div>
         {doc && doc.versiones.length >= 2 && (
           <SelectorVersiones key={`${va}-${vb}`} pid={pid} did={did} versiones={doc.versiones} a={va} b={vb} />

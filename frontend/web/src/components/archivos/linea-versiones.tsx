@@ -21,7 +21,7 @@ export function LineaVersiones({
         return (
           <li key={v.id} className="relative">
             {i < versiones.length - 1 && (
-              <span className="absolute left-[17px] top-5 bottom-[-12px] w-px bg-borde" aria-hidden />
+              <span className="absolute left-4.5 top-5 -bottom-3 w-px bg-borde" aria-hidden />
             )}
             <button
               onClick={() => alElegir(v.id)}
@@ -33,7 +33,7 @@ export function LineaVersiones({
             >
               <span
                 className={cx(
-                  "relative z-10 mt-1 size-[11px] shrink-0 rounded-full border-2 ml-1",
+                  "relative z-10 mt-1 size-3 shrink-0 border-2 ml-1",
                   activa ? "border-acento bg-acento" : "border-borde-fuerte bg-superficie",
                 )}
                 aria-hidden

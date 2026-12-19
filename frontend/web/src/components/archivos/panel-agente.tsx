@@ -48,7 +48,7 @@ function Avisos({ avisos }: { avisos: string[] }) {
   return (
     <details className="group border border-borde bg-fondo">
       <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-meta text-texto-2 hover:text-texto">
-        <span className="size-2 shrink-0 rounded-full bg-aviso" aria-hidden />
+        <span className="size-2 shrink-0 bg-aviso" aria-hidden />
         <span className="flex-1 truncate">
           <span className="font-medium text-texto">
             {avisos.length} {avisos.length === 1 ? "aviso de lectura" : "avisos de lectura"}:
@@ -337,7 +337,7 @@ function ExtraccionNorma({ version, pid, ex }: { version: Version; pid: string; 
       </p>
       {comp?.tipo === "norma" && cambios.size > 0 && (
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 border border-borde bg-fondo px-3 py-2 text-meta">
-          <span className="size-2 rounded-full bg-diff-modificado" aria-hidden />
+          <span className="size-2 bg-diff-modificado" aria-hidden />
           <span className="text-texto">
             <span className="font-mono font-semibold">{cambios.size}</span> {cambios.size === 1 ? "artículo cambió" : "artículos cambiaron"} respecto de{" "}
             <span className="font-mono">v{anterior}</span>

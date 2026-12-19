@@ -1,19 +1,22 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { Caso, Criterio, EstudioDetalle, Evento, ProyectoEstudio } from "@/api/estudios-tipos";
 import { useEstudio } from "@/hooks/use-estudios";
 import { fecha, numero } from "@/lib/formato";
 import { Migas } from "@/components/archivos/migas";
 import { cx, EstadoVacio, FilasEsqueleto, MensajeError, Tarjeta } from "@/components/ui";
-import { AplicarAgentes } from "./aplicar-agentes";
+import { AplicarAgentes, marcadosIniciales } from "./aplicar-agentes";
 import { disciplina, duracion, FASES, PildoraConfianza, PildoraEstudio } from "./comun";
 
 /** Un estudio de proyectos: qué revisó el agente, con qué métricas, con qué evidencia y qué concluyó. */
 export function VistaEstudio({ eid }: { eid: string }) {
   const { data: e, error, mutate } = useEstudio(eid);
+  const [pestana, setPestana] = useState<"conclusiones" | "evidencia" | "bitacora">("conclusiones");
+  // Criterios marcados para aprobar; se inicializan cuando llega el resultado.
+  const [marcados, setMarcados] = useState<Set<string> | null>(null);
 
   if (error) {
     return (
@@ -28,6 +31,14 @@ export function VistaEstudio({ eid }: { eid: string }) {
 
   const vivo = e.estado === "en_curso";
   const m = e.metricas;
+  const aplicable = e.estado === "terminado" && !!e.resultado;
+  const sel = marcados ?? (aplicable ? marcadosIniciales(e) : new Set<string>());
+  const alternar = (clave: string) => {
+    const n = new Set(sel);
+    if (n.has(clave)) n.delete(clave);
+    else n.add(clave);
+    setMarcados(n);
+  };
 
   return (
     <main className="mx-auto w-full max-w-pagina flex-1 space-y-5 px-4 py-6 sm:px-6">
@@ -56,45 +67,62 @@ export function VistaEstudio({ eid }: { eid: string }) {
         />
       </div>
 
-      {e.resultado ? <ResultadoEstudio e={e} /> : (
+      <div className="flex border-b border-borde" role="tablist" aria-label="Secciones del estudio">
+        {([["conclusiones", "Conclusiones"], ["evidencia", "Evidencia"], ["bitacora", "Bitácora"]] as const).map(([v, t]) => (
+          <button key={v} type="button" role="tab" aria-selected={pestana === v} onClick={() => setPestana(v)}
+            className={cx("-mb-px border-b-2 px-4 py-2.5 text-cuerpo font-medium", pestana === v ? "border-acento text-texto" : "border-transparent text-texto-2 hover:text-texto")}>
+            {t}
+          </button>
+        ))}
+      </div>
+
+      {pestana === "conclusiones" && (e.resultado ? (
+        <>
+          <ResultadoEstudio e={e} marcados={aplicable ? sel : null} alternar={alternar} />
+          {aplicable && <AplicarAgentes e={e} marcados={sel} alAplicar={() => mutate()} />}
+        </>
+      ) : (
         <Tarjeta titulo="Resultado">
           <p className="px-4 py-6 text-cuerpo text-texto-2">
             {vivo ? "El agente todavía está revisando. Las conclusiones aparecen aquí al cerrar el estudio." : "El estudio terminó sin conclusiones."}
           </p>
         </Tarjeta>
+      ))}
+
+      {pestana === "evidencia" && (
+        <>
+          <CalidadDatos proyectos={e.proyectos} promedio={m.calidad_promedio} />
+          <div className="grid gap-5 lg:grid-cols-3">
+            <Tarjeta titulo="Casos de interferencias resueltas" accion={<span className="font-mono text-meta text-texto-3">{e.casos.length}</span>} className="lg:col-span-2">
+              {e.casos.length ? <ListaCasos casos={e.casos} /> : <EstadoVacio titulo="Sin casos todavía">Aparecen cuando el agente lee actas, RDI y observaciones.</EstadoVacio>}
+            </Tarjeta>
+            <Tarjeta titulo="Quién cede ante quién">
+              {m.cesiones.length ? (
+                <ul className="divide-y divide-borde">
+                  {m.cesiones.map((c) => (
+                    <li key={`${c.cede}-${c.ante}`} className="flex items-center justify-between gap-2 px-4 py-2 text-cuerpo">
+                      <span>
+                        <span className="font-semibold text-texto">{disciplina(c.cede)}</span>
+                        <span className="text-texto-2"> cede ante </span>
+                        <span className="font-semibold text-texto">{disciplina(c.ante)}</span>
+                      </span>
+                      <span className="font-mono text-meta text-texto-2">{c.veces}×</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="px-4 py-6 text-cuerpo text-texto-2">Sin casos con una disciplina que cede.</p>
+              )}
+            </Tarjeta>
+          </div>
+        </>
       )}
 
-      {e.estado === "terminado" && e.resultado && <AplicarAgentes e={e} alAplicar={() => mutate()} />}
-
-      <CalidadDatos proyectos={e.proyectos} promedio={m.calidad_promedio} />
-
-      <div className="grid gap-5 lg:grid-cols-3">
-        <Tarjeta titulo="Casos de interferencias resueltas" accion={<span className="font-mono text-meta text-texto-3">{e.casos.length}</span>} className="lg:col-span-2">
-          {e.casos.length ? <ListaCasos casos={e.casos} /> : <EstadoVacio titulo="Sin casos todavía">Aparecen cuando el agente lee actas, RDI y observaciones.</EstadoVacio>}
+      {pestana === "bitacora" && (
+        <Tarjeta titulo="Bitácora del agente" accion={<span className="font-mono text-meta text-texto-3">{e.eventos.length}</span>}>
+          <Bitacora eventos={e.eventos} vivo={vivo} />
         </Tarjeta>
-        <Tarjeta titulo="Quién cede ante quién">
-          {m.cesiones.length ? (
-            <ul className="divide-y divide-borde">
-              {m.cesiones.map((c) => (
-                <li key={`${c.cede}-${c.ante}`} className="flex items-center justify-between gap-2 px-4 py-2 text-cuerpo">
-                  <span>
-                    <span className="font-semibold text-texto">{disciplina(c.cede)}</span>
-                    <span className="text-texto-2"> cede ante </span>
-                    <span className="font-semibold text-texto">{disciplina(c.ante)}</span>
-                  </span>
-                  <span className="font-mono text-meta text-texto-2">{c.veces}×</span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="px-4 py-6 text-cuerpo text-texto-2">Sin casos con una disciplina que cede.</p>
-          )}
-        </Tarjeta>
-      </div>
-
-      <Tarjeta titulo="Bitácora del agente" accion={<span className="font-mono text-meta text-texto-3">{e.eventos.length}</span>}>
-        <Bitacora eventos={e.eventos} vivo={vivo} />
-      </Tarjeta>
+      )}
     </main>
   );
 }
@@ -110,7 +138,7 @@ function Fases({ actual, vivo }: { actual: EstudioDetalle["fase"]; vivo: boolean
           <li key={f.fase} className={cx("border-l border-borde px-3 py-2 first:border-l-0", ahora && "bg-acento-fondo")} aria-current={ahora ? "step" : undefined}>
             <p className="rotulo">Fase {j + 1}</p>
             <p className={cx("flex items-center gap-1.5 text-cuerpo font-medium", ahora ? "text-acento" : hecha ? "text-texto" : "text-texto-3")}>
-              {ahora && <span className="size-1.5 animate-pulse rounded-full bg-acento" aria-hidden />}
+              {ahora && <span className="size-1.5 bg-acento" aria-hidden />}
               {hecha && <span aria-hidden>✓</span>}
               {f.texto}
             </p>
@@ -138,7 +166,7 @@ const NIVEL = {
   insuficiente: "border-peligro-borde bg-peligro-fondo text-peligro",
 } as const;
 
-function ResultadoEstudio({ e }: { e: EstudioDetalle }) {
+function ResultadoEstudio({ e, marcados, alternar }: { e: EstudioDetalle; marcados: Set<string> | null; alternar: (clave: string) => void }) {
   const r = e.resultado!;
   return (
     <section className="space-y-5" aria-label="Resultado">
@@ -149,9 +177,9 @@ function ResultadoEstudio({ e }: { e: EstudioDetalle }) {
       </div>
 
       <div className="grid gap-5 md:grid-cols-2">
-        <Perfil titulo="Coordinador: cómo decide" resumen={r.coordinador.resumen} criterios={r.coordinador.criterios} />
+        <Perfil titulo="Coordinador: cómo decide" resumen={r.coordinador.resumen} criterios={r.coordinador.criterios} prefijo="coordinador" marcados={marcados} alternar={alternar} />
         {r.perfiles.map((p) => (
-          <Perfil key={p.disciplina} titulo={`${disciplina(p.disciplina)}: cómo revisa`} resumen={p.resumen} criterios={p.criterios} />
+          <Perfil key={p.disciplina} titulo={`${disciplina(p.disciplina)}: cómo revisa`} resumen={p.resumen} criterios={p.criterios} prefijo={p.disciplina} marcados={marcados} alternar={alternar} />
         ))}
       </div>
 
@@ -196,14 +224,22 @@ const TIPO: Record<Criterio["tipo"], string> = {
   otro: "Criterio",
 };
 
-function Perfil({ titulo, resumen, criterios }: { titulo: string; resumen: string; criterios: Criterio[] }) {
+/** Un perfil y sus criterios. Con `marcados`, cada criterio lleva su casilla para aprobarlo. */
+function Perfil({ titulo, resumen, criterios, prefijo, marcados, alternar }: {
+  titulo: string; resumen: string; criterios: Criterio[]; prefijo: string; marcados: Set<string> | null; alternar: (clave: string) => void;
+}) {
   return (
     <Tarjeta titulo={titulo}>
       <p className="max-w-prose border-b border-borde px-4 py-3 text-cuerpo text-texto">{resumen}</p>
       {criterios.length ? (
         <ul className="divide-y divide-borde">
           {criterios.map((c, i) => (
-            <li key={i} className="space-y-1 px-4 py-2.5">
+            <li key={i} className="flex items-start gap-3 px-4 py-2.5">
+              {marcados && (
+                <input type="checkbox" className="mt-1 accent-acento" checked={marcados.has(`${prefijo}/${i}`)} onChange={() => alternar(`${prefijo}/${i}`)}
+                  aria-label={`Aprobar: ${c.enunciado}`} />
+              )}
+              <div className="min-w-0 flex-1 space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <PildoraConfianza confianza={c.confianza} />
                 <span className="rotulo">{TIPO[c.tipo]}</span>
@@ -215,6 +251,7 @@ function Perfil({ titulo, resumen, criterios }: { titulo: string; resumen: strin
               {(c.evidencia.length > 0 || c.fuentes.length > 0) && (
                 <p className="font-mono text-rotulo text-texto-3">{[...c.evidencia, ...c.fuentes].join(" · ")}</p>
               )}
+              </div>
             </li>
           ))}
         </ul>
@@ -257,10 +294,6 @@ function CalidadDatos({ proyectos, promedio }: { proyectos: ProyectoEstudio[]; p
             <thead className="border-b border-borde text-texto-3">
               <tr>
                 <th className="rotulo px-4 py-2">Proyecto</th>
-                <th className="rotulo px-2 py-2 text-right">Archivos</th>
-                <th className="rotulo px-2 py-2 text-right">Planos con versiones</th>
-                <th className="rotulo px-2 py-2 text-right">Actas · RDI</th>
-                <th className="rotulo px-2 py-2 text-right">EETT · memorias</th>
                 {DIMENSIONES.map(([k, t]) => (
                   <th key={k} className="rotulo px-2 py-2">{t}</th>
                 ))}
@@ -274,11 +307,10 @@ function CalidadDatos({ proyectos, promedio }: { proyectos: ProyectoEstudio[]; p
                   <td className="px-4 py-2">
                     <p className="font-semibold text-texto">{p.nombre}</p>
                     <p className="text-texto-3">{[p.periodo, p.disciplinas.map(disciplina).join(", ")].filter(Boolean).join(" · ")}</p>
+                    <p className="font-mono text-texto-3" title="Archivos · planos con versiones · actas · RDI · EETT · memorias">
+                      {numero(Object.values(p.archivos).reduce((a, b) => a + b, 0))} arch. · {p.documentos.versiones_planos} versionados · {p.documentos.actas} actas · {p.documentos.rdis} RDI · {p.documentos.especificaciones} EETT · {p.documentos.memorias} mem.
+                    </p>
                   </td>
-                  <td className="px-2 py-2 text-right font-mono text-texto-2">{numero(Object.values(p.archivos).reduce((a, b) => a + b, 0))}</td>
-                  <td className="px-2 py-2 text-right font-mono text-texto-2">{p.documentos.versiones_planos}</td>
-                  <td className="px-2 py-2 text-right font-mono text-texto-2">{p.documentos.actas} · {p.documentos.rdis}</td>
-                  <td className="px-2 py-2 text-right font-mono text-texto-2">{p.documentos.especificaciones} · {p.documentos.memorias}</td>
                   {DIMENSIONES.map(([k]) => (
                     <td key={k} className="px-2 py-2"><Barras valor={p.calidad[k]} /></td>
                   ))}

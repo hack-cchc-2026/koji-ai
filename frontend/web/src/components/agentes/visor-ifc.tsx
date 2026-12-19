@@ -7,7 +7,7 @@ import { IfcAPI } from "web-ifc";
 
 import type { Observacion, Rol } from "@/api/agentes-tipos";
 import { errorDeRespuesta } from "@/api/client";
-import { MensajeError } from "@/components/ui";
+import { cx, MensajeError } from "@/components/ui";
 import { leerModelo } from "@/lib/ifc";
 
 /**
@@ -26,6 +26,8 @@ interface Props {
   observaciones: Observacion[];
   seleccion: string | null;
   onSeleccion: (id: string | null) => void;
+  /** Alto del visor; por defecto h-120. */
+  className?: string;
 }
 
 interface Escena {
@@ -33,7 +35,7 @@ interface Escena {
   mostrar: (visibles: Set<string>, seleccion: string | null) => void;
 }
 
-export function VisorIfc({ url, observaciones, seleccion, onSeleccion }: Props) {
+export function VisorIfc({ url, observaciones, seleccion, onSeleccion, className = "h-120" }: Props) {
   const caja = useRef<HTMLDivElement>(null);
   const escena = useRef<Escena | null>(null);
   const elegir = useRef(onSeleccion);
@@ -191,7 +193,7 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion }: Props) 
   }, [observaciones, seleccion, estado]);
 
   return (
-    <div ref={caja} className="lienzo relative h-120 overflow-hidden">
+    <div ref={caja} className={cx("lienzo relative overflow-hidden", className)}>
       <span className="registro left-2 top-2" />
       <span className="registro right-2 top-2" />
       <span className="registro bottom-2 left-2" />

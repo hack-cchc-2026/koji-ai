@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
 
 import { urlDescarga } from "@/api/archivos";
@@ -23,6 +22,7 @@ export function VistaDocumento({ pid, did, vistaInicial = "lienzo" }: { pid: str
   // En un plano el historial parte cerrado para que el lienzo tenga todo el ancho; en una norma, abierto.
   const [historialElegido, setHistorial] = useState<boolean | null>(null);
   const [vista, setVista] = useState<"lienzo" | "datos" | "revisiones">(vistaInicial);
+  const [subir, setSubir] = useState(false);
 
   if (error) {
     return (
@@ -47,7 +47,6 @@ export function VistaDocumento({ pid, did, vistaInicial = "lienzo" }: { pid: str
               { texto: "Proyectos", href: "/" },
               { rotulo: "Proy.", texto: proyecto?.nombre ?? "Proyecto", href: `/proyectos/${pid}` },
               { rotulo: doc?.tipo === "norma" ? "Norma" : "Plano", texto: doc?.nombre ?? "…" },
-              ...(esPlano ? [{ rotulo: "Vista", texto: vista === "lienzo" ? "Lienzo" : vista === "datos" ? "Datos" : "Revisiones" }] : []),
             ]}
           />
           <h1 className="flex items-center gap-2 text-titulo-l font-semibold tracking-tight text-texto">
@@ -65,12 +64,19 @@ export function VistaDocumento({ pid, did, vistaInicial = "lienzo" }: { pid: str
             </p>
           )}
         </div>
-        {doc && versiones.length >= 2 && <SelectorVersiones pid={pid} did={did} versiones={versiones} />}
+        {doc && (
+          <div className="flex flex-wrap items-center gap-3">
+            {versiones.length >= 2 && <SelectorVersiones pid={pid} did={did} versiones={versiones} />}
+            <button type="button" className={boton.secundario} onClick={() => setSubir((v) => !v)} aria-expanded={subir}>
+              {subir ? "Cerrar subida" : "Subir versión"}
+            </button>
+          </div>
+        )}
       </div>
 
       {isLoading && <FilasEsqueleto filas={5} />}
 
-      {doc && <ZonaSubida pid={pid} documentos={[doc]} destino={doc} alSubir={() => mutate()} compacta />}
+      {doc && subir && <ZonaSubida pid={pid} documentos={[doc]} destino={doc} alSubir={() => mutate()} compacta />}
 
       {/* Un plano siempre tiene las mismas vistas, como las pestañas de vista de Revit */}
       {esPlano && version && (
@@ -88,18 +94,11 @@ export function VistaDocumento({ pid, did, vistaInicial = "lienzo" }: { pid: str
                 else url.searchParams.set("vista", v);
                 window.history.replaceState(null, "", url);
               }}
-              className={cx("-mb-px flex items-baseline gap-2 border-b-2 px-4 py-2.5", vista === v ? "border-acento text-texto" : "border-transparent text-texto-2 hover:text-texto")}>
-              <span className="text-cuerpo font-medium">{t}</span>
-              <span className="hidden text-meta text-texto-3 md:inline">{d}</span>
+              title={d}
+              className={cx("-mb-px border-b-2 px-4 py-2.5 text-cuerpo font-medium", vista === v ? "border-acento text-texto" : "border-transparent text-texto-2 hover:text-texto")}>
+              {t}
             </button>
           ))}
-          {versiones.length >= 2 && (
-            <Link href={`/proyectos/${pid}/documentos/${did}/comparar?a=${versiones[1].numero}&b=${versiones[0].numero}`}
-              className="-mb-px flex items-baseline gap-2 border-b-2 border-transparent px-4 py-2.5 text-texto-2 hover:text-texto">
-              <span className="text-cuerpo font-medium">Comparar</span>
-              <span className="hidden text-meta text-texto-3 md:inline">v{versiones[1].numero} → v{versiones[0].numero}</span>
-            </Link>
-          )}
         </div>
       )}
 
@@ -133,10 +132,10 @@ export function VistaDocumento({ pid, did, vistaInicial = "lienzo" }: { pid: str
                     ⟩ Historial · <span className="font-mono">v{version.numero}</span>
                   </button>
                 )}
-                <BotonReprocesar version={version} alEncolar={() => mutate()} />
-                <a href={urlDescarga(version.id)} className={boton.secundario} download>
-                  Descargar original <span className="font-mono text-meta text-texto-2">{formatoBytes(version.tamano)}</span>
+                <a href={urlDescarga(version.id)} className={boton.fantasma} download>
+                  Descargar original <span className="font-mono text-meta text-texto-3">{formatoBytes(version.tamano)}</span>
                 </a>
+                <BotonReprocesar version={version} alEncolar={() => mutate()} />
               </span>
             }
           >
@@ -147,12 +146,7 @@ export function VistaDocumento({ pid, did, vistaInicial = "lienzo" }: { pid: str
 
 
       {doc && versiones.length < 2 && (
-        <p className="text-cuerpo text-texto-2">
-          Cuando subas otra versión podrás compararlas aquí.{" "}
-          <Link href={`/proyectos/${pid}`} className="text-acento hover:underline">
-            Volver al proyecto
-          </Link>
-        </p>
+        <p className="text-meta text-texto-3">Con una segunda versión podrás compararlas.</p>
       )}
     </main>
   );

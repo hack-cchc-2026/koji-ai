@@ -158,7 +158,7 @@ export function Mesa({
 
   return (
     <div ref={caja} className="h-full w-full">
-      <svg width={tam.w} height={tam.h} className="block" role="img" aria-label="Mesa de la revisión: el coordinador al centro y los especialistas alrededor">
+      <svg width={tam.w} height={tam.h} className="block" role="img" aria-label="Mesa de la revisión: el orquestador al centro y los especialistas alrededor">
         {ROLES.map((r) => {
           const [x, y] = P(r);
           return <line key={r} x1={cx0} y1={cy0} x2={x} y2={y} style={{ stroke: "var(--color-borde)" }} />;
@@ -186,7 +186,7 @@ export function Mesa({
           const lado = x < cx0 ? -1 : 1;
           const apagado = filtro != null && filtro !== a;
           const lit = reducido ? 0 : pulso % MARCAS;
-          const nombre = a === "orquestador" ? "Coordinador" : NOMBRE[a];
+          const nombre = NOMBRE[a];
           // Los tokens solo caben con la mesa en grande.
           const tokens = k >= 1.05 && a !== "orquestador" && (est === "entregó" || t >= linea.dur - 0.01) ? rev.agentes.find((g) => g.rol === a)?.tokens : undefined;
           return (
@@ -360,7 +360,7 @@ export function Hilo({ linea, t, filtro, alIr }: { linea: Linea; t: number; filt
       <AnimatePresence initial={false}>
         {pasos.map((p) => {
           const futuro = p.t > t;
-          const dest = p.m.para === "todos" ? "todos" : p.m.para.map((d) => (d === "orquestador" ? "Coordinador" : NOMBRE[d])).join(", ");
+          const dest = p.m.para === "todos" ? "todos" : p.m.para.map((d) => NOMBRE[d]).join(", ");
           return (
             <motion.li key={p.m.n} data-n={p.m.n} initial={{ opacity: 0, y: 4 }} animate={{ opacity: futuro ? 0.32 : 1, y: 0 }} transition={{ duration: DUR.corto, ease: EASE.entrada }}>
               <button
@@ -370,12 +370,12 @@ export function Hilo({ linea, t, filtro, alIr }: { linea: Linea; t: number; filt
               >
                 <span className="mt-1.5 size-2.5" style={{ background: TINTA[p.m.de] }} aria-hidden />
                 <span className="min-w-0 truncate text-meta">
-                  <span className="font-semibold text-texto">{p.m.de === "orquestador" ? "Coordinador" : NOMBRE[p.m.de]}</span>
+                  <span className="font-semibold text-texto">{NOMBRE[p.m.de]}</span>
                   <span className="text-texto-3"> → {dest}</span>
                 </span>
                 <time className="font-mono text-rotulo text-texto-3">{new Date(p.m.t).toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })}</time>
                 <span className="col-start-2 col-end-4 text-cuerpo text-texto-2">
-                  <span className={cx("rotulo mr-2 inline-block border px-1.5 py-px align-[1px]", p.m.tipo === "error" ? "border-peligro-borde text-peligro" : p.m.tipo === "observacion" ? "border-borde-fuerte text-texto" : p.postura === "interferencia" ? "border-aviso-borde text-aviso" : p.postura === "objeta" ? "border-peligro-borde text-peligro" : p.postura === "de_acuerdo" ? "border-ok-borde text-ok" : "border-borde-fuerte text-texto-2")}>
+                  <span className={cx("rotulo mr-2 inline-block border px-1.5 py-px", p.m.tipo === "error" ? "border-peligro-borde text-peligro" : p.m.tipo === "observacion" ? "border-borde-fuerte text-texto" : p.postura === "interferencia" ? "border-aviso-borde text-aviso" : p.postura === "objeta" ? "border-peligro-borde text-peligro" : p.postura === "de_acuerdo" ? "border-ok-borde text-ok" : "border-borde-fuerte text-texto-2")}>
                     {p.m.tipo === "observacion" ? "Observación" : p.postura ? POSTURA[p.postura] : TIPO_MENSAJE[p.m.tipo]}
                   </span>
                   {p.m.texto}

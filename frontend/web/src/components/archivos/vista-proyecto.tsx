@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useSWRConfig } from "swr";
@@ -8,10 +7,10 @@ import { useSWRConfig } from "swr";
 import type { Alcance } from "@/api/archivos-tipos";
 import { useActividad, useCola, useProyecto } from "@/hooks/use-archivos";
 import { numero, plural } from "@/lib/formato";
-import { boton, cx, FilasEsqueleto, MensajeError, Tarjeta } from "@/components/ui";
+import { cx, FilasEsqueleto, MensajeError, Tarjeta } from "@/components/ui";
 import { PanelRevisiones } from "@/components/agentes/panel-revisiones";
 import { BusquedaNormas } from "./busqueda-normas";
-import { ConfirmarBorrado, FormularioProyecto } from "./formularios-proyecto";
+import { ConfirmarBorrado, FormularioProyecto, MenuProyecto } from "./formularios-proyecto";
 import { Migas } from "./migas";
 import { ResumenCambios } from "./resumen-cambios";
 import { PanelActividad, PanelCola } from "./paneles";
@@ -73,14 +72,9 @@ export function VistaProyecto({ pid }: { pid: string }) {
           <div className="border border-borde"><FormularioProyecto proyecto={proyecto} alCerrar={() => setAccion(null)} enLinea /></div>
         ) : (
           <>
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-1">
               <h1 className="text-titulo-l font-semibold tracking-tight text-texto">{proyecto?.nombre ?? "Cargando proyecto…"}</h1>
-              {proyecto && (
-                <span className="flex gap-1">
-                  <button type="button" className={boton.fantasma} onClick={() => setAccion("editar")}>Editar</button>
-                  <button type="button" className={cx(boton.fantasma, "hover:text-peligro")} onClick={() => setAccion("borrar")}>Borrar</button>
-                </span>
-              )}
+              {proyecto && <MenuProyecto nombre={proyecto.nombre} alEditar={() => setAccion("editar")} alBorrar={() => setAccion("borrar")} />}
             </div>
             {proyecto?.descripcion && <p className="text-cuerpo text-texto-2">{proyecto.descripcion}</p>}
           </>
@@ -94,9 +88,6 @@ export function VistaProyecto({ pid }: { pid: string }) {
             <Dato etiqueta={plural(normas.length, "norma")} valor={normas.length} />
             <Dato etiqueta={plural(totalVersiones, "versión", "versiones")} valor={totalVersiones} />
             {enProceso > 0 && <Dato etiqueta="en proceso" valor={enProceso} />}
-            <Link href={`/proyectos/${pid}/agentes`} className="text-acento hover:underline">
-              Contextos de los agentes
-            </Link>
           </div>
         )}
       </div>
@@ -178,8 +169,8 @@ export function VistaProyecto({ pid }: { pid: string }) {
 
         <aside className="space-y-5">
           <PanelRevisiones pid={pid} planos={planos} />
-          <PanelCola pid={pid} trabajos={cola.data} error={cola.error} alProcesar={refrescar} />
-          <PanelActividad pid={pid} eventos={actividad.data} error={actividad.error} />
+          <PanelActividad pid={pid} eventos={actividad.data} error={actividad.error}
+            pendientes={<PanelCola pid={pid} trabajos={cola.data} error={cola.error} alProcesar={refrescar} />} />
         </aside>
       </div>
     </main>

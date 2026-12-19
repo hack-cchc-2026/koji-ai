@@ -16,23 +16,23 @@ import { PLANO_EJEMPLO, REVISION_EJEMPLO } from "@/lib/revision-ejemplo";
 import { colorAci, LienzoCad } from "@/components/archivos/lienzo-cad";
 import { Migas } from "@/components/archivos/migas";
 import { unidadesReales } from "@/components/archivos/panel-agente";
-import { boton, cx, FilasEsqueleto, MensajeError, Tarjeta } from "@/components/ui";
-import { PildoraRevision, SEVERIDAD } from "./estado";
-import { CapaAgentes, Hilo, LineaTiempo, Mesa, TarjetaContexto, TINTA, useReproduccion } from "./mesa-revision";
-import { Cifras, InformeDetalle } from "./informe";
-import { exportarCsv, TarjetaObservacion, useEstadosSimulados } from "./observaciones";
+import { boton, cx, FilasEsqueleto, MensajeError } from "@/components/ui";
+import { COLOR, PildoraRevision, SEVERIDAD } from "./estado";
+import { CapaAgentes, Hilo, LineaTiempo, Mesa, TarjetaContexto, useReproduccion } from "./mesa-revision";
+import { Cifras, InformeDetalle, MatrizRespuestas } from "./informe";
+import { TarjetaObservacion } from "./observaciones";
 import { armarLinea, hastaAhora, ORDEN_GRAVEDAD } from "./reproduccion";
 
-// three y web-ifc solo se descargan al abrir una revisión terminada.
+// three y web-ifc solo se descargan al pedir la vista 3D.
 const VisorIfc = dynamic(() => import("./visor-ifc").then((m) => m.VisorIfc), {
   ssr: false,
-  loading: () => <div className="lienzo h-120" />,
+  loading: () => <div className="lienzo h-full" />,
 });
 
 /**
- * Una revisión: la escena (mesa y plano, sincronizados), el hilo y las observaciones, y una línea
- * de tiempo para reproducirla. En vivo, el cabezal sigue al último mensaje. `rid = "ejemplo"`
- * abre una revisión de ejemplo con su propio plano.
+ * Una revisión en dos modos. Resultado (por defecto si terminó): la síntesis y la tabla de
+ * observaciones, donde el coordinador decide. Escena (por defecto en vivo): plano, mesa, hilo y
+ * línea de tiempo para ver cómo llegaron. `rid = "ejemplo"` abre una revisión de ejemplo.
  */
 export function VistaRevision({ pid, rid }: { pid: string; rid: string }) {
   const ejemplo = rid === "ejemplo";
@@ -56,31 +56,36 @@ export function VistaRevision({ pid, rid }: { pid: string; rid: string }) {
     );
   }
   if (!rev || !enNavegador) return <FilasEsqueleto filas={8} />;
-  return <Escena pid={pid} rid={rid} rev={rev} ex={ex} ejemplo={ejemplo} proyecto={proyecto} alDetener={async () => mutate(await detenerRevision(rid), { revalidate: false })} />;
+  return <Escena pid={pid} rid={rid} rev={rev} ex={ex} ejemplo={ejemplo} proyecto={proyecto} alDetener={async () => mutate(await detenerRevision(rid), { revalidate: false })}
+    alDecidir={(r) => mutate(r, { revalidate: false })} />;
 }
 
 const nada = () => () => {};
 
-function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener }: {
+function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: {
   pid: string; rid: string; rev: Revision; ex: PlanoExtraccion | undefined; ejemplo: boolean;
-  proyecto: { nombre: string; documentos: Documento[] } | undefined; alDetener: () => void;
+  proyecto: { nombre: string; documentos: Documento[] } | undefined; alDetener: () => void; alDecidir: (r: Revision) => void;
 }) {
   const vivo = enCurso(rev.estado);
   const linea = useMemo(() => armarLinea(rev), [rev]);
   const r = useReproduccion(linea, vivo);
   // Lo que ya pasó en el instante actual: una sola vez por cuadro, para cifras e informe.
   const ahora = useMemo(() => hastaAhora(rev, linea, r.t), [rev, linea, r.t]);
-  const [grande, setGrande] = useState<"plano" | "mesa">("plano");
+  // El resultado muestra la revisión completa, sin importar dónde quedó la reproducción.
+  const final = useMemo(() => hastaAhora(rev, linea, linea.dur), [rev, linea]);
+  const [modo, setModo] = useState<"resultado" | "escena">(vivo ? "escena" : "resultado");
+  const [ayuda, setAyuda] = useState(false);
+  const [grande, setGrande] = useState<"plano" | "mesa" | "3d">("plano");
   // Con el plano en grande, la mesa chica se puede plegar a su barra para despejar el plano.
   // Parte plegada para no tapar el plano; se abre sola al reproducir.
   const [mesaPlegada, setMesaPlegada] = useState(true);
   // Terminada, lo primero son las observaciones (el entregable); en vivo, la conversación.
   const [pestana, setPestana] = useState<"hilo" | "observaciones">(vivo ? "hilo" : "observaciones");
   const [severidad, setSeveridad] = useState<Observacion["severidad"] | null>(null);
-  const estados = useEstadosSimulados(rid);
   // Qué traza está abierta en la tabla. La primera grave parte abierta: así se entiende sin explicarla.
   const [traza, setTraza] = useState<string | null>(() => rev.observaciones.find((o) => o.severidad === "alta")?.id ?? rev.observaciones[0]?.id ?? null);
   const verTraza = (id: string) => {
+    setModo("resultado");
     setTraza(id);
     requestAnimationFrame(() => document.getElementById(`traza-${id}`)?.scrollIntoView({ block: "center", behavior: movimientoReducido() ? "auto" : "smooth" }));
   };
@@ -95,6 +100,7 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener }: {
   useEffect(() => {
     const tecla = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest("input, textarea, select, button, [role=slider]")) return;
+      if (e.key === "?") setAyuda((v) => !v);
       if (e.code === "Space") {
         e.preventDefault();
         if (r.jugando) r.pausar();
@@ -133,7 +139,8 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener }: {
   };
   /** Lleva la escena al momento de una observación, o la reproduce desde el inicio. */
   const verComoLlegaron = (obs?: string) => {
-    escena.current?.scrollIntoView({ block: "center", behavior: movimientoReducido() ? "auto" : "smooth" });
+    setModo("escena");
+    requestAnimationFrame(() => escena.current?.scrollIntoView({ block: "center", behavior: movimientoReducido() ? "auto" : "smooth" }));
     if (obs) {
       const paso = linea.pasos.find((p) => p.obs?.id === obs && p.m.tipo === "observacion");
       setElegida(obs);
@@ -146,6 +153,7 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener }: {
     requestAnimationFrame(() => r.jugar());
   };
   const conPlano = !!ex;
+  const con3d = !vivo && !ejemplo;
   const capa = (aPantalla: (x: number, y: number) => [number, number], tam: { w: number; h: number }) => (
     <CapaAgentes rev={rev} linea={linea} t={r.t} ex={ex} aPantalla={aPantalla} tam={tam} elegida={elegida} alElegir={(id) => { setElegida(id); if (id) setPestana("observaciones"); }} />
   );
@@ -176,15 +184,26 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener }: {
             </span>
             <span aria-hidden>·</span>
             <span>{rev.creado_por ?? "Muzubi"}{rev.iniciado_en && <>, {hace(rev.iniciado_en)}</>}</span>
-            <span aria-hidden>·</span>
-            <span>Ronda {rev.ronda} de {rev.max_rondas}</span>
-            <span aria-hidden>·</span>
-            <span className="font-mono" title="Tokens usados de este presupuesto de revisión">{numero(rev.tokens)} / {numero(rev.max_tokens)} tokens</span>
             {vivo && rev.vence_en && <Cuenta hasta={rev.vence_en} />}
             {ejemplo && <span className="text-aviso">· revisión y plano de ejemplo</span>}
+            <details className="group relative">
+              <summary className="cursor-pointer list-none text-texto-3 hover:text-texto-2">· Detalles</summary>
+              <span className="absolute left-0 top-full z-40 mt-1 block w-64 border border-borde-fuerte bg-superficie p-3 shadow-lg">
+                <span className="block">Ronda {rev.ronda} de {rev.max_rondas}</span>
+                <span className="block font-mono">{numero(rev.tokens)} / {numero(rev.max_tokens)} tokens</span>
+              </span>
+            </details>
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
+          <div className="flex border border-borde-fuerte" role="tablist" aria-label="Modo de la revisión">
+            {([["resultado", "Resultado"], ["escena", "Cómo llegaron"]] as const).map(([v, texto]) => (
+              <button key={v} type="button" role="tab" aria-selected={modo === v} onClick={() => setModo(v)}
+                className={cx("px-3 py-1.5 text-cuerpo", modo === v ? "bg-acento-fondo font-medium text-acento" : "text-texto-2 hover:text-texto")}>
+                {texto}
+              </button>
+            ))}
+          </div>
           {docPlano && (
             <Link href={`/proyectos/${pid}/documentos/${docPlano.id}`} className={boton.secundario}>
               Abrir plano{vPlano ? ` v${vPlano}` : ""}
@@ -193,19 +212,22 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener }: {
           {!ejemplo && (vivo ? (
             <button className={boton.secundario} onClick={alDetener}>Detener</button>
           ) : (
-            <a className={boton.primario} href={urlIfc(rid)} download title="Modelo IFC con las observaciones, para abrir en Revit o Navisworks">Descargar IFC</a>
+            <a className={boton.secundario} href={urlIfc(rid)} download title="Modelo IFC con las observaciones, para abrir en Bonsai, IfcClash o cualquier visor IFC">Descargar IFC</a>
           ))}
         </div>
       </div>
 
-      {/* El informe se arma mientras los agentes trabajan: las cifras suben con la reproducción */}
-      <Cifras ahora={ahora} alReproducir={() => verComoLlegaron()} jugando={r.jugando} />
+      {/* En la escena las cifras suben con la reproducción; en el resultado son las finales */}
+      <Cifras ahora={modo === "escena" ? ahora : final} alReproducir={() => verComoLlegaron()} jugando={r.jugando} />
 
-      <div className="flex items-baseline justify-between gap-3">
-        <h2 className="rotulo">Cómo llegaron a esto · los agentes sobre el plano</h2>
-        <p className="hidden text-meta text-texto-3 md:block">Cada observación de abajo tiene su traza; «Ver ese momento» trae aquí el paso exacto.</p>
-      </div>
-      <div className="-mt-2 grid border border-borde bg-superficie lg:h-[max(520px,calc(100vh-300px))] lg:grid-cols-[minmax(0,1fr)_360px]">
+      {modo === "resultado" && (
+        <InformeDetalle ahora={final} rev={rev} linea={linea} t={linea.dur} alVer={verComoLlegaron} pid={pid} abierta={traza} setAbierta={setTraza}
+          plano={`${rev.plano}${vPlano ? ` v${vPlano}` : ""}`} ejemplo={ejemplo} alDecidir={alDecidir}
+          alIr={(t) => { setModo("escena"); r.pausar(); r.ir(t); requestAnimationFrame(() => escena.current?.scrollIntoView({ block: "center", behavior: movimientoReducido() ? "auto" : "smooth" })); }} />
+      )}
+
+      {modo === "escena" && (<>
+      <div className="grid border border-borde bg-superficie lg:h-160 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div ref={escena} className="lienzo relative min-h-120 overflow-hidden">
           {/* El plano: grande, o chico abajo a la derecha cuando la mesa está en grande */}
           {conPlano && (
@@ -251,17 +273,24 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener }: {
             </div>
           </motion.div>
           {!conPlano && grande === "plano" && <p className="absolute bottom-3 left-3 z-20 text-meta text-texto-3">Cargando el plano…</p>}
-          {/* Qué va en grande: el plano (como en CAD) o la mesa de agentes */}
+          {/* El modelo IFC de la revisión, en 3D: solo terminada y con su archivo real */}
+          {grande === "3d" && con3d && (
+            <div className="absolute inset-0 z-20">
+              <VisorIfc url={urlIfc(rid)} className="h-full" observaciones={filtro && filtro !== "orquestador" ? rev.observaciones.filter((o) => o.rol === filtro) : rev.observaciones}
+                seleccion={elegida} onSeleccion={(id) => { setElegida(id); if (id) setPestana("observaciones"); }} />
+            </div>
+          )}
+          {/* Qué va en grande: el plano (como en CAD), la mesa de agentes o el modelo 3D */}
           <div className="absolute right-3 top-3 z-30 flex border border-borde-fuerte bg-lienzo" role="group" aria-label="Qué ver en grande" data-sobre-lienzo>
-            {(["plano", "mesa"] as const).map((v) => (
+            {(con3d ? (["plano", "mesa", "3d"] as const) : (["plano", "mesa"] as const)).map((v) => (
               <button key={v} type="button" aria-pressed={grande === v} onClick={() => setGrande(v)} disabled={v === "plano" && !conPlano}
                 className={cx("rotulo px-3 py-1.5 disabled:opacity-40", grande === v ? "bg-acento-fondo text-acento" : "hover:text-texto")}>
-                {v === "plano" ? "Sobre el plano" : "Mesa de agentes"}
+                {v === "plano" ? "Sobre el plano" : v === "mesa" ? "Mesa de agentes" : "Modelo 3D"}
               </button>
             ))}
           </div>
           {/* Llamado claro a reproducir cuando la escena está quieta al final */}
-          {!r.jugando && r.t >= linea.dur - 0.01 && !vivo && (
+          {grande !== "3d" && !r.jugando && r.t >= linea.dur - 0.01 && !vivo && (
             <button type="button" onClick={() => { r.ir(0); reproducir(); }} data-sobre-lienzo
               className="absolute bottom-14 right-4 z-30 flex items-center gap-3 border border-acento-borde bg-lienzo px-5 py-3 text-cuerpo font-medium text-texto hover:bg-acento-fondo">
               <span className="grid size-7 place-items-center bg-acento text-sobre-claro" aria-hidden>
@@ -297,14 +326,11 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener }: {
                   {sv} {porSeveridad[sv]}
                 </button>
               ))}
-              <button type="button" onClick={() => exportarCsv(rev, estados.valor)} className="ml-auto text-meta text-acento hover:underline" title="Descarga las observaciones en una planilla">
-                Exportar CSV
-              </button>
             </div>
           )}
           {filtro && (
             <div className="flex items-center justify-between border-b border-borde px-3 py-1.5 text-meta text-texto-2">
-              <span className="flex items-center gap-2"><span className="size-2" style={{ background: TINTA[filtro] }} aria-hidden />Solo {filtro === "orquestador" ? "Coordinador" : NOMBRE[filtro]}</span>
+              <span className="flex items-center gap-2"><span className={cx("size-2", COLOR[filtro])} aria-hidden />Solo {NOMBRE[filtro]}</span>
               <button type="button" className="text-acento hover:underline" onClick={() => setFiltro(null)}>Ver todos</button>
             </div>
           )}
@@ -316,8 +342,8 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener }: {
             ) : (
               <ul className="divide-y divide-borde">
                 {visibles.map((o) => (
-                  <TarjetaObservacion key={o.id} o={o} activa={elegida === o.id} t={r.t} linea={linea} alElegir={() => setElegida(elegida === o.id ? null : o.id)}
-                    estado={estados.valor[o.id] ?? "abierta"} alCambiarEstado={(e) => estados.poner(o.id, e)} pid={pid} alVerTraza={() => verTraza(o.id)} />
+                  <TarjetaObservacion key={o.id} rev={rev} o={o} activa={elegida === o.id} t={r.t} linea={linea} alElegir={() => setElegida(elegida === o.id ? null : o.id)}
+                    pid={pid} alDecidir={() => verTraza(o.id)} />
                 ))}
               </ul>
             )}
@@ -326,21 +352,19 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener }: {
       </div>
 
       <LineaTiempo linea={linea} r={{ ...r, jugar: reproducir }} vivo={vivo} />
-      <p className="text-meta text-texto-3">
-        Tiempo comprimido: cada mensaje ocupa lo mismo, en el orden real. Espacio reproduce o pausa · flechas en la línea de tiempo avanzan de mensaje en mensaje · clic en un mensaje para ir a ese momento.
-      </p>
-
-      <InformeDetalle ahora={ahora} rev={rev} linea={linea} t={r.t} estados={estados} alVer={verComoLlegaron} pid={pid} abierta={traza} setAbierta={setTraza}
-        plano={`${rev.plano}${vPlano ? ` v${vPlano}` : ""}`}
-        alIr={(t) => { escena.current?.scrollIntoView({ block: "center", behavior: movimientoReducido() ? "auto" : "smooth" }); r.pausar(); r.ir(t); }} />
-
-      {!vivo && !ejemplo && (
-        <Tarjeta titulo="Modelo IFC">
-          <VisorIfc url={urlIfc(rid)} observaciones={filtro && filtro !== "orquestador" ? rev.observaciones.filter((o) => o.rol === filtro) : rev.observaciones}
-            seleccion={elegida} onSeleccion={(id) => { setElegida(id); if (id) setPestana("observaciones"); }} />
-        </Tarjeta>
+      <div className="flex justify-end">
+        <button type="button" onClick={() => setAyuda((v) => !v)} aria-expanded={ayuda} className="text-meta text-texto-3 hover:text-texto-2" title="Atajos de teclado (?)">
+          ? Atajos
+        </button>
+      </div>
+      {ayuda && (
+        <p className="border border-borde bg-superficie px-4 py-2 text-meta text-texto-2">
+          Tiempo comprimido: cada mensaje ocupa lo mismo, en el orden real. Espacio reproduce o pausa · flechas en la línea de tiempo avanzan de mensaje en mensaje · clic en un mensaje para ir a ese momento · ? muestra u oculta esta ayuda.
+        </p>
       )}
 
+      <MatrizRespuestas ahora={ahora} />
+      </>)}
     </main>
   );
 }
