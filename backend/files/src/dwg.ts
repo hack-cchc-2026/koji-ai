@@ -45,7 +45,7 @@ export async function leerDwg(bytes: Uint8Array, formato: "dwg" | "dxf"): Promis
     listo = undefined;
     const mensaje = String((e as Error).message ?? e);
     // LibreDWG tiene 96 MB (scripts/preparar-libredwg.mjs): un plano que no cabe falla así.
-    if (/out of bounds|out of memory|cannot enlarge memory|allocat/i.test(mensaje)) {
+    if (/out of bounds|out of (?:wasm )?memory|cannot enlarge memory|allocat/i.test(mensaje)) {
       throw new ErrorDeContenido(
         `El ${formato.toUpperCase()} es demasiado grande para procesarlo (no cabe en la memoria disponible). ` +
           "Límpialo en AutoCAD (PURGE y AUDIT), divídelo por sectores o niveles, o guárdalo como DWG si es DXF, y vuelve a subirlo.",

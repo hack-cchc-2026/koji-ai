@@ -6,6 +6,15 @@
   "compatibility_date": "2026-12-04",
   // Solo se alcanza desde el Worker web (service binding FILES).
   "workers_dev": false,
+  // El lector CAD no tiene URL pública. Solo se activa con trabajos de planos.
+  "containers": [{
+    "class_name": "LectorCad",
+    "image": "./Dockerfile",
+    "instance_type": "basic",
+    "max_instances": 1
+  }],
+  "durable_objects": { "bindings": [{ "name": "CAD", "class_name": "LectorCad" }] },
+  "migrations": [{ "tag": "cad-v1", "new_sqlite_classes": ["LectorCad"] }],
   "preview_urls": false,
   // Sin database_id: wrangler busca la D1 por nombre. Las migraciones son las del orchestrator.
   "d1_databases": [

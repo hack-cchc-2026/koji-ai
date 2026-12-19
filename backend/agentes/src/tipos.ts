@@ -71,6 +71,8 @@ export interface Revision {
   id: string;
   proyecto_id: string;
   version_id: string;
+  version_ids?: string[];
+  puntos?: number[];
   plano: string;
   estado: EstadoRevision;
   ronda: number;
@@ -112,6 +114,7 @@ export interface Contexto {
 /** Lo que el orquestador le entrega a un especialista en cada ronda. */
 export interface Encargo {
   revision_id: string;
+  version_ids?: string[];
   rol: Rol;
   ronda: number;
   contexto_md: string;
@@ -160,7 +163,7 @@ export interface PlanoExtraccion {
   textos: { texto: string; capa: string; x: number; y: number }[];
   bloques: { nombre: string; cantidad: number; ejemplos: { x: number; y: number; capa: string }[] }[];
   recintos: { capa: string; area: number; perimetro: number; centro: [number, number]; etiqueta: string | null }[];
-  entidades: { h: string; t: string; c: string; geo?: Geo; partes?: Geo[] }[];
+  entidades: { h: string; t: string; c: string; b?: [number,number,number,number] | null; g?: string; geo?: Geo; partes?: Geo[] }[];
   resumen_md: string;
   ia?: LecturaIA | null;
 }
