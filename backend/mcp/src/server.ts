@@ -3,7 +3,7 @@ import { ClienteArchivos } from "./archivos";
 import { registrarCargarConocimientoAgente } from "./tools/cargar_conocimiento_agente";
 import { RegistroDecisiones } from "./decisiones";
 import { RegistroEstudios } from "./estudios";
-import { registrarEstudiarProyectos } from "./prompts/estudiar_proyectos";
+import { registrarEstudiarProyectos, registrarEstudioRutina } from "./prompts/estudiar_proyectos";
 import type { Env } from "./tools/comun";
 import { registrarCompararVersiones } from "./tools/comparar_versiones";
 import { registrarCubicacion } from "./tools/cubicacion";
@@ -41,7 +41,8 @@ const INSTRUCCIONES = `koji-ai: herramientas sobre los planos y normas de proyec
 - Decisiones: antes de proponer o decidir sobre un choque, lee read_decisiones del proyecto y respeta
   sus restricciones. Cuando el coordinador confirme qué queda, guárdalo con registrar_decision.
 - Estudio de los proyectos de una empresa (carpetas en el computador de la persona): sigue la rutina
-  del prompt estudiar_proyectos y registra cada paso con las tools estudio_*.
+  del prompt estudiar_proyectos (o de la tool estudio_rutina, que la devuelve) y registra cada paso con
+  las tools estudio_*.
 Si una tool responde que no está implementada, dilo y no inventes el resultado.`;
 
 /**
@@ -70,5 +71,6 @@ export function crearServidor(env: Env, correo: string | null = null): McpServer
   registrarEstudioRegistrarCasos(server, estudios);
   registrarEstudioConcluir(server, estudios);
   registrarEstudiarProyectos(server);
+  registrarEstudioRutina(server);
   return server;
 }

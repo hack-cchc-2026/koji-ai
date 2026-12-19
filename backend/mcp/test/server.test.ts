@@ -18,6 +18,7 @@ const TOOLS = [
   "estudio_iniciar",
   "estudio_registrar_casos",
   "estudio_registrar_proyecto",
+  "estudio_rutina",
   "geometria_plano",
   "read_articulo",
   "read_decisiones",
@@ -360,6 +361,14 @@ describe("estudio de proyectos", () => {
     const texto = (r.messages[0].content as { text: string }).text;
     expect(texto).toContain('propuesta: "~/Proyectos"');
     for (const t of ["estudio_iniciar", "estudio_avance", "estudio_registrar_proyecto", "estudio_registrar_casos", "estudio_concluir"]) expect(texto).toContain(t);
+  });
+
+  test("la misma rutina está como tool, para clientes sin prompts", async () => {
+    const cliente = await conectar();
+    const prompt = await cliente.getPrompt({ name: "estudiar_proyectos", arguments: { carpeta: "~/Proyectos", nombre: "Empresa" } });
+    const r = await cliente.callTool({ name: "estudio_rutina", arguments: { carpeta: "~/Proyectos", nombre: "Empresa" } });
+    expect(r.isError).toBeFalsy();
+    expect((r.structuredContent as { rutina: string }).rutina).toBe((prompt.messages[0].content as { text: string }).text);
   });
 
   test("de principio a fin: métricas, soporte calculado y evidencia inventada descartada", async () => {
