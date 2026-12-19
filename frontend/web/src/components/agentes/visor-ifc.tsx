@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { CSS2DObject, CSS2DRenderer } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import { IfcAPI } from "web-ifc";
 
 import type { Observacion, Rol } from "@/api/agentes-tipos";
@@ -45,8 +46,12 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion }: Props) 
 
   // Un rol por observación, para pintar los pines. Se lee al armar la escena.
   const roles = useRef(new Map<string, Rol>());
+  const titulos = useRef(new Map<string, string>());
   useEffect(() => {
-    for (const o of observaciones) roles.current.set(o.id, o.rol);
+    for (const o of observaciones) {
+      roles.current.set(o.id, o.rol);
+      titulos.current.set(o.id, o.titulo);
+    }
   }, [observaciones]);
 
   useEffect(() => {
@@ -67,14 +72,20 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion }: Props) 
       const scene = new THREE.Scene();
       const todo = new THREE.Box3();
 
-      const cara = new THREE.MeshBasicMaterial({ color: color("texto-2"), transparent: true, opacity: 0.08, side: THREE.DoubleSide, depthWrite: false });
-      const arista = new THREE.LineBasicMaterial({ color: color("texto-2") });
+      // Maqueta blanca: volúmenes opacos con luz (el techo más claro que los muros) y aristas finas.
+      // Al elegir una observación, el resto pasa a fantasma y su recinto queda destacado.
+      const cara = new THREE.MeshLambertMaterial({ color: color("texto"), transparent: true, opacity: 0.95, side: THREE.DoubleSide });
+      const arista = new THREE.LineBasicMaterial({ color: color("borde-fuerte"), transparent: true, opacity: 0.9 });
+      const caraElegida = new THREE.MeshLambertMaterial({ color: color("acento"), transparent: true, opacity: 0.9, side: THREE.DoubleSide });
+      const recintos: THREE.Mesh[] = [];
       for (const rec of modelo.recintos) {
         const g = new THREE.BufferGeometry();
         g.setAttribute("position", new THREE.BufferAttribute(rec.posiciones, 3));
         g.setIndex(new THREE.BufferAttribute(rec.indices, 1));
         g.applyMatrix4(new THREE.Matrix4().fromArray(rec.matriz));
-        scene.add(new THREE.Mesh(g, cara), new THREE.LineSegments(new THREE.EdgesGeometry(g), arista));
+        const malla = new THREE.Mesh(g, cara);
+        recintos.push(malla);
+        scene.add(malla, new THREE.LineSegments(new THREE.EdgesGeometry(g), arista));
         g.computeBoundingBox();
         todo.union(g.boundingBox!);
       }
@@ -92,7 +103,10 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion }: Props) 
       for (const [token, puntos] of lineas) {
         const g = new THREE.BufferGeometry();
         g.setAttribute("position", new THREE.Float32BufferAttribute(puntos, 3));
-        scene.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: color(token) })));
+        // Los trazos CAD van encima de la maqueta, como la planta vista a través de ella.
+        const trazos = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: color(token), depthTest: false, transparent: true }));
+        trazos.renderOrder = 1;
+        scene.add(trazos);
         g.computeBoundingBox();
         todo.union(g.boundingBox!);
       }
@@ -102,9 +116,23 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion }: Props) 
       const centro = todo.getCenter(new THREE.Vector3());
       const d = Math.max(todo.getSize(new THREE.Vector3()).length(), 1);
 
+      // Luz de maqueta: cielo y suelo suaves más una luz alta en diagonal.
+      scene.add(new THREE.HemisphereLight(color("texto"), color("borde"), 1.6));
+      const sol = new THREE.DirectionalLight(color("texto"), 1.4);
+      sol.position.set(1, 2, 1.5).multiplyScalar(d);
+      scene.add(sol);
+
+      // Piso con grilla bajo el modelo: da escala y es la misma lámina del lienzo 2D.
+      const fondo = new THREE.Color(getComputedStyle(el).backgroundColor);
+      scene.fog = new THREE.Fog(fondo, d * 1.2, d * 3.2);
+      const lado = Math.max(todo.getSize(new THREE.Vector3()).x, todo.getSize(new THREE.Vector3()).z) * 1.3 || 10;
+      const grilla = new THREE.GridHelper(lado, 24, color("borde-fuerte"), color("borde"));
+      grilla.position.set(centro.x, todo.min.y - d * 0.002, centro.z);
+      scene.add(grilla);
+
       // Pin: esfera a la altura del recinto y un tallo hasta el piso, para ubicarla en planta.
       const pines = new Map<string, THREE.Object3D>();
-      const esfera = new THREE.SphereGeometry(d * 0.012, 16, 12);
+      const esfera = new THREE.SphereGeometry(d * 0.014, 20, 14);
       const colores = new Map<string, THREE.Color>();
       for (const [id, [x, y, z]] of modelo.pines) {
         const rol = roles.current.get(id);
@@ -112,10 +140,15 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion }: Props) 
         const c = colores.get(token) ?? colores.set(token, color(token)).get(token)!;
         const pin = new THREE.Group();
         pin.position.set(x, y, z);
-        const bola = new THREE.Mesh(esfera, new THREE.MeshBasicMaterial({ color: c }));
+        // Los pines se dibujan encima de la maqueta: nunca quedan escondidos dentro de un recinto
+        // (transparentes para que three los ordene después de los volúmenes).
+        const bola = new THREE.Mesh(esfera, new THREE.MeshBasicMaterial({ color: c, depthTest: false, transparent: true }));
         bola.userData.id = id;
+        bola.renderOrder = 2;
         const tallo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, -y, 0)]);
-        pin.add(bola, new THREE.Line(tallo, new THREE.LineBasicMaterial({ color: c })));
+        const linea = new THREE.Line(tallo, new THREE.LineBasicMaterial({ color: c, depthTest: false, transparent: true }));
+        linea.renderOrder = 2;
+        pin.add(bola, linea);
         scene.add(pin);
         pines.set(id, pin);
       }
@@ -123,17 +156,34 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion }: Props) 
       const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
       renderer.setPixelRatio(window.devicePixelRatio);
       el.prepend(renderer.domElement);
+      // Etiqueta HTML sobre la observación elegida: el jurado la lee sin mirar el panel.
+      const etiquetas = new CSS2DRenderer();
+      etiquetas.domElement.style.position = "absolute";
+      etiquetas.domElement.style.inset = "0";
+      etiquetas.domElement.style.pointerEvents = "none";
+      el.appendChild(etiquetas.domElement);
+      const ficha = document.createElement("div");
+      ficha.className = "rotulo border border-peligro bg-superficie px-2 py-1 text-peligro";
+      ficha.style.transform = "translate(12px, -28px)";
+      const etiqueta = new CSS2DObject(ficha);
+      etiqueta.center.set(0, 1);
+      etiqueta.visible = false;
+      scene.add(etiqueta);
       const camara = new THREE.PerspectiveCamera(40, 1, d / 1000, d * 20);
-      camara.position.copy(centro).add(new THREE.Vector3(0.5, 0.6, 0.8).normalize().multiplyScalar(d * 1.5));
+      camara.position.copy(centro).add(new THREE.Vector3(0.55, 0.7, 0.85).normalize().multiplyScalar(d * 1.05));
       const controles = new OrbitControls(camara, renderer.domElement);
       controles.target.copy(centro);
       controles.update();
 
-      const dibujar = () => renderer.render(scene, camara);
+      const dibujar = () => {
+        renderer.render(scene, camara);
+        etiquetas.render(scene, camara);
+      };
       controles.addEventListener("change", dibujar);
       const ajustar = () => {
         const { width, height } = el.getBoundingClientRect();
         renderer.setSize(width, height);
+        etiquetas.setSize(width, height);
         camara.aspect = width / Math.max(height, 1);
         camara.updateProjectionMatrix();
         dibujar();
@@ -160,12 +210,51 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion }: Props) 
       renderer.domElement.addEventListener("pointerup", subir);
       renderer.domElement.addEventListener("pointermove", mover);
 
+      // Al elegir una observación, la cámara se acerca a su pin (sin animar si se pidió menos movimiento).
+      const quieto = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      let vuelo = 0;
+      let ultimo: string | null = null;
+      const volarA = (destino: THREE.Vector3) => {
+        cancelAnimationFrame(vuelo);
+        const desdeT = controles.target.clone();
+        const desdeC = camara.position.clone();
+        const haciaC = destino.clone().add(new THREE.Vector3(0.6, 0.75, 0.9).setLength(d * 0.62));
+        const t0 = performance.now();
+        const paso = (t: number) => {
+          const k = quieto ? 1 : Math.min((t - t0) / 450, 1);
+          const e = 1 - Math.pow(1 - k, 3);
+          controles.target.lerpVectors(desdeT, destino, e);
+          camara.position.lerpVectors(desdeC, haciaC, e);
+          controles.update();
+          dibujar();
+          if (k < 1) vuelo = requestAnimationFrame(paso);
+        };
+        vuelo = requestAnimationFrame(paso);
+      };
+
       escena.current = {
         mostrar(visibles, elegido) {
           for (const [id, pin] of pines) {
             pin.visible = visibles.has(id);
             pin.children[0].scale.setScalar(id === elegido ? 1.8 : 1);
           }
+          const pin = elegido ? pines.get(elegido) : undefined;
+          // Fantasma: con una observación elegida, el resto de la maqueta se apaga y su recinto se destaca.
+          cara.opacity = pin ? 0.18 : 0.95;
+          cara.depthWrite = !pin;
+          const punto = pin ? new THREE.Vector3(pin.position.x, 0, pin.position.z) : null;
+          for (const m of recintos) {
+            const b = m.geometry.boundingBox!;
+            const dentro = punto && punto.x >= b.min.x && punto.x <= b.max.x && punto.z >= b.min.z && punto.z <= b.max.z;
+            m.material = dentro ? caraElegida : cara;
+          }
+          etiqueta.visible = !!pin;
+          if (pin && elegido) {
+            ficha.textContent = titulos.current.get(elegido) ?? "Observación";
+            etiqueta.position.copy(pin.position);
+          }
+          if (pin && elegido !== ultimo) volarA(pin.position.clone());
+          ultimo = elegido;
           dibujar();
         },
       };
@@ -173,6 +262,7 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion }: Props) 
       ajustar();
 
       limpiar = () => {
+        cancelAnimationFrame(vuelo);
         observador.disconnect();
         controles.dispose();
         scene.traverse((o) => {
@@ -183,6 +273,8 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion }: Props) 
         });
         renderer.dispose();
         renderer.domElement.remove();
+        etiquetas.domElement.remove();
+        caraElegida.dispose();
         escena.current = null;
       };
     })().catch((error) => {
