@@ -50,7 +50,7 @@ export function federar(
   const recintos: PlanoExtraccion["recintos"] = [];
   const limites: Caja = [Infinity, Infinity, -Infinity, -Infinity];
   const enPlano = (p: Plano, re: RegExp) => p.x.entidades.some((e) => re.test(e.c));
-  const invertir = !enPlano(primero, /muro|wall/i) && enPlano(segundo, /muro|wall/i);
+  const invertir = !ajustes && !enPlano(primero, /muro|wall/i) && enPlano(segundo, /muro|wall/i);
   const [arq, san] = invertir ? [segundo, primero] : [primero, segundo];
   const par = rev.puntos;
   const inverso = par && [...par.slice(4), ...par.slice(0, 4)];
@@ -109,6 +109,17 @@ export function federar(
     }
   };
   for (const r of ajustes ?? registros(arq, san, invertir ? par : inverso)) {
+    if(r.red){
+      const {angulo,tx,ty,escala,ventana}=r.red;
+      const c=Math.cos(angulo),s=Math.sin(angulo);
+      const ida:Mapa=(x,y)=>[tx+escala*(c*x-s*y),ty+escala*(s*x+c*y)];
+      const vuelta:Mapa=(x,y)=>[((x-tx)*c+(y-ty)*s)/escala,((y-ty)*c-(x-tx)*s)/escala];
+      const [x,y,u,v]=ventana;
+      const limite=invertir?caja([ ...vuelta(x,y),...vuelta(x,v),...vuelta(u,y),...vuelta(u,v)]):ventana;
+      incluir(arq,invertir?vuelta:identidad,r.bloque.h,limite);
+      incluir(san,invertir?identidad:ida,r.bloque.h,limite);
+      continue;
+    }
     const a: Mapa = invertir ? (x, y) => [(x - r.tx) / r.escala, (y - r.ty) / r.escala] : identidad;
     const b: Mapa = invertir ? identidad : (x, y) => [x * r.escala + r.tx, y * r.escala + r.ty];
     const mapManual: Mapa = (x, y) => {

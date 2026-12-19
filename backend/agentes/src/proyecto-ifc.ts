@@ -26,6 +26,7 @@ function firma(r: Registro) {
   return lineas;
 }
 function destino(r: Registro) {
+  if(r.red)return "reticula-"+r.red.j;
   return r.directo ? "directo" : [r.xmin * r.escala + r.tx, r.ymin * r.escala + r.ty].map(Math.round).join(",");
 }
 type Patron = { lineas: Set<string>; x: number; y: number; destino: string };
@@ -234,7 +235,7 @@ export async function* proyectoIfc(
       continue;
     }
     for (const r of bases)
-      if (!r.directo)
+      if (!r.directo && !r.red)
         patrones.push({
           lineas: firma(r),
           x: r.xmin * r.escala + r.tx,
