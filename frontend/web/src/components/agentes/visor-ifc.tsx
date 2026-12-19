@@ -12,7 +12,7 @@ import { leerModelo } from "@/lib/ifc";
 
 /**
  * Visor del IFC de una revisión: el mismo archivo que se descarga, así que muestra lo que recibe
- * Revit. Recintos en maqueta blanca, trazos eléctricos de referencia y un pin por observación,
+ * Revit. Recintos en maqueta blanca, trazos CAD de referencia y un pin por observación,
  * del color de su agente. Clic en un pin = elegir esa observación.
  *
  * Se carga con next/dynamic (sin SSR): three y web-ifc no entran al resto de la app.
@@ -79,10 +79,20 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion }: Props) 
         todo.union(g.boundingBox!);
       }
 
-      const trazo = new THREE.LineBasicMaterial({ color: color("agente-electrico") });
-      for (const t of modelo.trazos) {
-        const g = new THREE.BufferGeometry().setFromPoints(t.map(([x, y, z]) => new THREE.Vector3(x, y, z)));
-        scene.add(new THREE.Line(g, trazo));
+      // Un buffer por disciplina evita miles de llamadas de dibujo.
+      const lineas = new Map<string, number[]>();
+      for (const [i, t] of modelo.trazos.entries()) {
+        const nombre = modelo.capas[i];
+        const token = /alcantar|agua|sanit|tuber/i.test(nombre) ? "agente-sanitario"
+          : /muro|arquit|tabiq|ventana/i.test(nombre) ? "agente-arquitecto" : "agente-electrico";
+        const p = lineas.get(token) ?? [];
+        for (let j = 1; j < t.length; j++) p.push(...t[j-1], ...t[j]);
+        lineas.set(token, p);
+      }
+      for (const [token, puntos] of lineas) {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute("position", new THREE.Float32BufferAttribute(puntos, 3));
+        scene.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: color(token) })));
         g.computeBoundingBox();
         todo.union(g.boundingBox!);
       }
@@ -199,7 +209,7 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion }: Props) 
       {estado.fase === "listo" && (
         <>
           <p className="rotulo pointer-events-none absolute left-6 top-2">
-            IFC4 · {estado.recintos} recintos · {estado.trazos} trazos eléctricos · {observaciones.length} observaciones
+            IFC4 · {estado.recintos} recintos · {estado.trazos} trazos CAD · {observaciones.length} observaciones
           </p>
           <p className="rotulo pointer-events-none absolute bottom-2 left-6">Arrastra para girar · Rueda para acercar · Clic en un punto para ver la observación</p>
         </>

@@ -92,13 +92,14 @@ export function transformar(p: number[]) {
   });
 }
 
-function cruces(arq: Plano, san: Plano, principal: Plano, puntosManual?: number[]) {
-  const filtrar = (p: Plano, re: RegExp) =>
-    p.x.entidades.filter((e) => re.test(e.c) && e.geo).flatMap((e) => segmentos([e.geo!], e.h));
+const filtrar = (p: Plano, re: RegExp) =>
+  p.x.entidades.filter((e) => re.test(e.c) && e.geo).flatMap((e) => segmentos([e.geo!], e.h));
+
+// Registro único para detectar y para exportar. La transformación siempre va
+// desde la base insertada de instalaciones hacia la arquitectura.
+export type Registro = ReturnType<typeof registros> extends Generator<infer R> ? R : never;
+export function* registros(arq: Plano, san: Plano, puntosManual?: number[]) {
   const muros = filtrar(arq, /muro|wall/i);
-  const tubos = filtrar(san, /alcantar|tuber|desag/i).sort((a, b) => Math.hypot(b.dx, b.dy) - Math.hypot(a.dx, a.dy));
-  if (!muros.length || !tubos.length) return [];
-  const resultados: string[] = [];
   const manual = puntosManual && transformar(puntosManual);
   const ejes = (p: Plano) =>
     p.x.entidades
@@ -116,7 +117,7 @@ function cruces(arq: Plano, san: Plano, principal: Plano, puntosManual?: number[
         .filter((e) => e.partes?.length)
         .sort((a, b) => b.partes!.length - a.partes!.length)
         .slice(0, 6);
-  let presupuesto = 2_000_000;
+
   for (const bloque of bases) {
     const base = segmentos(bloque.partes!, bloque.h).slice(0, 4000);
     const ajuste = manual
@@ -130,6 +131,17 @@ function cruces(arq: Plano, san: Plano, principal: Plano, puntosManual?: number[
       xmax = Math.max(...xs),
       ymin = Math.min(...ys),
       ymax = Math.max(...ys);
+    yield { escala, tx, ty, puntos, bloque, manual, directo, xmin, xmax, ymin, ymax };
+  }
+}
+
+function cruces(arq: Plano, san: Plano, principal: Plano, puntosManual?: number[]) {
+  const muros = filtrar(arq, /muro|wall/i);
+  const tubos = filtrar(san, /alcantar|tuber|desag/i).sort((a, b) => Math.hypot(b.dx, b.dy) - Math.hypot(a.dx, a.dy));
+  if (!muros.length || !tubos.length) return [];
+  const resultados: string[] = [];
+  let presupuesto = 2_000_000;
+  for (const { escala, tx, ty, puntos, bloque, manual, directo, xmin, xmax, ymin, ymax } of registros(arq, san, puntosManual)) {
     const lista: string[] = [];
     for (const original of tubos) {
       const t = manual ? manual(original) : original;

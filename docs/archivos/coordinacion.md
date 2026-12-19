@@ -1,6 +1,6 @@
 # Revisión de dos planos
 
-En el proyecto selecciona el plano principal y, en «Comparar con otro plano», un segundo documento listo del mismo proyecto. La primera versión fija el sistema de coordenadas, la referencia de las decisiones y el IFC de observaciones. El IFC no es un modelo federado de ambas disciplinas.
+En el proyecto selecciona el plano principal y, en «Comparar con otro plano», un segundo documento listo del mismo proyecto. La primera versión fija el sistema de coordenadas, la referencia de las decisiones y el IFC de observaciones. El IFC de revisión agrupa por archivo los trazos de las dos plantas alineadas y conserva sus capas e identificadores CAD.
 
 La API acepta el cuerpo anterior con `version_id` o `version_ids: [principal, segundo]`. Los identificadores de ambas versiones se conservan en la revisión. El historial de D1 sigue indexado por la versión principal. «Datos» permite anticipar la lectura individual. El informe terminado muestra el material de plano guardado por rol. Las consultas adicionales aparecen en la conversación.
 
@@ -30,3 +30,11 @@ docker run --rm --memory=1g -p 127.0.0.1:8080:8080 muzubi-cad
 ```
 
 El endpoint interno GET /health responde 204. POST /dwg y POST /dxf reciben el archivo binario directamente.
+
+## IFC del proyecto sin revisión
+
+En el panel de revisiones elige la arquitectura como principal, confirma la unidad real y pulsa «Descargar IFC del proyecto sin revisión». La ruta GET `/api/agentes/proyectos/:pid/proyecto.ifc?principal=:vid&unidad=cm` usa la última versión de cada plano y exige que todas estén listas. No llama a los especialistas ni detecta interferencias. Para giro o ajuste manual usa «Ajustar planos del IFC del proyecto» o el parámetro `anclas.<vid>` con ocho números separados por espacios en el orden descrito arriba.
+
+Cada IfcGroup reúne una referencia por archivo y su geometría alineada cuando existe. Las láminas de presentación están reducidas a un máximo de 40 m por lado y no sirven para medir. Koji_Vista guarda el origen, factor y desplazamiento. La vista común usa metros según la unidad del principal. Si varias bases caen sobre la misma planta, se compara su geometría relativa con otras bases ya ubicadas. Se exigen al menos 30 líneas distintas y un 95 % de coincidencia sobre el conjunto menor con un destino único. Sin evidencia suficiente la lámina queda separada.
+
+Son trazos extraídos en XY, con arcos y círculos aproximados mediante 16 segmentos. No se reproducen textos, estilos de ploteo ni entidades no extraídas. La planta superpuesta filtra capas técnicas. Hace falta validar niveles, unidades y referencias antes de usar las medidas.

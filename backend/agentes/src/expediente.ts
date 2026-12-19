@@ -25,7 +25,7 @@ export interface VersionPlano {
 export const leerVersion = (files: Fetcher, vid: string) => leer<VersionPlano>(files, `/versiones/${vid}`);
 export const leerExtraccion = (files: Fetcher, vid: string) => leer<PlanoExtraccion>(files, `/versiones/${vid}/extraccion`);
 export const leerProyecto = (files: Fetcher, pid: string) =>
-  leer<{ id: string; nombre: string; descripcion: string; documentos: { id: string; tipo: string; nombre: string }[] }>(files, `/proyectos/${pid}`);
+  leer<{ id: string; nombre: string; descripcion: string; documentos: { id: string; tipo: string; nombre: string; ultima_version?:VersionPlano|null }[] }>(files, `/proyectos/${pid}`);
 const buscar = (files: Fetcher, pid: string, q: string) =>
   leer<ResultadoBusqueda[]>(files, `/proyectos/${pid}/normas/buscar?q=${encodeURIComponent(q)}`);
 

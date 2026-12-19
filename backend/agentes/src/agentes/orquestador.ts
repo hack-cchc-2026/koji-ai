@@ -34,6 +34,7 @@ export interface Inicio {
   version_id: string;
   version_ids?: string[];
   puntos?: number[];
+  unidad_ifc?: string;
   creado_por: string | null;
 }
 
@@ -80,6 +81,7 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
       version_id: p.version_id,
       version_ids: p.version_ids ?? [p.version_id],
       puntos: p.puntos,
+      unidad_ifc: p.unidad_ifc,
       creado_por: p.creado_por,
       iniciado_en: ahora.toISOString(),
       vence_en: new Date(ahora.getTime() + LIMITES.plazo_s * 1000).toISOString(),
@@ -131,7 +133,7 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
         const versiones = await Promise.all(ids.map(id => leerVersion(this.env.FILES, id)));
         const version = { archivo: versiones.map(v => v.archivo).join(" + "), estado: versiones.every(v => v.estado === "listo") ? "listo" : "error" };
         if (version.estado !== "listo") throw new Error("El plano todavía no está procesado.");
-        this.setState({ ...this.state, plano: version.archivo });
+        this.setState({ ...this.state, plano: version.archivo, archivos: versiones.map(v=>v.archivo) });
         await this.env.DB.prepare(`UPDATE revisiones SET plano = ? WHERE id = ?`).bind(version.archivo, s.id).run();
         this.decir("todos", "nota", `Empiezo la revisión de ${version.archivo} con ${ROLES.length} especialistas, hasta ${LIMITES.max_rondas} rondas.`);
         const planos: { nombre: string; x: Awaited<ReturnType<typeof leerExtraccion>> }[] = [];
