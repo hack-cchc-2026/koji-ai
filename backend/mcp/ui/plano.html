@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Maqueta del plano</title>
+    <link rel="stylesheet" href="./plano.css" />
+  </head>
+  <body>
+    <!-- Tarjeta de ver_plano: la maqueta 3D, la barra de vista y las disciplinas. -->
+    <main class="tarjeta">
+      <header class="cabeza">
+        <div>
+          <h1 id="titulo">Cargando plano…</h1>
+          <p id="subtitulo" class="sub"></p>
+        </div>
+        <div class="barra" role="toolbar" aria-label="Vista">
+          <button type="button" id="vista-2d" aria-pressed="false" title="Ver desde arriba">2D</button>
+          <button type="button" id="explotar" aria-pressed="true" title="Separar disciplinas por nivel">Niveles</button>
+          <button type="button" id="centrar" title="Volver a la vista inicial">Centrar</button>
+          <button type="button" id="completa" title="Pantalla completa" hidden>⤢</button>
+        </div>
+      </header>
+      <div id="lienzo" class="lienzo">
+        <div id="etiqueta" class="etiqueta" hidden></div>
+        <p id="aviso" class="aviso">Cargando la maqueta…</p>
+      </div>
+      <footer class="pie">
+        <ul id="disciplinas" class="disciplinas" aria-label="Disciplinas"></ul>
+        <p id="choques" class="choques"></p>
+      </footer>
+    </main>
+    <script type="module" src="./plano.ts"></script>
+  </body>
+</html>

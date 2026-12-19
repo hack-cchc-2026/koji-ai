@@ -9,6 +9,8 @@
   "compatibility_date": "2026-12-04",
   // global_fetch_strictly_public: lo pide la librería OAuth para leer los documentos de cliente (CIMD).
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  // El panel de ver_plano (MCP App) se compila a un solo HTML (bun run build:ui) y se importa como texto.
+  "rules": [{ "type": "Text", "globs": ["**/*.html"], "fallthrough": true }],
   // URL pública para los clientes MCP: https://koji-ai-mcp.<subdominio>.workers.dev/mcp (pide token).
   "workers_dev": true,
   "preview_urls": false,

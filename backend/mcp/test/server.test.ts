@@ -9,10 +9,12 @@ const TOOLS = [
   "comparar_versiones",
   "cubicacion",
   "detect_choques",
+  "geometria_plano",
   "read_articulo",
   "read_entidades",
   "read_files",
   "read_normas",
+  "ver_plano",
 ];
 
 const usuario = { id: "u-nicolas", nombre: "Nicolás", rol: "Diseño" };
@@ -209,6 +211,45 @@ describe("detect_choques", () => {
     const r = await llamar("detect_choques", { documento: "d-plano", capas_fierro: "(" });
     expect(r.error).toBe(true);
     expect(r.texto).toContain("expresión regular");
+  });
+});
+
+describe("ver_plano", () => {
+  test("al modelo le llega un resumen; la geometría va aparte, solo para el panel", async () => {
+    const cliente = await conectar();
+    const { tools } = await cliente.listTools();
+    const ver = tools.find((t) => t.name === "ver_plano")!;
+    const geo = tools.find((t) => t.name === "geometria_plano")!;
+    const uri = (ver._meta as any).ui.resourceUri as string;
+    expect(uri).toMatch(/^ui:\/\/koji\/plano-[0-9a-f]{8}\.html$/);
+    expect((geo._meta as any).ui.visibility).toEqual(["app"]);
+
+    const { datos, texto } = await llamar("ver_plano", { documento: "d-plano" });
+    expect(datos.version).toBe(2);
+    expect(datos.documento).toEqual({ id: "d-plano", nombre: "Planta" });
+    expect(texto).not.toContain('"lineas"');
+
+    const g = await llamar("geometria_plano", { documento: "d-plano" });
+    expect(g.datos.capas.map((c: any) => c.nombre).sort()).toEqual(["EJES", "MUROS"]);
+    expect(g.datos.centro[1]).toBe(0.5);
+    expect(g.texto).not.toContain("lineas"); // la geometría no se repite como texto
+  });
+
+  test("el panel se sirve como MCP App, también en una huella vieja", async () => {
+    const cliente = await conectar();
+    const { tools } = await cliente.listTools();
+    const uri = ((tools.find((t) => t.name === "ver_plano")!._meta as any).ui.resourceUri) as string;
+    for (const u of [uri, "ui://koji/plano-00000000.html"]) {
+      const { contents } = await cliente.readResource({ uri: u });
+      expect(contents[0].mimeType).toBe("text/html;profile=mcp-app");
+      expect((contents[0] as { text: string }).text).toContain("<html");
+    }
+  });
+
+  test("una norma se explica al modelo", async () => {
+    const r = await llamar("ver_plano", { documento: "d-norma" });
+    expect(r.error).toBe(true);
+    expect(r.texto).toContain("norma");
   });
 });
 

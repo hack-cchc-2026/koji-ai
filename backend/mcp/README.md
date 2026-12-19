@@ -25,6 +25,8 @@ contexto del modelo. Nunca salen las `entidades` completas ni el SVG de la compa
 | `comparar_versiones` | Qué cambió entre dos versiones (sin el SVG) | `/documentos/:did/comparar` |
 | `detect_choques` | Choques entre elementos de un plano (ver abajo) | `/versiones/:vid/extraccion` |
 | `cubicacion` | **Sin implementar.** Cantidades de obra de un plano | Pendiente |
+| `ver_plano` | Maqueta 3D del plano dentro del chat (MCP App, ver abajo) | `/versiones/:vid/extraccion` |
+| `geometria_plano` | Geometría de la maqueta. Solo la llama el panel (`visibility: ["app"]`) | `/versiones/:vid/extraccion` |
 
 `cubicacion` responde `isError` con "todavía no está implementada", para que el modelo no
 invente resultados. Su entrada es provisoria y el comentario del archivo dice qué parte de la
@@ -50,6 +52,34 @@ un nivel según la disciplina de sus capas (también por nombre, ver `DISCIPLINA
 | grave | Fierro contra tubería; estructura contra sanitaria, eléctrica, clima o gas |
 | medio | Instalaciones entre sí; estructura contra estructura |
 | agudo | Participa arquitectura o una capa sin disciplina reconocida |
+
+## Maqueta 3D (`ver_plano`)
+
+`ver_plano` es una **MCP App**: además del JSON, Claude (o ChatGPT) muestra en el chat el panel
+`ui/plano.html`, una maqueta 3D con Three.js que se gira, se pasa a vista 2D y apaga disciplinas.
+
+- **Los planos son 2D:** las alturas son ilustrativas. Las líneas y cuerpos cerrados de
+  estructura y arquitectura se levantan 2,4 m (en las unidades del plano, acotado al tamaño del
+  dibujo), y cada instalación (sanitaria, eléctrica, clima, gas) va en su propio nivel encima.
+  La disciplina sale del nombre de la capa, igual que en `detect_choques`.
+- **Choques:** los grupos de `detect_choques` aparecen como pines por gravedad. Un clic en uno le
+  pregunta al agente por ese choque (`app.sendMessage`).
+- **El modelo no recibe la geometría:** `ver_plano` devuelve un resumen. El panel pide la
+  geometría con `geometria_plano` (`src/maqueta.ts`: coordenadas relativas al centro,
+  redondeadas, con tope de ~250 mil números; lo que cae lejos del dibujo no se dibuja).
+- **Build:** `bun run build:ui` compila el panel con Vite a un solo HTML (`dist-ui/plano.html`,
+  Three.js en línea, sin CDN ni CSP) y el Worker lo importa como texto. `dev`, `test` y
+  `deploy` lo corren antes. La URI del recurso lleva una huella del HTML
+  (`ui://koji/plano-<huella>.html`) para que los hosts no usen un panel viejo.
+
+Para verlo en local sin Claude, con `bun run dev` corriendo:
+
+```bash
+cd backend/mcp && bun run host    # http://localhost:5174/?documento=<id de un plano>
+```
+
+`test/host/` es un host mínimo de MCP Apps: llama `ver_plano`, monta el panel y anota en el
+registro lo que el panel pide (tools, mensajes al agente).
 
 ## Construir una tool
 
