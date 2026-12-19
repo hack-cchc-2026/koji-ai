@@ -7,7 +7,7 @@ import { urlDescarga } from "@/api/archivos";
 import type { Version } from "@/api/archivos-tipos";
 import { useDocumento, useProyecto } from "@/hooks/use-archivos";
 import { formatoBytes } from "@/lib/formato";
-import { boton, FilasEsqueleto, IconoTipo, Insignia, MensajeError, Tarjeta } from "@/components/ui";
+import { boton, cx, FilasEsqueleto, IconoTipo, Insignia, MensajeError, Tarjeta } from "@/components/ui";
 import { BotonReprocesar } from "./boton-reprocesar";
 import { LineaVersiones } from "./linea-versiones";
 import { Migas } from "./migas";
@@ -18,6 +18,7 @@ export function VistaDocumento({ pid, did }: { pid: string; did: string }) {
   const { data: doc, error, isLoading, mutate } = useDocumento(did);
   const { data: proyecto } = useProyecto(pid);
   const [elegida, setElegida] = useState<string | null>(null);
+  const [historial, setHistorial] = useState(true);
 
   if (error) {
     return (
@@ -63,10 +64,19 @@ export function VistaDocumento({ pid, did }: { pid: string; did: string }) {
       {isLoading && <FilasEsqueleto filas={5} />}
 
       {doc && version && (
-        <div className="grid gap-5 lg:grid-cols-[380px_minmax(0,1fr)]">
-          <Tarjeta titulo="Historial de versiones">
-            <LineaVersiones versiones={versiones} elegida={version.id} alElegir={setElegida} />
-          </Tarjeta>
+        <div className={cx("grid gap-5", historial && "lg:grid-cols-[320px_minmax(0,1fr)]")}>
+          {historial && (
+            <Tarjeta
+              titulo="Historial de versiones"
+              accion={
+                <button type="button" className={boton.fantasma} onClick={() => setHistorial(false)} aria-label="Ocultar historial de versiones" title="Ocultar historial">
+                  ⟨
+                </button>
+              }
+            >
+              <LineaVersiones versiones={versiones} elegida={version.id} alElegir={setElegida} />
+            </Tarjeta>
+          )}
 
           <Tarjeta
             titulo={
@@ -76,6 +86,11 @@ export function VistaDocumento({ pid, did }: { pid: string; did: string }) {
             }
             accion={
               <span className="flex items-center gap-2">
+                {!historial && (
+                  <button type="button" className={boton.fantasma} onClick={() => setHistorial(true)}>
+                    ⟩ Historial · <span className="font-mono">v{version.numero}</span>
+                  </button>
+                )}
                 <BotonReprocesar version={version} alEncolar={() => mutate()} />
                 <a href={urlDescarga(version.id)} className={boton.secundario} download>
                   Descargar original <span className="font-mono text-meta text-texto-2">{formatoBytes(version.tamano)}</span>
@@ -83,7 +98,7 @@ export function VistaDocumento({ pid, did }: { pid: string; did: string }) {
               </span>
             }
           >
-            <PanelAgente version={version} />
+            <PanelAgente version={version} pid={pid} />
           </Tarjeta>
         </div>
       )}

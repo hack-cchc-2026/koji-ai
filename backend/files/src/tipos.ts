@@ -99,6 +99,12 @@ export interface ResultadoBusqueda {
 
 // ---- Comparación ----
 export type Comparacion = ComparacionPlano | ComparacionNorma;
+/** Grupo de cambios cercanos en el plano. `caja` en coordenadas del dibujo (y hacia arriba). */
+export interface ZonaCambio {
+  caja: [number, number, number, number];
+  agregadas: number; eliminadas: number; modificadas: number;
+  capas: string[]; // hasta 3, las con más cambios
+}
 export interface ComparacionPlano {
   tipo: "plano"; a: Version; b: Version;
   resumen: { agregadas: number; eliminadas: number; modificadas: number; sin_cambio: number };
@@ -106,6 +112,7 @@ export interface ComparacionPlano {
   textos: { cambio: "agregado" | "eliminado" | "modificado"; antes: string | null; despues: string | null; capa: string }[];
   svg: string;
   metodo: "handle" | "huella";
+  zonas: ZonaCambio[]; // cambios agrupados por cercanía, en orden de lectura (arriba-izquierda primero)
 }
 export interface ComparacionNorma {
   tipo: "norma"; a: Version; b: Version;

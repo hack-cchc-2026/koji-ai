@@ -1,8 +1,9 @@
 // Diferencias entre dos versiones: de plano (por entidad) y de norma (por línea).
 import { diffArrays } from "diff";
 import { tituloDeLinea } from "./fragmentos";
+import { unirCajas } from "./geometria";
 import { cajaDeEntidades, dibujarSvg } from "./svg";
-import type { ComparacionNorma, ComparacionPlano, EntidadPlano, LineaDiff } from "./tipos";
+import type { Caja, ZonaCambio, ComparacionNorma, ComparacionPlano, EntidadPlano, LineaDiff } from "./tipos";
 
 export interface DiffEntidades {
   metodo: "handle" | "huella";
@@ -82,10 +83,10 @@ export function compararPlanos(a: EntidadPlano[], b: EntidadPlano[]): Omit<Compa
 
   const { svg } = dibujarSvg(
     [
-      { color: "#5c636c", entidades: d.sinCambio },
-      { color: "#e69f00", entidades: d.eliminadas, ancho: 2, prioridad: 1, guion: true },
-      { color: "#cc79a7", entidades: d.modificadas.map((m) => m.despues), ancho: 2, prioridad: 1 },
-      { color: "#56b4e9", entidades: d.agregadas, ancho: 2, prioridad: 1 },
+      { color: "#5c636c", entidades: d.sinCambio, clase: "sin-cambio" },
+      { color: "#e69f00", clase: "eliminado", entidades: d.eliminadas, ancho: 2, prioridad: 1, guion: true },
+      { color: "#cc79a7", clase: "modificado", entidades: d.modificadas.map((m) => m.despues), ancho: 2, prioridad: 1 },
+      { color: "#56b4e9", clase: "agregado", entidades: d.agregadas, ancho: 2, prioridad: 1 },
     ],
     cajaDeEntidades(a, b),
     2_000_000,
@@ -97,7 +98,75 @@ export function compararPlanos(a: EntidadPlano[], b: EntidadPlano[]): Omit<Compa
     textos,
     svg,
     metodo: d.metodo,
+    zonas: zonasDeCambio(d, cajaDeEntidades(a, b)),
   };
+}
+
+const MAX_ZONAS = 80;
+
+/**
+ * Agrupa los cambios por cercanía para que la web pueda marcarlos y recorrerlos uno a uno.
+ * Grilla de 40 celdas sobre el lado mayor del dibujo; las celdas vecinas con cambios forman
+ * una zona. Los cambios fuera de la caja de la vista (entidades perdidas) no se agrupan.
+ */
+export function zonasDeCambio(d: DiffEntidades, vista: Caja | null): ZonaCambio[] {
+  if (!vista) return [];
+  const ext = Math.max(vista[2] - vista[0], vista[3] - vista[1], 1e-9);
+  const celda = ext / 40;
+  type Item = { b: Caja; k: "agregadas" | "eliminadas" | "modificadas"; c: string };
+  const items: Item[] = [];
+  for (const e of d.agregadas) if (e.b) items.push({ b: e.b, k: "agregadas", c: e.c });
+  for (const e of d.eliminadas) if (e.b) items.push({ b: e.b, k: "eliminadas", c: e.c });
+  for (const m of d.modificadas) {
+    const b = unirCajas(m.antes.b, m.despues.b);
+    if (b) items.push({ b, k: "modificadas", c: m.despues.c });
+  }
+  const porCelda = new Map<string, Item[]>();
+  for (const it of items) {
+    const cx = (it.b[0] + it.b[2]) / 2;
+    const cy = (it.b[1] + it.b[3]) / 2;
+    if (cx < vista[0] || cx > vista[2] || cy < vista[1] || cy > vista[3]) continue;
+    const k = `${Math.floor((cx - vista[0]) / celda)},${Math.floor((cy - vista[1]) / celda)}`;
+    (porCelda.get(k) ?? porCelda.set(k, []).get(k)!).push(it);
+  }
+  const vistas = new Set<string>();
+  const zonas: ZonaCambio[] = [];
+  for (const inicio of porCelda.keys()) {
+    if (vistas.has(inicio)) continue;
+    const pila = [inicio];
+    vistas.add(inicio);
+    const z = { caja: null as Caja | null, agregadas: 0, eliminadas: 0, modificadas: 0, capas: new Map<string, number>() };
+    while (pila.length) {
+      const k = pila.pop()!;
+      for (const it of porCelda.get(k)!) {
+        z.caja = unirCajas(z.caja, it.b);
+        z[it.k]++;
+        z.capas.set(it.c, (z.capas.get(it.c) ?? 0) + 1);
+      }
+      const [i, j] = k.split(",").map(Number);
+      for (let di = -1; di <= 1; di++)
+        for (let dj = -1; dj <= 1; dj++) {
+          const v = `${i + di},${j + dj}`;
+          if (!vistas.has(v) && porCelda.has(v)) {
+            vistas.add(v);
+            pila.push(v);
+          }
+        }
+    }
+    zonas.push({
+      caja: z.caja!,
+      agregadas: z.agregadas,
+      eliminadas: z.eliminadas,
+      modificadas: z.modificadas,
+      capas: [...z.capas.entries()].sort((x, y) => y[1] - x[1]).slice(0, 3).map(([c]) => c),
+    });
+  }
+  const total = (z: ZonaCambio) => z.agregadas + z.eliminadas + z.modificadas;
+  const banda = ext / 8;
+  return zonas
+    .sort((x, y) => total(y) - total(x))
+    .slice(0, MAX_ZONAS)
+    .sort((x, y) => Math.floor(y.caja[3] / banda) - Math.floor(x.caja[3] / banda) || x.caja[0] - y.caja[0]);
 }
 
 const CONTEXTO = 3;

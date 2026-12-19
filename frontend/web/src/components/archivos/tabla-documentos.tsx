@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 
 import type { Documento } from "@/api/archivos-tipos";
 import { formatoBytes, hace } from "@/lib/formato";
-import { EstadoVacio, Insignia, PildoraEstado, Version } from "@/components/ui";
+import { EstadoVacio, Insignia, PildoraEstado } from "@/components/ui";
 
 export function TablaDocumentos({
   pid,
@@ -62,7 +62,9 @@ export function TablaDocumentos({
                   {v.mensaje && <p className="truncate text-meta text-texto-2">{v.mensaje}</p>}
                 </td>
                 <td className="px-3 py-2.5">
-                  <Version n={v.numero} />
+                  <span className="font-mono text-meta font-medium text-texto" title={`Versión ${v.numero}`}>
+                    v{v.numero}
+                  </span>
                 </td>
                 <td className="px-3 py-2.5">
                   <PildoraEstado estado={v.estado} posicion={posiciones.get(v.id)} titulo={v.error ?? undefined} />

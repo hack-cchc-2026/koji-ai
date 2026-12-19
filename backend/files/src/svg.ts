@@ -6,6 +6,7 @@ import type { Caja, EntidadPlano, Geo } from "./tipos";
 export interface Capa {
   color: string;
   entidades: EntidadPlano[];
+  clase?: string; // data-capa del grupo, para que la web lo muestre u oculte
   ancho?: number; // múltiplo del grosor base
   guion?: boolean; // trazo punteado (eliminado), para no depender solo del color
   prioridad?: number; // las de mayor prioridad entran primero al límite de tamaño
@@ -57,7 +58,7 @@ export function dibujarSvg(capas: Capa[], caja: Caja | null, maxBytes = 2_000_00
   const X = (x: number) => n(x);
   const Y = (y: number) => n(-y);
   const trazo = ext / 1000;
-  const minLetra = ext / 250;
+  const minLetra = ext / 250; // solo para textos sin altura
 
   const vb = [x0 - margen, -(y1 + margen), x1 - x0 + 2 * margen, y1 - y0 + 2 * margen].map(n).join(" ");
   let total = 300;
@@ -79,7 +80,7 @@ export function dibujarSvg(capas: Capa[], caja: Caja | null, maxBytes = 2_000_00
       partes.push(el);
     }
     grupos[i] =
-      `<g stroke="${capa.color}" fill="none" stroke-width="${n(trazo * (capa.ancho ?? 1))}"` +
+      `<g data-capa="${capa.clase ?? ""}" stroke="${capa.color}" fill="none" stroke-width="${n(trazo * (capa.ancho ?? 1))}"` +
       (capa.guion ? ` stroke-dasharray="${n(trazo * 6)} ${n(trazo * 4)}"` : "") +
       ` stroke-linecap="round" stroke-linejoin="round">` +
       `${partes.join("\n")}</g>`;
@@ -124,7 +125,8 @@ export function dibujarSvg(capas: Capa[], caja: Caja | null, maxBytes = 2_000_00
       }
       case "t": {
         if (!g.s) return null;
-        const h = Math.max(g.h || 0, minLetra);
+        // Altura real del texto, como en CAD: así no se encima al ver el plano completo.
+        const h = g.h > 0 ? g.h : minLetra;
         const lineas = g.s.split("\n");
         const cuerpo = lineas.length === 1
           ? escapar(lineas[0])

@@ -1,17 +1,19 @@
 @import "tailwindcss";
 
 /*
- * Tokens de diseño en dos capas (ver DESIGN.md, "Gobierno del sistema"):
+ * Tokens de diseño en tres capas (ver DESIGN.md, "Color"):
  *
- * 1. Primitivos (:root, --p-*): la paleta cruda. NO generan clases de Tailwind,
- *    así que un componente no puede usarlos por error.
- * 2. Semánticos (@theme, --color-*, --text-*): nombrados por uso. Son las únicas
- *    clases de color y tamaño que existen: bg-superficie, text-texto-2, border-borde…
+ * 1. Primitivos (:root, --p-*): la paleta cruda, en hex. NO generan clases de Tailwind.
+ * 2. Marca (--marca-*): los papeles de la marca (fondo, tinta, acento…) apuntando a primitivos.
+ *    Es la única capa que cambia con el tema: oscuro por defecto, claro con
+ *    <html data-tema="claro">. Tampoco generan clases.
+ * 3. Semánticos (@theme, --color-*, --text-*): nombrados por uso y apuntando a la marca. Son las
+ *    únicas clases de color y tamaño que existen: bg-superficie, text-texto-2, border-borde…
  *
- * Para cambiar el estilo se edita la capa 1 o el mapeo de la capa 2, nunca los componentes.
+ * Ningún semántico lleva hex. Para cambiar el estilo se edita la capa 1 o 2, nunca los componentes.
  */
 :root {
-  /* carbón → papel */
+  /* carbón → papel (tema oscuro) */
   --p-carbon-0: #0b0d10;
   --p-carbon-1: #101317;
   --p-carbon-2: #15191e;
@@ -22,22 +24,104 @@
   --p-papel-2: #aaa69d;
   --p-papel-1: #bdb9b0;
   --p-papel-0: #ece8df;
+  /* hoja → tinta (tema claro) */
+  --p-hoja-0: #fbfaf8;
+  --p-hoja-1: #f3f1ec;
+  --p-hoja-2: #ebe8e1;
+  --p-hoja-3: #dcd8cf;
+  --p-hoja-4: #b9b4a9;
+  --p-tinta-3: #5d6168;
+  --p-tinta-2: #474b51;
+  --p-tinta-0: #17191c;
   /* menta: único acento */
   --p-menta: #8fe3c8;
   --p-menta-fondo: #13201d;
   --p-menta-borde: #2a4a41;
+  --p-menta-oscura: #0a6c57;
+  --p-menta-hoja: #e2f1eb;
+  --p-menta-hoja-borde: #7fc4ad;
   /* coral: error y choque grave */
   --p-coral: #f2777a;
   --p-coral-fondo: #24161a;
   --p-coral-borde: #5a2a30;
+  --p-coral-oscuro: #b3261e;
+  --p-coral-hoja: #f9e9e8;
+  --p-coral-hoja-borde: #e3a29f;
   /* naranjo Okabe-Ito: conflicto y eliminado */
   --p-naranjo: #e69f00;
   --p-naranjo-fondo: #231c10;
   --p-naranjo-borde: #7a5a1c;
-  /* Okabe-Ito para diferencias */
+  --p-naranjo-oscuro: #8c5a00;
+  --p-naranjo-hoja: #f8eed8;
+  --p-naranjo-hoja-borde: #e2bd6e;
+  /* Okabe-Ito para diferencias; las versiones "oscuro" son para texto sobre fondo claro */
   --p-celeste: #56b4e9;
+  --p-celeste-oscuro: #0b6aa0;
   --p-rosado: #cc79a7;
+  --p-rosado-oscuro: #a3437a;
   --p-gris-diff: #5c636c;
+  --p-gris-diff-claro: #636970;
+}
+
+/* Capa 2, tema oscuro (por defecto). También dentro de .lienzo en cualquier tema. */
+:root,
+.lienzo {
+  color-scheme: dark;
+  --marca-lienzo: var(--p-carbon-0);
+  --marca-fondo: var(--p-carbon-1);
+  --marca-superficie: var(--p-carbon-2);
+  --marca-superficie-2: var(--p-carbon-3);
+  --marca-linea: var(--p-carbon-4);
+  --marca-linea-fuerte: var(--p-carbon-5);
+  --marca-tinta: var(--p-papel-0);
+  --marca-tinta-2: var(--p-papel-2);
+  --marca-tinta-3: var(--p-papel-3);
+  --marca-tinta-invertida: var(--p-carbon-0);
+  --marca-acento: var(--p-menta);
+  --marca-acento-fondo: var(--p-menta-fondo);
+  --marca-acento-borde: var(--p-menta-borde);
+  --marca-error: var(--p-coral);
+  --marca-error-fondo: var(--p-coral-fondo);
+  --marca-error-borde: var(--p-coral-borde);
+  --marca-alerta: var(--p-naranjo);
+  --marca-alerta-fondo: var(--p-naranjo-fondo);
+  --marca-alerta-borde: var(--p-naranjo-borde);
+  --marca-agregado: var(--p-celeste);
+  --marca-eliminado: var(--p-naranjo);
+  --marca-modificado: var(--p-rosado);
+  --marca-sin-cambio: var(--p-gris-diff);
+  --marca-sello: var(--p-papel-1);
+  --marca-sello-tinta: var(--p-carbon-0);
+}
+
+/* Capa 2, tema claro: papel cálido, tinta casi negra, menta oscurecida. */
+[data-tema="claro"] {
+  color-scheme: light;
+  --marca-fondo: var(--p-hoja-1);
+  --marca-superficie: var(--p-hoja-0);
+  --marca-superficie-2: var(--p-hoja-2);
+  --marca-linea: var(--p-hoja-3);
+  --marca-linea-fuerte: var(--p-hoja-4);
+  --marca-tinta: var(--p-tinta-0);
+  --marca-tinta-2: var(--p-tinta-2);
+  --marca-tinta-3: var(--p-tinta-3);
+  --marca-tinta-invertida: var(--p-hoja-0);
+  --marca-acento: var(--p-menta-oscura);
+  --marca-acento-fondo: var(--p-menta-hoja);
+  --marca-acento-borde: var(--p-menta-hoja-borde);
+  --marca-error: var(--p-coral-oscuro);
+  --marca-error-fondo: var(--p-coral-hoja);
+  --marca-error-borde: var(--p-coral-hoja-borde);
+  --marca-alerta: var(--p-naranjo-oscuro);
+  --marca-alerta-fondo: var(--p-naranjo-hoja);
+  --marca-alerta-borde: var(--p-naranjo-hoja-borde);
+  --marca-agregado: var(--p-celeste-oscuro);
+  --marca-eliminado: var(--p-naranjo-oscuro);
+  --marca-modificado: var(--p-rosado-oscuro);
+  --marca-sin-cambio: var(--p-gris-diff-claro);
+  --marca-sello: var(--p-tinta-0);
+  --marca-sello-tinta: var(--p-hoja-0);
+  /* --marca-lienzo no cambia: el plano siempre va sobre oscuro. */
 }
 
 @theme {
@@ -51,45 +135,45 @@
   --color-current: currentColor;
 
   /* Superficies, de más profunda a más alta */
-  --color-lienzo: var(--p-carbon-0);       /* fondo del plano */
-  --color-fondo: var(--p-carbon-1);        /* fondo de página */
-  --color-superficie: var(--p-carbon-2);   /* paneles y tarjetas */
-  --color-superficie-2: var(--p-carbon-3); /* hover, fila elevada */
+  --color-lienzo: var(--marca-lienzo);           /* fondo del plano: oscuro en ambos temas */
+  --color-fondo: var(--marca-fondo);             /* fondo de página */
+  --color-superficie: var(--marca-superficie);   /* paneles y tarjetas */
+  --color-superficie-2: var(--marca-superficie-2); /* hover, fila elevada */
 
   /* Bordes */
-  --color-borde: var(--p-carbon-4);
-  --color-borde-fuerte: var(--p-carbon-5);
+  --color-borde: var(--marca-linea);
+  --color-borde-fuerte: var(--marca-linea-fuerte);
 
   /* Texto */
-  --color-texto: var(--p-papel-0);         /* principal */
-  --color-texto-2: var(--p-papel-2);       /* secundario */
-  --color-texto-3: var(--p-papel-3);       /* rótulos y tenue */
-  --color-sobre-claro: var(--p-carbon-0);  /* texto sobre botón primario o acento */
+  --color-texto: var(--marca-tinta);             /* principal */
+  --color-texto-2: var(--marca-tinta-2);         /* secundario */
+  --color-texto-3: var(--marca-tinta-3);         /* rótulos y tenue */
+  --color-sobre-claro: var(--marca-tinta-invertida); /* texto sobre bg-texto o bg-acento */
 
   /* Acento: solo selección, foco y lo que está en vivo */
-  --color-acento: var(--p-menta);
-  --color-acento-fondo: var(--p-menta-fondo);
-  --color-acento-borde: var(--p-menta-borde);
+  --color-acento: var(--marca-acento);
+  --color-acento-fondo: var(--marca-acento-fondo);
+  --color-acento-borde: var(--marca-acento-borde);
 
   /* Estados */
-  --color-ok: var(--p-menta);
-  --color-ok-fondo: var(--p-menta-fondo);
-  --color-ok-borde: var(--p-menta-borde);
-  --color-peligro: var(--p-coral);
-  --color-peligro-fondo: var(--p-coral-fondo);
-  --color-peligro-borde: var(--p-coral-borde);
-  --color-aviso: var(--p-naranjo);
-  --color-aviso-fondo: var(--p-naranjo-fondo);
-  --color-aviso-borde: var(--p-naranjo-borde);
+  --color-ok: var(--marca-acento);
+  --color-ok-fondo: var(--marca-acento-fondo);
+  --color-ok-borde: var(--marca-acento-borde);
+  --color-peligro: var(--marca-error);
+  --color-peligro-fondo: var(--marca-error-fondo);
+  --color-peligro-borde: var(--marca-error-borde);
+  --color-aviso: var(--marca-alerta);
+  --color-aviso-fondo: var(--marca-alerta-fondo);
+  --color-aviso-borde: var(--marca-alerta-borde);
 
   /* Diferencias entre versiones. Deben coincidir con backend/files/src/comparar.ts */
-  --color-diff-agregado: var(--p-celeste);
-  --color-diff-eliminado: var(--p-naranjo);
-  --color-diff-modificado: var(--p-rosado);
-  --color-diff-sin-cambio: var(--p-gris-diff);
+  --color-diff-agregado: var(--marca-agregado);
+  --color-diff-eliminado: var(--marca-eliminado);
+  --color-diff-modificado: var(--marca-modificado);
+  --color-diff-sin-cambio: var(--marca-sin-cambio);
   /* fondos tenues para líneas de texto que cambiaron */
-  --color-diff-agregado-fondo: color-mix(in oklab, var(--p-celeste) 12%, var(--p-carbon-1));
-  --color-diff-eliminado-fondo: color-mix(in oklab, var(--p-naranjo) 12%, var(--p-carbon-1));
+  --color-diff-agregado-fondo: color-mix(in oklab, var(--marca-agregado) 12%, var(--marca-fondo));
+  --color-diff-eliminado-fondo: color-mix(in oklab, var(--marca-eliminado) 12%, var(--marca-fondo));
 
   /* Escala tipográfica: 11 · 13 · 15 · 18 · 22 · 28 · 36 */
   --text-rotulo: 11px;
@@ -116,8 +200,44 @@
   --font-mono: var(--font-red-hat-mono), ui-monospace, monospace;
 }
 
-html {
-  color-scheme: dark;
+/*
+ * Excepción: el lienzo del plano es oscuro en ambos temas (como el espacio modelo de AutoCAD),
+ * porque los SVG del backend traen colores fijos pensados para fondo oscuro. Arriba, .lienzo
+ * recibe la marca oscura; aquí se vuelven a declarar los semánticos para que se resuelvan contra
+ * ella (una variable CSS se resuelve donde se declara, no donde se usa). Así los rótulos y
+ * botones dentro del lienzo usan las mismas clases y se ven oscuros.
+ * Si agregas un --color-* en @theme, agrégalo también aquí.
+ */
+.lienzo {
+  --color-lienzo: var(--marca-lienzo);
+  --color-fondo: var(--marca-fondo);
+  --color-superficie: var(--marca-superficie);
+  --color-superficie-2: var(--marca-superficie-2);
+  --color-borde: var(--marca-linea);
+  --color-borde-fuerte: var(--marca-linea-fuerte);
+  --color-texto: var(--marca-tinta);
+  --color-texto-2: var(--marca-tinta-2);
+  --color-texto-3: var(--marca-tinta-3);
+  --color-sobre-claro: var(--marca-tinta-invertida);
+  --color-acento: var(--marca-acento);
+  --color-acento-fondo: var(--marca-acento-fondo);
+  --color-acento-borde: var(--marca-acento-borde);
+  --color-ok: var(--marca-acento);
+  --color-ok-fondo: var(--marca-acento-fondo);
+  --color-ok-borde: var(--marca-acento-borde);
+  --color-peligro: var(--marca-error);
+  --color-peligro-fondo: var(--marca-error-fondo);
+  --color-peligro-borde: var(--marca-error-borde);
+  --color-aviso: var(--marca-alerta);
+  --color-aviso-fondo: var(--marca-alerta-fondo);
+  --color-aviso-borde: var(--marca-alerta-borde);
+  --color-diff-agregado: var(--marca-agregado);
+  --color-diff-eliminado: var(--marca-eliminado);
+  --color-diff-modificado: var(--marca-modificado);
+  --color-diff-sin-cambio: var(--marca-sin-cambio);
+  --color-diff-agregado-fondo: color-mix(in oklab, var(--marca-agregado) 12%, var(--marca-fondo));
+  --color-diff-eliminado-fondo: color-mix(in oklab, var(--marca-eliminado) 12%, var(--marca-fondo));
+  color: var(--color-texto);
 }
 
 body {
@@ -135,7 +255,7 @@ body {
 mark {
   background: var(--color-aviso-borde);
   color: inherit;
-    padding: 0 1px;
+  padding: 0 1px;
 }
 
 @keyframes brillo {
@@ -194,7 +314,7 @@ mark {
   height: 19px;
   padding-bottom: 1px;
   clip-path: polygon(50% 0, 100% 100%, 0 100%);
-  background: var(--p-papel-1);
-  color: var(--color-lienzo);
+  background: var(--marca-sello);
+  color: var(--marca-sello-tinta);
   font: 700 10px/1 var(--font-mono);
 }

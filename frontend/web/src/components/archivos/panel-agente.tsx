@@ -1,16 +1,17 @@
 "use client";
 
+import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { urlVista } from "@/api/archivos";
 import type { NormaExtraccion, PlanoExtraccion, Version } from "@/api/archivos-tipos";
-import { useExtraccion } from "@/hooks/use-archivos";
+import { useComparacion, useExtraccion } from "@/hooks/use-archivos";
 import { numero } from "@/lib/formato";
-import { EstadoVacio, FilasEsqueleto, MensajeError } from "@/components/ui";
-import { VistaSvg } from "./vista-svg";
+import { cx, EstadoVacio, FilasEsqueleto, MensajeError } from "@/components/ui";
+import { VisorPlanoUrl } from "./visor-plano";
 
 /** Lo que el agente leerá de una versión: la extracción, una vez procesada. */
-export function PanelAgente({ version }: { version: Version }) {
+export function PanelAgente({ version, pid }: { version: Version; pid: string }) {
   const lista = version.estado === "listo";
   const { data, error, isLoading } = useExtraccion(lista ? version.id : null, version.procesado_en);
 
@@ -34,16 +35,49 @@ export function PanelAgente({ version }: { version: Version }) {
 
   return (
     <div className="space-y-5 p-4">
-      {data.advertencias.length > 0 && (
-        <ul className="space-y-1 border border-aviso-borde bg-aviso-fondo px-3 py-2 text-meta text-aviso">
-          {data.advertencias.map((a, i) => (
-            <li key={i}>{a}</li>
-          ))}
-        </ul>
-      )}
-      {data.tipo === "plano" ? <ExtraccionPlano version={version} ex={data} /> : <ExtraccionNorma ex={data} />}
+      {data.advertencias.length > 0 && <Avisos avisos={data.advertencias} />}
+      {data.tipo === "plano" ? <ExtraccionPlano version={version} ex={data} /> : <ExtraccionNorma version={version} pid={pid} ex={data} />}
     </div>
   );
+}
+
+/** Avisos de lectura en una línea, desplegables. Son información, no errores. */
+function Avisos({ avisos }: { avisos: string[] }) {
+  return (
+    <details className="group border border-borde bg-fondo">
+      <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-meta text-texto-2 hover:text-texto">
+        <span className="size-2 shrink-0 rounded-full bg-aviso" aria-hidden />
+        <span className="flex-1 truncate">
+          <span className="font-medium text-texto">
+            {avisos.length} {avisos.length === 1 ? "aviso de lectura" : "avisos de lectura"}:
+          </span>{" "}
+          {avisos[0]}
+        </span>
+        <span className="shrink-0 font-medium text-texto">
+          Ver <span className="inline-block transition-transform group-open:rotate-180" aria-hidden>▾</span>
+        </span>
+      </summary>
+      <ul className="list-disc space-y-1 border-t border-borde py-2 pl-8 pr-3 text-meta text-texto-2">
+        {avisos.map((a, i) => (
+          <li key={i}>{a}</li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+const A_METROS: Record<string, number> = { mm: 0.001, cm: 0.01, m: 1, km: 1000, in: 0.0254, ft: 0.3048 };
+
+/** Tamaño del dibujo en palabras: "663,7 × 1.160,0 m". */
+function extension(limites: [number, number, number, number] | null, unidades: string): string | null {
+  if (!limites) return null;
+  const f = A_METROS[unidades.toLowerCase()];
+  const w = limites[2] - limites[0];
+  const h = limites[3] - limites[1];
+  if (!f) return `${numero(w, 0)} × ${numero(h, 0)} ${unidades}`;
+  // Muchos archivos dicen "mm" pero están dibujados en metros: un edificio de menos de 1 m no existe.
+  if (Math.max(w, h) * f < 1) return `${numero(w, 1)} × ${numero(h, 1)} m (el archivo dice ${unidades})`;
+  return `${numero(w * f, 1)} × ${numero(h * f, 1)} m`;
 }
 
 function Seccion({ titulo, children, extra }: { titulo: string; children: ReactNode; extra?: ReactNode }) {
@@ -96,21 +130,34 @@ function ExtraccionPlano({ version, ex }: { version: Version; ex: PlanoExtraccio
           ["Textos", numero(r?.textos ?? ex.textos.length)],
           ["Recintos", numero(r?.recintos ?? ex.recintos.length)],
           ["Bloques", numero(r?.bloques ?? ex.bloques.length)],
-          ["Formato", <span key="f" className="text-cuerpo">{ex.formato.toUpperCase()} {r?.version_cad ?? ex.version_cad}</span>],
         ]}
       />
-      <p className="text-meta text-texto-2">
-        Unidades: <span className="font-mono">{ex.unidades}</span>
-        {ex.limites && (
-          <>
-            {" "}· Límites: <span className="font-mono">{ex.limites.map((n) => numero(n, 1)).join(", ")}</span>
-          </>
+      <dl className="flex flex-wrap gap-x-8 gap-y-2 text-meta">
+        {extension(ex.limites, ex.unidades) && (
+          <div className="flex items-baseline gap-2">
+            <dt className="text-texto-2">Extensión</dt>
+            <dd className="font-mono text-texto">{extension(ex.limites, ex.unidades)}</dd>
+          </div>
         )}
-      </p>
+        <div className="flex items-baseline gap-2">
+          <dt className="text-texto-2">Formato</dt>
+          <dd className="whitespace-nowrap font-mono text-texto">
+            {ex.formato.toUpperCase()} · {r?.version_cad ?? ex.version_cad}
+          </dd>
+        </div>
+        <div className="flex items-baseline gap-2">
+          <dt className="text-texto-2">Unidades</dt>
+          <dd className="font-mono text-texto">{ex.unidades}</dd>
+        </div>
+        {ex.limites && (
+          <details className="text-texto-3">
+            <summary className="cursor-pointer hover:text-texto-2">Coordenadas exactas</summary>
+            <span className="font-mono">{ex.limites.map((n) => numero(n, 1)).join(" · ")}</span>
+          </details>
+        )}
+      </dl>
 
-      <Seccion titulo="Vista del plano">
-        <VistaSvg src={urlVista(version.id, version.procesado_en)} alt={`Vista del plano v${version.numero}`} />
-      </Seccion>
+      <VisorPlanoUrl url={urlVista(version.id, version.procesado_en)} titulo={`Plano v${version.numero}`} unidades={ex.unidades} />
 
       <div className="grid gap-5 xl:grid-cols-2">
         <Seccion titulo="Capas" extra={ex.capas.length}>
@@ -174,31 +221,72 @@ function ExtraccionPlano({ version, ex }: { version: Version; ex: PlanoExtraccio
   );
 }
 
-function ExtraccionNorma({ ex }: { ex: NormaExtraccion }) {
+const normalizar = (t: string | null) => (t ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+
+function ExtraccionNorma({ version, pid, ex }: { version: Version; pid: string; ex: NormaExtraccion }) {
+  const anterior = version.numero > 1 ? version.numero - 1 : null;
+  const { data: comp } = useComparacion(version.documento_id, anterior, anterior ? version.numero : null);
+  const cambios = new Map<string, { antes: string | null; despues: string | null }>();
+  if (comp?.tipo === "norma") {
+    for (const b of comp.bloques) {
+      const quito = b.lineas.find((l) => l.tipo === "-")?.texto ?? null;
+      const puso = b.lineas.find((l) => l.tipo === "+")?.texto ?? null;
+      cambios.set(normalizar(b.titulo), { antes: quito, despues: puso });
+    }
+  }
+  const cambio = (f: { titulo: string | null }) => (f.titulo ? cambios.get(normalizar(f.titulo)) : undefined);
+  const href = anterior ? `/proyectos/${pid}/documentos/${version.documento_id}/comparar?a=${anterior}&b=${version.numero}` : "";
+
   return (
     <>
       <p className="text-meta text-texto-2">
         Alcance: <span className="font-medium text-texto">{ex.alcance === "general" ? "General" : "Local"}</span> · Leída con{" "}
         <span className="font-mono">{ex.metodo}</span> · <span className="font-mono">{ex.fragmentos.length}</span> fragmentos
       </p>
+      {comp?.tipo === "norma" && cambios.size > 0 && (
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 border border-borde bg-fondo px-3 py-2 text-meta">
+          <span className="size-2 rounded-full bg-diff-modificado" aria-hidden />
+          <span className="text-texto">
+            <span className="font-mono font-semibold">{cambios.size}</span> {cambios.size === 1 ? "artículo cambió" : "artículos cambiaron"} respecto de{" "}
+            <span className="font-mono">v{anterior}</span>
+          </span>
+          <Link href={href} className="font-medium text-acento hover:underline">
+            Comparar v{anterior} → v{version.numero}
+          </Link>
+        </p>
+      )}
       <Seccion titulo="Fragmentos">
         {ex.fragmentos.length === 0 ? (
           <p className="text-cuerpo text-texto-2">No se encontraron fragmentos de texto.</p>
         ) : (
           <ul className="divide-y divide-borde border border-borde">
-            {ex.fragmentos.map((f) => (
-              <li key={f.orden}>
-                <details className="group">
-                  <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-cuerpo hover:bg-fondo">
-                    <span className="font-mono text-meta text-texto-3 transition-transform group-open:rotate-90" aria-hidden>▸</span>
-                    <span className="font-mono text-meta text-texto-3">#{f.orden}</span>
-                    <span className="flex-1 truncate font-medium text-texto">{f.titulo ?? f.texto.slice(0, 80)}</span>
-                    {f.pagina != null && <span className="font-mono text-meta text-texto-3">p. {f.pagina}</span>}
-                  </summary>
-                  <p className="whitespace-pre-wrap px-3 pb-3 pl-9 text-cuerpo leading-relaxed text-texto">{f.texto}</p>
-                </details>
-              </li>
-            ))}
+            {ex.fragmentos.map((f) => {
+              const c = cambio(f);
+              return (
+                <li key={f.orden} className={cx(c && "bg-superficie-2 shadow-[inset_3px_0_0_var(--color-diff-modificado)]")}>
+                  <details className="group">
+                    <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-cuerpo hover:bg-fondo">
+                      <span className="font-mono text-meta text-texto-3 transition-transform group-open:rotate-90" aria-hidden>▸</span>
+                      <span className="font-mono text-meta text-texto-3">#{f.orden}</span>
+                      <span className="flex-1 truncate font-medium text-texto">{f.titulo ?? f.texto.slice(0, 80)}</span>
+                      {c && (
+                        <span className="shrink-0 border border-diff-modificado px-1.5 text-rotulo font-semibold uppercase tracking-wide text-diff-modificado">
+                          Cambió en v{version.numero}
+                        </span>
+                      )}
+                      {f.pagina != null && <span className="font-mono text-meta text-texto-3">p. {f.pagina}</span>}
+                    </summary>
+                    {c && (c.antes || c.despues) && (
+                      <p className="mx-3 mb-2 ml-9 space-y-0.5 font-mono text-meta">
+                        {c.antes && <span className="block truncate bg-diff-eliminado-fondo px-1 text-diff-eliminado line-through">{c.antes}</span>}
+                        {c.despues && <span className="block truncate bg-diff-agregado-fondo px-1 text-diff-agregado">{c.despues}</span>}
+                      </p>
+                    )}
+                    <p className="whitespace-pre-wrap px-3 pb-3 pl-9 text-cuerpo leading-relaxed text-texto">{f.texto}</p>
+                  </details>
+                </li>
+              );
+            })}
           </ul>
         )}
       </Seccion>

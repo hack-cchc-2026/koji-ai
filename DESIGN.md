@@ -19,40 +19,65 @@ componentes.**
 
 ## Color
 
-Modo oscuro único (proyectores y pantallas LED). Los tokens viven en
-`frontend/web/src/app/globals.css`, en dos capas:
+Dos temas. **Oscuro por defecto** (proyectores y pantallas LED) y **claro** opcional, con el
+botón "Tema claro / Tema oscuro" de la barra superior. La elección se guarda en `localStorage`
+(`koji-tema`); sin elección se sigue `prefers-color-scheme`. Un script inline en
+`app/layout.tsx` pone `data-tema` en `<html>` antes de pintar, así no parpadea.
 
-1. **Primitivos** (`--p-*` en `:root`): la paleta cruda. No generan clases de Tailwind.
-2. **Semánticos** (`@theme`): nombrados por uso. Son las únicas clases de color que existen.
+Los tokens viven en `frontend/web/src/app/globals.css`, en tres capas:
 
-| Uso | Clase | Valor |
-|---|---|---|
-| Lienzo del plano | `bg-lienzo` | `#0B0D10` |
-| Fondo de página | `bg-fondo` | `#101317` |
-| Paneles y tarjetas | `bg-superficie` | `#15191E` |
-| Hover, fila elevada | `bg-superficie-2` | `#1C2127` |
-| Líneas | `border-borde` | `#242A31` |
-| Líneas de control, foco débil | `border-borde-fuerte` | `#363D46` |
-| Texto principal | `text-texto` | `#ECE8DF` |
-| Texto secundario | `text-texto-2` | `#AAA69D` |
-| Rótulos y texto tenue | `text-texto-3` | `#8F8B83` |
-| Texto sobre botón claro o acento | `text-sobre-claro` | `#0B0D10` |
-| Único acento: selección, foco, en vivo | `acento`, `acento-fondo`, `acento-borde` | `#8FE3C8` |
-| Listo | `ok`, `ok-fondo`, `ok-borde` | menta |
-| Error, choque grave | `peligro`, `peligro-fondo`, `peligro-borde` | `#F2777A` |
-| Conflicto | `aviso`, `aviso-fondo`, `aviso-borde` | `#E69F00` |
+1. **Primitivos** (`--p-*` en `:root`): la paleta cruda, los únicos hex. No generan clases.
+2. **Marca** (`--marca-*`): los papeles de la marca (`--marca-fondo`, `--marca-superficie`,
+   `--marca-linea`, `--marca-tinta`, `--marca-tinta-2`, `--marca-acento`, `--marca-error`,
+   `--marca-alerta`, `--marca-agregado`…) apuntando a primitivos. **Es la única capa que cambia
+   con el tema** (`:root` oscuro, `[data-tema="claro"]` claro). Tampoco generan clases.
+3. **Semánticos** (`@theme`): nombrados por uso y apuntando a la marca, nunca a un hex. Son las
+   únicas clases de color que existen, y son las mismas en ambos temas.
+
+Un componente nunca sabe en qué tema está: usa `bg-superficie` y la capa 2 hace el resto.
+
+**Excepción: el lienzo del plano es oscuro en ambos temas**, como el espacio modelo de AutoCAD.
+Los SVG del backend traen colores fijos pensados para fondo oscuro. `.lienzo` recibe la marca
+oscura y vuelve a declarar los semánticos, así que todo lo que va dentro (rótulos de esquina,
+botones de zoom) usa las clases de siempre y se ve oscuro. Si agregas un `--color-*`, agrégalo
+también en el bloque `.lienzo` de `globals.css`.
+
+Valores en tema oscuro, y en claro cuando cambian (contraste medido sobre el fondo de página del
+tema claro, `#F3F1EC`):
+
+| Uso | Clase | Oscuro | Claro |
+|---|---|---|---|
+| Lienzo del plano | `bg-lienzo` | `#0B0D10` | `#0B0D10` (no cambia) |
+| Fondo de página | `bg-fondo` | `#101317` | `#F3F1EC` |
+| Paneles y tarjetas | `bg-superficie` | `#15191E` | `#FBFAF8` |
+| Hover, fila elevada | `bg-superficie-2` | `#1C2127` | `#EBE8E1` |
+| Líneas | `border-borde` | `#242A31` | `#DCD8CF` |
+| Líneas de control, foco débil | `border-borde-fuerte` | `#363D46` | `#B9B4A9` |
+| Texto principal | `text-texto` | `#ECE8DF` | `#17191C` (15,6:1) |
+| Texto secundario | `text-texto-2` | `#AAA69D` | `#474B51` (7,8:1) |
+| Rótulos y texto tenue | `text-texto-3` | `#8F8B83` | `#5D6168` (5,5:1) |
+| Texto sobre `bg-texto` o `bg-acento` | `text-sobre-claro` | `#0B0D10` | `#FBFAF8` |
+| Único acento: selección, foco, en vivo | `acento`, `acento-fondo`, `acento-borde` | `#8FE3C8` | `#0A6C57` (5,7:1; 6,4:1 sobre blanco) |
+| Listo | `ok`, `ok-fondo`, `ok-borde` | menta | menta oscura |
+| Error, choque grave | `peligro`, `peligro-fondo`, `peligro-borde` | `#F2777A` | `#B3261E` (5,8:1) |
+| Conflicto | `aviso`, `aviso-fondo`, `aviso-borde` | `#E69F00` | `#8C5A00` (5,2:1) |
+
+`text-sobre-claro` se llama así por el tema oscuro: es el texto que va sobre `bg-texto` o
+`bg-acento`, y en claro pasa a ser claro.
 
 Cambios entre revisiones (Okabe-Ito, aptos para daltónicos), siempre con un segundo canal.
 Cualquier diferencia entre versiones, de plano o de norma, usa **solo** estos tokens, nunca `ok` ni `peligro`:
 
-| Cambio | Clase | Color | Forma |
-|---|---|---|---|
-| + agregado | `diff-agregado`, `diff-agregado-fondo` | `#56B4E9` | trazo sólido |
-| − eliminado | `diff-eliminado`, `diff-eliminado-fondo` | `#E69F00` | trazo punteado |
-| ~ modificado | `diff-modificado` | `#CC79A7` | nube de revisión y triángulo Δ |
-| sin cambio | `diff-sin-cambio` | `#5C636C` | trazo fino |
+| Cambio | Clase | Oscuro | Claro (texto) | Forma |
+|---|---|---|---|---|
+| + agregado | `diff-agregado`, `diff-agregado-fondo` | `#56B4E9` | `#0B6AA0` (5,2:1) | trazo sólido |
+| − eliminado | `diff-eliminado`, `diff-eliminado-fondo` | `#E69F00` | `#8C5A00` (5,2:1) | trazo punteado |
+| ~ modificado | `diff-modificado` | `#CC79A7` | `#A3437A` (5,1:1) | nube de revisión y triángulo Δ |
+| sin cambio | `diff-sin-cambio` | `#5C636C` | `#636970` (4,9:1) | trazo fino |
 
-El SVG de comparación que genera `backend/files/src/comparar.ts` usa los mismos valores.
+En claro son los mismos tonos Okabe-Ito oscurecidos para pasar AA como texto. El SVG de
+comparación que genera `backend/files/src/comparar.ts` usa los valores oscuros: va sobre el
+lienzo, que siempre es oscuro.
 
 ## Tipografía
 
@@ -80,14 +105,14 @@ Párrafos de 60–70 caracteres por línea.
 
 - `.lienzo`: grilla de 24 px con cruces de registro cada 96 px.
 - `.registro`: marca de registro en las esquinas del lienzo.
-- `.delta`: triángulo de revisión con el número de versión.
+- `.delta`: triángulo de revisión con el número de versión (papel en oscuro, tinta en claro).
 - Rótulos de instrumento en las cuatro esquinas del lienzo.
 - Barra superior como cajetín: celdas separadas por líneas de 1 px.
 
 ## Reglas
 
 - Radio 0. Líneas de 1 px. Sin sombras salvo menús flotantes. Sin gradientes, brillos ni vidrio.
-- Una sola acción principal por pantalla (fondo papel, texto carbón).
+- Una sola acción principal por pantalla (`bg-texto` con `text-sobre-claro`: papel sobre carbón en oscuro, al revés en claro).
 - El menta solo marca selección, foco y "en vivo". Nunca decora.
 - Texto principal con contraste de 7:1 o más; nada bajo 11 px.
 - Movimiento bajo 300 ms, salvo el paso de planta a 3D.
@@ -107,7 +132,11 @@ boceto que usa los mismos nombres; si no coinciden, gana lo que esté escrito aq
 - Usar `ok` o `peligro` para diferencias entre versiones: eso es `diff-*`.
 
 **Excepciones declaradas.** Los dibujos SVG del plano pueden llevar colores literales en sus
-atributos, pero todos desde un solo mapa (`backend/files/src/comparar.ts`, `svg.ts`).
+atributos, pero todos desde un solo mapa (`backend/files/src/comparar.ts`, `svg.ts`); por eso el
+lienzo es oscuro en ambos temas. Las páginas de inicio de sesión (`src/auth/paginas.ts`) son HTML
+autocontenido que se sirve antes de Next y no puede importar `globals.css`: copian los valores de
+los tokens como variables CSS propias, con los dos temas vía `prefers-color-scheme`. Si cambia un
+token, se cambia también ahí.
 
 **Cómo se cambia una regla.** Se propone, decide quien corresponde (lo visual, Nicolás; la
 factibilidad técnica, Andrés) y se anota abajo con fecha. Primero cambia el token, después las
@@ -121,3 +150,4 @@ pantallas.
 | 19·12·2026 | Tokens en dos capas; se apagan colores, tamaños y radios por defecto de Tailwind | Nicolás |
 | 19·12·2026 | Escala tipográfica 11 · 13 · 15 · 18 · 22 · 28 · 36 | Nicolás |
 | 19·12·2026 | Diferencias de norma en colores `diff-*` (antes rojo y verde) | Nicolás |
+| 19·12·2026 | Tokens en tres capas (primitivos → marca → semánticos); tema claro opcional con botón en la barra; el lienzo del plano sigue oscuro en ambos temas; páginas de inicio de sesión con los mismos tokens | Nicolás |

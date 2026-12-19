@@ -18,6 +18,17 @@ describe("diff de planos", () => {
     expect(r.svg).toContain("#56b4e9");
     expect(r.svg).toContain("#e69f00");
     expect(r.svg).toContain("stroke-dasharray");
+    expect(r.svg).toContain('data-capa="eliminado"');
+    expect(r.zonas.length).toBe(1);
+    expect(r.zonas[0]).toMatchObject({ agregadas: 1, eliminadas: 1, modificadas: 2 });
+  });
+
+  it("agrupa los cambios lejanos en zonas distintas", () => {
+    const en = (h: string, g: string, x: number): EntidadPlano => ({ h, t: "LINE", c: "Muros", g, b: [x, 0, x + 1, 1], geo: { k: "l", p: [x, 0, x + 1, 1] } });
+    const base = Array.from({ length: 20 }, (_, i) => en(`s${i}`, `s${i}`, i * 5));
+    const r = compararPlanos([...base, en("1", "a", 0), en("2", "b", 95)], [...base, en("1", "A", 0), en("2", "B", 95)]);
+    expect(r.zonas.length).toBe(2);
+    expect(r.zonas[0].caja[0]).toBeLessThan(r.zonas[1].caja[0]);
   });
 
   it("si casi ningún handle coincide, compara por huella (multiconjunto)", () => {

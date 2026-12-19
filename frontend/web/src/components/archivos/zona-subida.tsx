@@ -34,10 +34,13 @@ export function ZonaSubida({
   pid,
   documentos,
   alSubir,
+  compacta = false,
 }: {
   pid: string;
   documentos: Documento[];
   alSubir: () => void;
+  /** Una sola línea (el proyecto ya tiene archivos); sigue siendo una zona de arrastre visible. */
+  compacta?: boolean;
 }) {
   const [items, setItems] = useState<Item[]>([]);
   const [encima, setEncima] = useState(false);
@@ -121,8 +124,11 @@ export function ZonaSubida({
           agregar(e.dataTransfer.files);
         }}
         className={cx(
-          "flex cursor-pointer flex-col items-center justify-center gap-2 border-2 border-dashed px-6 py-8 text-center transition-colors focus-within:border-acento focus-within:ring-2 focus-within:ring-acento/20",
-          encima ? "border-acento bg-acento-fondo" : "border-borde-fuerte bg-superficie hover:border-borde-fuerte hover:bg-fondo",
+          "flex cursor-pointer border-2 border-dashed transition-colors focus-within:border-acento focus-within:ring-2 focus-within:ring-acento/20",
+          compacta
+            ? "flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5"
+            : "flex-col items-center justify-center gap-2 px-6 py-8 text-center",
+          encima ? "border-acento bg-acento-fondo" : "border-borde-fuerte bg-superficie hover:bg-fondo",
         )}
       >
         <input
@@ -135,17 +141,39 @@ export function ZonaSubida({
             e.target.value = "";
           }}
         />
-        <svg viewBox="0 0 24 24" className="size-7 text-texto-3" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
+        <svg
+          viewBox="0 0 24 24"
+          className={cx("shrink-0 text-texto-3", compacta ? "size-5" : "size-7")}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          aria-hidden
+        >
           <path d="M12 16V4m0 0l-4 4m4-4l4 4M4 15v3a2 2 0 002 2h12a2 2 0 002-2v-3" />
         </svg>
-        <p className="text-cuerpo font-medium text-texto">
-          Arrastra aquí tus planos <span className="font-mono text-meta">.dwg</span> o normas{" "}
-          <span className="font-mono text-meta">.pdf/.docx</span>
-        </p>
-        <p className="text-meta text-texto-2">
-          o <span className="font-medium text-acento underline underline-offset-2">elige archivos</span> · también{" "}
-          <span className="font-mono">.dxf .txt .md</span> · planos hasta 15 MB, normas hasta 25 MB
-        </p>
+        {compacta ? (
+          <>
+            <p className="text-cuerpo text-texto">
+              <span className="font-medium">Arrastra aquí</span> planos <span className="font-mono text-meta">.dwg</span> o normas{" "}
+              <span className="font-mono text-meta">.pdf/.docx</span>, o{" "}
+              <span className="font-medium text-acento underline underline-offset-2">elige archivos</span>
+            </p>
+            <p className="text-meta text-texto-3 sm:ml-auto">
+              también <span className="font-mono">.dxf .txt .md</span> · planos 15 MB, normas 25 MB
+            </p>
+          </>
+        ) : (
+          <>
+            <p className="text-cuerpo font-medium text-texto">
+              Arrastra aquí tus planos <span className="font-mono text-meta">.dwg</span> o normas{" "}
+              <span className="font-mono text-meta">.pdf/.docx</span>
+            </p>
+            <p className="text-meta text-texto-2">
+              o <span className="font-medium text-acento underline underline-offset-2">elige archivos</span> · también{" "}
+              <span className="font-mono">.dxf .txt .md</span> · planos hasta 15 MB, normas hasta 25 MB
+            </p>
+          </>
+        )}
       </label>
 
       {items.length > 0 && (

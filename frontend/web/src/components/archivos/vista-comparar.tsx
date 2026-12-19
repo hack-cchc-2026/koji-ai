@@ -62,20 +62,16 @@ export function VistaComparar({ pid, did, a, b }: { pid: string; did: string; a:
 
       {comp && (
         <>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <p className="flex flex-wrap items-center gap-x-4 gap-y-1 border-y border-borde py-2 text-meta text-texto-2">
             {[comp.a, comp.b].map((v, i) => (
-              <div key={v.id} className="border border-borde bg-superficie px-4 py-3 text-cuerpo">
-                <p className="text-rotulo font-medium uppercase tracking-wide text-texto-2">{i === 0 ? "Antes (A)" : "Después (B)"}</p>
-                <p className="mt-0.5">
-                  <span className="font-mono font-semibold text-texto">v{v.numero}</span>{" "}
-                  <span className="text-texto">{v.mensaje}</span>
-                </p>
-                <p className="text-meta text-texto-2">
-                  {v.subido_por.nombre} · {hace(v.subido_en)}
-                </p>
-              </div>
+              <span key={v.id} className="inline-flex items-baseline gap-1.5">
+                <span className="rotulo">{i === 0 ? "Antes" : "Después"}</span>
+                <span className="font-mono font-semibold text-texto">v{v.numero}</span>
+                <span className="text-texto">{v.mensaje}</span>
+                <span>· {v.subido_por.nombre} · {hace(v.subido_en)}</span>
+              </span>
             ))}
-          </div>
+          </p>
           {comp.tipo === "plano" ? <DiffPlano comp={comp} /> : <DiffNorma comp={comp} />}
         </>
       )}

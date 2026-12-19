@@ -8,6 +8,7 @@ import { useActividad, useCola, useProyecto } from "@/hooks/use-archivos";
 import { cx, FilasEsqueleto, MensajeError, Tarjeta } from "@/components/ui";
 import { BusquedaNormas } from "./busqueda-normas";
 import { Migas } from "./migas";
+import { ResumenCambios } from "./resumen-cambios";
 import { PanelActividad, PanelCola } from "./paneles";
 import { TablaDocumentos } from "./tabla-documentos";
 import { ZonaSubida } from "./zona-subida";
@@ -75,7 +76,10 @@ export function VistaProyecto({ pid }: { pid: string }) {
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0 space-y-5">
-          <ZonaSubida pid={pid} documentos={documentos} alSubir={refrescar} />
+          <ResumenCambios pid={pid} documentos={documentos} />
+
+          {/* Con archivos, la zona de subida se achica a una línea; vacía, queda grande. */}
+          <ZonaSubida pid={pid} documentos={documentos} alSubir={refrescar} compacta={!proyecto || documentos.length > 0} />
 
           <Tarjeta>
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-borde px-4">
