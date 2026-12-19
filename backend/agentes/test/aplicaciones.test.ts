@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Caso, Criterio, EstudioDetalle } from "../../mcp/src/estudios";
-import { conSeccion, criteriosDelEstudio, planAplicacion, rolesDe, seccionesDeEstudio } from "../src/aplicaciones";
+import { conSeccion, criteriosDelEstudio, disciplinaCanonica, planAplicacion, rolesDe, seccionesDeEstudio } from "../src/aplicaciones";
 import { LIMITES } from "../src/config";
 import type { Contexto } from "../src/tipos";
 
@@ -46,6 +46,31 @@ describe("criterios y a quién llegan", () => {
     expect(roles("estructura/0")).toEqual([]);
     expect(roles("gas/0")).toEqual(["gas"]);
     expect(roles("coordinador/0")).toEqual(["electrico", "sanitario", "gas", "arquitecto"]);
+  });
+});
+
+describe("disciplinas en texto libre", () => {
+  it("normaliza mayúsculas, tildes y sinónimos a la disciplina del rol", () => {
+    expect(["Sanitaria", "Eléctrica", "Aguas lluvias", "ARQUITECTURA", " Agua  Potable ", "Pavimentación", "coordinador"].map(disciplinaCanonica))
+      .toEqual(["sanitaria", "electrica", "sanitaria", "arquitectura", "sanitaria", "pavimentacion", "coordinador"]);
+  });
+
+  it("un criterio de \"Sanitaria\" llega al sanitario y queda en su disciplina (estudio de Clau)", () => {
+    const e = estudio({
+      casos: [caso("c1", ["Sanitaria", "Aguas lluvias"], { cede: null }), caso("c2", ["Arquitectura", "Revisión municipal"], { cede: null })],
+      resultado: {
+        ...estudio().resultado!,
+        perfiles: [
+          { disciplina: "Sanitaria", resumen: "", criterios: [crit("Contrastar con calicatas", ["c1"], { confianza: "baja" })] },
+          { disciplina: "Arquitectura", resumen: "", criterios: [crit("Actualizar planta y elevación", ["c2"], { confianza: "baja" })] },
+          { disciplina: "Telecomunicaciones", resumen: "", criterios: [crit("Contrastar memoria y permiso", [], { confianza: "baja" })] },
+        ],
+      },
+    });
+    const plan = planAplicacion(e, ["Sanitaria/0", "Arquitectura/0", "Telecomunicaciones/0", "coordinador/0"], {}, "ana@koji.cl", "2026-12-19T10:00:00Z");
+    expect(plan.roles.map((r) => [r.rol, r.criterios])).toEqual([["electrico", 1], ["sanitario", 2], ["gas", 1], ["arquitecto", 2]]);
+    expect(plan.roles.find((r) => r.rol === "sanitario")!.markdown).toContain("### Tu disciplina (sanitaria)\n\n- **Contrastar con calicatas**");
+    expect(plan.sin_agente).toEqual(["Telecomunicaciones/0"]);
   });
 });
 
