@@ -1,0 +1,15 @@
+// Servidor MCP de koji-ai. Lo conectan Claude, ChatGPT o cualquier cliente MCP en /mcp.
+// Por ahora SIN autenticación: cualquiera con la URL puede llamar las tools.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "koji-ai-mcp",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-04",
+  "compatibility_flags": ["nodejs_compat"],
+  // URL pública para los clientes MCP: https://koji-ai-mcp.<subdominio>.workers.dev/mcp
+  "workers_dev": true,
+  "preview_urls": false,
+  // Planos y normas: koji-ai-files (docs/archivos/contrato.md). Se despliega antes que este Worker.
+  "services": [{ "binding": "FILES", "service": "koji-ai-files" }],
+  "observability": { "enabled": true }
+}

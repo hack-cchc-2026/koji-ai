@@ -1,0 +1,36 @@
+import { McpServer } from "@modelcontextprotocol/server";
+import { ClienteArchivos } from "./archivos";
+import type { Env } from "./tools/comun";
+import { registrarCompararVersiones } from "./tools/comparar_versiones";
+import { registrarCubicacion } from "./tools/cubicacion";
+import { registrarDetectChoques } from "./tools/detect_choques";
+import { registrarReadArticulo } from "./tools/read_articulo";
+import { registrarReadEntidades } from "./tools/read_entidades";
+import { registrarReadFiles } from "./tools/read_files";
+import { registrarReadNormas } from "./tools/read_normas";
+
+export type { Env } from "./tools/comun";
+
+const INSTRUCCIONES = `koji-ai: herramientas sobre los planos y normas de proyectos de construcción.
+- Empieza por read_files: lista proyectos, sus planos y normas, y da los ids que piden las demás.
+- Planos: read_files resume uno (capas, recintos con área, textos, cotas); read_entidades trae
+  geometría filtrada por capa, tipo o zona. Pide lo justo: un plano tiene miles de entidades.
+- Normas: read_normas busca por tema; read_articulo trae el texto de un artículo. Cita norma y
+  artículo en la respuesta.
+- comparar_versiones: qué cambió entre dos versiones de un plano o norma.
+- detect_choques y cubicacion: análisis sobre un plano.
+Si una tool responde que no está implementada, dilo y no inventes el resultado.`;
+
+/** Un servidor nuevo por petición (sin estado). Cada tool vive en su archivo de src/tools/. */
+export function crearServidor(env: Env): McpServer {
+  const server = new McpServer({ name: "koji-ai", version: "0.1.0" }, { instructions: INSTRUCCIONES });
+  const archivos = new ClienteArchivos(env.FILES);
+  registrarReadFiles(server, archivos);
+  registrarReadEntidades(server, archivos);
+  registrarReadNormas(server, archivos);
+  registrarReadArticulo(server, archivos);
+  registrarCompararVersiones(server, archivos);
+  registrarDetectChoques(server, archivos);
+  registrarCubicacion(server, archivos);
+  return server;
+}

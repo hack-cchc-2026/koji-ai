@@ -1,0 +1,26 @@
+{
+  "name": "koji-ai-files",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "preparar": "node scripts/preparar-libredwg.mjs",
+    "postinstall": "node scripts/preparar-libredwg.mjs",
+    "dev": "wrangler dev --local --port 8787",
+    "test": "vitest run",
+    "lint": "tsc --noEmit"
+  },
+  "packageManager": "bun@1.4.5",
+  "dependencies": {
+    "@mlightcad/libredwg-web": "0.9.14",
+    "diff": "^9.0.0",
+    "mammoth": "^1.13.1",
+    "unpdf": "^3.1.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "typescript": "^5",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.171.0"
+  }
+}
