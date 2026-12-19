@@ -29,9 +29,10 @@
   "vars": {
     // OpenCode Zen, endpoint OpenAI-compatible (POST {LLM_BASE_URL}/chat/completions).
     "LLM_BASE_URL": "https://opencode.ai/inference/openai/v1",
-    // Especialistas: barato y rápido. Orquestador (contextos y consolidación): más capaz.
+    // Demo: todo con modelos baratos (corrida bajo ~0,1 USD). Para más calidad, subir solo el
+    // orquestador (contextos y resumen) a un modelo más capaz.
     "LLM_MODELO_ESPECIALISTA": "deepseek-v4.1-flash",
-    "LLM_MODELO_ORQUESTADOR": "kimi-k3.1-pro",
+    "LLM_MODELO_ORQUESTADOR": "deepseek-v4.1-flash",
     // Lo que espera una tool del MCP (integrar archivos locales al contexto): sin razonamiento, ~10 s.
     "LLM_MODELO_RAPIDO": "glm-5.3-flash"
   }

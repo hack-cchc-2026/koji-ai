@@ -1,7 +1,8 @@
-// Lee una norma (PDF, Word, texto o Markdown) y la deja como Markdown cortado en fragmentos.
+// Lee una norma (PDF, Word, HTML, texto o Markdown) y la deja como Markdown cortado en fragmentos.
 import mammoth from "mammoth/mammoth.browser.js";
 import { extractText, getDocumentProxy } from "unpdf";
 import { cortarEnFragmentos } from "./fragmentos";
+import { htmlAMarkdown } from "./html";
 import type { Alcance, NormaExtraccion } from "./tipos";
 import { ErrorDeContenido } from "./errores";
 
@@ -60,6 +61,9 @@ export async function leerNorma(bytes: Uint8Array, extension: string, alcance: A
     } catch (e) {
       throw new ErrorDeContenido(`No se pudo leer el Word: ${(e as Error).message}`);
     }
+  } else if (extension === "html" || extension === "htm") {
+    metodo = "html";
+    markdown = htmlAMarkdown(new TextDecoder("utf-8").decode(bytes).replace(/^﻿/, ""));
   } else {
     metodo = "texto";
     markdown = new TextDecoder("utf-8").decode(bytes).replace(/^﻿/, "");

@@ -100,7 +100,7 @@ export interface LecturaIA {
 export interface Fragmento { orden: number; titulo: string | null; texto: string; pagina: number | null }
 export interface NormaExtraccion {
   tipo: "norma"; alcance: Alcance; markdown: string; fragmentos: Fragmento[];
-  metodo: "texto" | "unpdf" | "mammoth"; advertencias: string[];
+  metodo: "texto" | "unpdf" | "mammoth" | "html"; advertencias: string[];
 }
 export interface ResultadoBusqueda {
   documento: { id: string; nombre: string; alcance: Alcance }; version: number;

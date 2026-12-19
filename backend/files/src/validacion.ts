@@ -17,16 +17,28 @@ export function validarContenido(ext: string, b: Uint8Array): string | null {
       if (cabeza.startsWith("AutoCAD Binary DXF")) return "El DXF binario no está soportado; guárdalo como DXF de texto.";
       return /SECTION/.test(cabeza) ? null : "El archivo no parece un DXF de texto (no tiene SECTION al inicio).";
     }
+    case "html":
+    case "htm": {
+      const err = textoUtf8(b);
+      if (err) return err;
+      return /<(html|body|h[1-6]|p|div|table|ul|ol)\b/i.test(new TextDecoder().decode(b.subarray(0, 16384)))
+        ? null
+        : "El archivo no parece HTML (no se encontró ninguna etiqueta como <html>, <body> o <p>).";
+    }
     default: {
       // .txt y .md: texto UTF-8.
-      if (b.subarray(0, 8192).includes(0)) return "El archivo de texto contiene bytes binarios.";
-      try {
-        new TextDecoder("utf-8", { fatal: true }).decode(b);
-        return null;
-      } catch {
-        return "El archivo de texto debe estar en UTF-8.";
-      }
+      return textoUtf8(b);
     }
+  }
+}
+
+function textoUtf8(b: Uint8Array): string | null {
+  if (b.subarray(0, 8192).includes(0)) return "El archivo de texto contiene bytes binarios.";
+  try {
+    new TextDecoder("utf-8", { fatal: true }).decode(b);
+    return null;
+  } catch {
+    return "El archivo de texto debe estar en UTF-8.";
   }
 }
 

@@ -4,7 +4,7 @@ Pieza de Koji que guarda, versiona y preprocesa los archivos de cada proyecto pa
 un agente (ChatGPT vía MCP, lo construye otra parte del equipo) los pueda leer.
 
 - **Planos:** `.dwg` (y `.dxf` como respaldo).
-- **Normativa:** `.pdf`, `.docx`, `.txt`, `.md`. Cada norma es **general** (OGUC, NCh,
+- **Normativa:** `.pdf`, `.docx`, `.html`, `.txt`, `.md`. Cada norma es **general** (OGUC, NCh,
   aplica a todo proyecto) o **local** (bases, especificaciones del mandante, ordenanza local).
 - **Versiones:** subir un archivo con el mismo nombre lógico en el mismo proyecto crea una
   versión nueva. Nunca se pisa nada. Se puede comparar cualquier par de versiones.
@@ -76,7 +76,7 @@ mostrando a estos usuarios simulados.
 - `version_base`: número de la última versión que el usuario vio. Si la última real es
   mayor, la subida igual se guarda y `conflicto = true`.
 
-El tipo sale de la extensión: `.dwg`/`.dxf` → `plano`; `.pdf`/`.docx`/`.txt`/`.md` → `norma`.
+El tipo sale de la extensión: `.dwg`/`.dxf` → `plano`; `.pdf`/`.docx`/`.html`/`.htm`/`.txt`/`.md` → `norma`.
 Se valida el contenido: DWG empieza con `AC10`, PDF con `%PDF-`, DOCX con `PK\x03\x04`.
 Límites: planos 15 MB (la lectura con LibreDWG tiene 96 MB de memoria; ver README), normas 25 MB.
 
@@ -183,7 +183,7 @@ export interface LecturaIA {
 export interface Fragmento { orden: number; titulo: string | null; texto: string; pagina: number | null }
 export interface NormaExtraccion {
   tipo: "norma"; alcance: Alcance; markdown: string; fragmentos: Fragmento[];
-  metodo: "texto" | "unpdf" | "mammoth"; advertencias: string[];
+  metodo: "texto" | "unpdf" | "mammoth" | "html"; advertencias: string[];
 }
 export interface ResultadoBusqueda {
   documento: { id: string; nombre: string; alcance: Alcance }; version: number;
@@ -231,6 +231,7 @@ proyectos/{pid}/documentos/{did}/v{N}/vista.svg        (planos)
 ## Lectura de normas
 
 Dentro del mismo Worker, sin servicios externos: PDF con `unpdf`, Word con `mammoth`,
+HTML (`.html`/`.htm`) convertido a Markdown (títulos, párrafos, listas y tablas simples; sin scripts ni estilos),
 `.txt`/`.md` tal cual. Se corta en fragmentos por artículo (`Artículo 4.1.2`, `Art. 12`) o
 por títulos, y se indexa en FTS5. Workers AI (`toMarkdown`) quedaría como mejora, pero no
 corre en local sin conectarse a la cuenta.

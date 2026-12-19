@@ -7,9 +7,9 @@ export const LIMITES = {
   /** Ronda 1: cada uno revisa. Ronda 2: cada uno responde a los demás. */
   max_rondas: 2,
   /** Tope de tokens de toda la revisión (entrada + salida, todos los agentes). */
-  max_tokens_revision: 400_000,
+  max_tokens_revision: 150_000,
   /** Tope por especialista en toda la revisión. */
-  max_tokens_agente: 90_000,
+  max_tokens_agente: 35_000,
   /** Llamadas al LLM por especialista y ronda (incluye el reintento si el JSON no es válido). */
   max_llamadas_ronda: 2,
   /** Tokens de salida por llamada. Alto porque los modelos razonan antes de responder. */
@@ -18,14 +18,14 @@ export const LIMITES = {
   plazo_s: 10 * 60,
   timeout_llm_ms: 150_000,
   /** Observaciones por especialista y ronda. */
-  max_observaciones: 8,
+  max_observaciones: 4,
   /** Recortes de lo que se manda al modelo (caracteres). */
-  max_plano_md: 14_000,
+  max_plano_md: 9_000,
   /** Tope del contexto .md. Al modelo se le pide `objetivo_contexto_md` para que no se corte. */
   max_contexto_md: 14_000,
-  objetivo_contexto_md: 10_000,
-  max_fragmento: 1_400,
-  max_fragmentos: 10,
+  objetivo_contexto_md: 5_000,
+  max_fragmento: 1_000,
+  max_fragmentos: 6,
 } as const;
 
 export const ROLES: Rol[] = ["electrico", "sanitario", "gas", "arquitecto"];
