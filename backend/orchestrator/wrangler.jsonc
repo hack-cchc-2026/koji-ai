@@ -1,0 +1,15 @@
+{
+  "name": "koji-ai-api",
+  "main": "src/worker.py",
+  "compatibility_date": "2026-12-04",
+  "compatibility_flags": ["python_workers"],
+  // La API solo se alcanza a través del Worker web (service binding)
+  "workers_dev": false,
+  "preview_urls": false,
+  // Las variables (APP_*, HTTP_TIMEOUT) y los secrets (R2_*, UPLOAD_TOKEN) los inyecta
+  // el deploy desde las variables y secrets del repo en GitHub; ver README.
+  // Sin database_id: wrangler busca la D1 por nombre en la cuenta. La crea infra/bootstrap.sh.
+  "d1_databases": [
+    { "binding": "DB", "database_name": "koji-ai-db", "migrations_dir": "migrations" }
+  ]
+}
