@@ -11,10 +11,13 @@
 // GET  /api/agentes/revisiones/:rid                        estado en vivo (agentes, conversación, observaciones)
 // POST /api/agentes/revisiones/:rid/detener                la cierra con lo que haya
 // GET  /api/agentes/revisiones/:rid/revision.ifc           resultado en IFC4
+// POST /api/agentes/revisiones/:rid/decisiones             {observacion, decision, motivo, cede?, restriccion?, reemplaza?}
+//      el coordinador decide sobre una observación: queda en la tabla decisiones y marcada en la revisión
 import { getAgentByName } from "agents";
 import { LIMITES, ROLES } from "./config";
 import { generarContexto, guardarContexto, integrarConocimiento, listarContextos, type ArchivoLocal } from "./contextos";
-import { leerExtraccion, leerProyecto } from "./expediente";
+import { DISCIPLINA_DE_ROL, decisionDesdeObservacion, ErrorDecision, RegistroDecisiones, type CuerpoDecision } from "./decisiones";
+import { leerExtraccion, leerProyecto, leerVersion } from "./expediente";
 import { ErrorPlanoIfc, generarIfc } from "./ifc";
 import type { Env, RevisionFila, Rol } from "./tipos";
 
@@ -118,6 +121,32 @@ async function manejar(req: Request, env: Env): Promise<Response> {
     const orq = await orquestador(env, id);
     if (m === "GET" && !b) return json(await orq.ver());
     if (m === "POST" && b === "detener") return json(await orq.detener());
+    if (m === "POST" && b === "decisiones") {
+      const c = await cuerpo<Partial<CuerpoDecision>>(req);
+      const texto = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+      const [observacion, decision, motivo] = [texto(c.observacion), texto(c.decision), texto(c.motivo)];
+      if (!observacion || !decision || !motivo) throw new ErrorHttp(400, "Faltan observacion, decision y motivo");
+      const cede = texto(c.cede);
+      if (cede && !["estructura", "clima", ...Object.values(DISCIPLINA_DE_ROL)].includes(cede)) {
+        throw new ErrorHttp(400, `"cede" debe ser una disciplina: estructura, sanitaria, electrica, clima, gas o arquitectura`);
+      }
+      const rev = await orq.ver();
+      const o = rev.observaciones.find((x) => x.id === observacion);
+      if (!o) throw new ErrorHttp(404, `La revisión no tiene la observación "${observacion}"`);
+      const plano = await leerVersion(env.FILES, rev.version_id);
+      const nueva = decisionDesdeObservacion(rev, o, {
+        observacion, decision, motivo, cede, restriccion: texto(c.restriccion), reemplaza: texto(c.reemplaza),
+      }, plano);
+      let registrada: Record<string, unknown>;
+      try {
+        registrada = await new RegistroDecisiones(env.DB).registrar(nueva, usuario ?? "local");
+      } catch (e) {
+        if (e instanceof ErrorDecision) throw new ErrorHttp(400, e.message);
+        throw e;
+      }
+      const revision = await orq.marcarDecision(observacion, registrada.id as string, decision);
+      return json({ decision: registrada, revision }, 201);
+    }
     if (m === "GET" && b === "revision.ifc") {
       const rev = await orq.ver();
       const [x, proyecto] = await Promise.all([leerExtraccion(env.FILES, rev.version_id), leerProyecto(env.FILES, rev.proyecto_id)]);

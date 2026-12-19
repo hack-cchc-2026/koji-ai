@@ -19,6 +19,7 @@ export interface VersionPlano {
   archivo: string;
   estado: string;
   documento_id: string;
+  numero: number;
 }
 
 export const leerVersion = (files: Fetcher, vid: string) => leer<VersionPlano>(files, `/versiones/${vid}`);

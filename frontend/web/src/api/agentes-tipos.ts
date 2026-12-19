@@ -12,6 +12,8 @@ export interface Observacion {
   norma: string | null;
   ubicacion: { recinto: string | null; x: number | null; y: number | null } | null;
   respuestas: { rol: Rol; postura: Postura; texto: string }[];
+  /** Id de la decisión del coordinador sobre esta observación, si ya la hay. */
+  decision?: string | null;
 }
 
 export interface Mensaje {

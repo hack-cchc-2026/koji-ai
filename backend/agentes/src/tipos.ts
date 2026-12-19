@@ -45,6 +45,8 @@ export interface Observacion {
   norma: string | null; // artículo o norma citada, tal cual la escribió el agente
   ubicacion: Ubicacion | null;
   respuestas: Respuesta[];
+  /** Id de la decisión del coordinador sobre esta observación (tabla decisiones), si ya la hay. */
+  decision?: string | null;
 }
 
 /** Lo que se ve en la conversación de la revisión. */
@@ -115,6 +117,8 @@ export interface Encargo {
   contexto_md: string;
   plano_md: string;
   normas_md: string;
+  /** Decisiones vigentes del coordinador que tocan su disciplina y restricciones ("" si no hay). */
+  decisiones_md: string;
   /** Ronda 2+: lo que dijeron los otros especialistas. */
   otras: Observacion[];
 }
