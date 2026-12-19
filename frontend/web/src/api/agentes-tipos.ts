@@ -14,6 +14,10 @@ export interface Observacion {
   respuestas: { rol: Rol; postura: Postura; texto: string }[];
   /** Id de la decisión del coordinador sobre esta observación, si ya la hay. */
   decision?: string | null;
+  /** Punto en coordenadas del IFC (metros, Z arriba), si el exportador lo entrega. */
+  posicion?: [number, number, number] | null;
+  /** Los elementos del IFC que chocan, por GUID (contrato propuesto para el modelo 3D). */
+  elementos?: { guid: string; clase?: string; handle?: string }[] | null;
 }
 
 export interface Mensaje {
