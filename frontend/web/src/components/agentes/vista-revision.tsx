@@ -338,7 +338,7 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener }: {
 
       {!vivo && !ejemplo && (
         <Tarjeta titulo="Modelo IFC">
-          <VisorIfc url={urlIfc(rid)} observaciones={filtro && filtro !== "orquestador" ? rev.observaciones.filter((o) => o.rol === filtro) : rev.observaciones}
+          <VisorIfc url={urlIfc(rid)} plano={rev.plano} observaciones={filtro && filtro !== "orquestador" ? rev.observaciones.filter((o) => o.rol === filtro) : rev.observaciones}
             seleccion={elegida} onSeleccion={(id) => { setElegida(id); if (id) setPestana("observaciones"); }} />
         </Tarjeta>
       )}
