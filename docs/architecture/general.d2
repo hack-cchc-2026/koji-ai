@@ -44,7 +44,7 @@ user -> cloudflare.web: "HTTPS\n(login con Google)"
 google: "Google OAuth" { class: box }
 cloudflare.web -> google: "OpenID Connect"
 agente: "Claude / ChatGPT" { class: box }
-agente -> cloudflare.mcp: "MCP /mcp"
+agente -> cloudflare.mcp: "MCP /mcp\n(OAuth con Google)"
 dev -> github.repo: git push
 dev -> local.next: make dev
 github.actions -> cloudflare: wrangler deploy

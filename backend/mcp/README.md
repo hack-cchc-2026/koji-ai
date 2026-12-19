@@ -6,8 +6,8 @@ Servidor MCP de koji-ai, para usar sus herramientas desde Claude, ChatGPT o cual
   (`createMcpHandler` de `agents`). Transporte Streamable HTTP en `/mcp`.
 - **URL:** `https://koji-ai-mcp.andres-seba-ai.workers.dev/mcp`. Lo despliega el pipeline con cada
   push a `main`, junto con la API y la web.
-- **Sin autenticación por ahora:** cualquiera con la URL puede llamar las tools. Antes de que
-  lean datos reales, hay que agregar OAuth (ver [Autenticación](#autenticación)).
+- **Pide iniciar sesión:** OAuth con Google, las mismas cuentas de la plataforma web (ver
+  [Autenticación](#autenticación)).
 
 ## Tools
 
@@ -74,6 +74,8 @@ mano: ver la skill `hackathon-ci`.
 
 ## Local
 
+En local `/mcp` no pide login: `bun run dev` pasa `MCP_SIN_LOGIN=1`, que solo vale en `localhost`.
+
 ```bash
 make mcp-dev                       # http://localhost:8788/mcp (wrangler pide Node ≥ 22.19)
 cd backend/mcp && bun run smoke    # prueba de humo contra el local, por HTTP
@@ -93,6 +95,24 @@ anotaciones y que cada tool responda.
 
 ## Autenticación
 
-Por ahora no hay. Para agregarla, la referencia es `argos-mcp` (proyecto Argos):
-`@cloudflare/workers-oauth-provider` con login de Google, tokens en un KV que crea
-`wrangler deploy` y los secrets `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET` en `infra/secretos.sh`.
+`/mcp` pide un token OAuth. El Worker es el servidor de autorización
+(`@cloudflare/workers-oauth-provider`, `src/index.ts`, adaptado de `argos-mcp`):
+
+1. El cliente (Claude, ChatGPT) se registra solo: DCR en `/oauth/register` o su documento CIMD.
+2. Abre `/authorize`: la página "Conectar … con Koji". Al aceptar, la persona entra con Google.
+3. La vuelta de Google (`/auth/callback`) crea o actualiza la cuenta en la tabla `usuarios`, la
+   misma de la web. Si está **pendiente**, no conecta: un admin la habilita en la web (`/admin`).
+4. Cada llamada a `/mcp` revisa que la cuenta siga habilitada: deshabilitarla corta el conector.
+
+Tokens y clientes viven en el KV `OAUTH_KV`, que crea `wrangler deploy` (binding sin id). El
+login con Google, las cuentas y las páginas son los de la web (`frontend/web/src/auth`).
+
+Secrets (los sube `infra/secretos.sh` desde GitHub): `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`
+y `ADMIN_CORREOS`, los mismos de la web. En el cliente de Google, además de la URI de la web,
+va `https://koji-ai-mcp.andres-seba-ai.workers.dev/auth/callback`.
+
+### Conectarlo en Claude y ChatGPT
+
+- **Claude** (web y escritorio): Configuración → Conectores → Agregar conector personalizado →
+  `https://koji-ai-mcp.andres-seba-ai.workers.dev/mcp`.
+- **ChatGPT**: Plugins → + → *Add custom MCP server* → la misma URL.

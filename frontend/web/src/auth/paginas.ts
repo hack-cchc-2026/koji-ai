@@ -1,4 +1,5 @@
-// Páginas del inicio de sesión: entrar, cuenta pendiente, error y administración de usuarios.
+// Páginas del inicio de sesión: entrar, cuenta pendiente, error, administración de usuarios y
+// conectar un cliente MCP (la usa también koji-ai-mcp, backend/mcp/src/index.ts).
 // HTML autocontenido (sin scripts ni recursos externos) con los colores de globals.css (neutro
 // slate y acento azul) y el logo "K" de la barra superior. Se sirven antes de llegar a Next.
 
@@ -50,8 +51,9 @@ select{background:#fff;color:var(--n900);border:1px solid var(--n300);border-rad
 .mini{all:unset;cursor:pointer;height:30px;padding:0 12px;border-radius:6px;background:var(--n900);color:#fff;font:500 13px var(--sans);display:inline-flex;align-items:center}
 .mini:hover{background:var(--n700)}
 form.fila{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:0}
+.fila-botones{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0}
 .tabla{overflow-x:auto}
-@media (max-width:640px){.ocultable{display:none}}
+@media (max-width:640px){.ocultable{display:none}.fila-botones{grid-template-columns:1fr}}
 `;
 
 function marco(o: { titulo: string; barraDerecha?: string; cuerpo: string }): string {
@@ -119,6 +121,26 @@ export function paginaError(o: { mensaje: string; volver?: string }): string {
       rotulo: "Acceso",
       titulo: "No se pudo entrar",
       cuerpo: `<div class="aviso error">${esc(o.mensaje)}</div>${o.volver ? `<a class="boton" href="${esc(o.volver)}">Volver</a>` : ""}`,
+    }),
+  });
+}
+
+/** Conectar un cliente MCP (Claude, ChatGPT) en koji-ai-mcp: consentimiento y, al aceptar, Google. */
+export function paginaConectar(o: { cliente: string; dominio?: string; destino: string; local: boolean; handle: string }): string {
+  return marco({
+    titulo: "Conectar",
+    cuerpo: caja({
+      rotulo: "Conector MCP",
+      titulo: `Conectar ${o.cliente} con Koji`,
+      cuerpo: `<p><b style="color:var(--n900);font-weight:600">${esc(o.cliente)}</b> pide leer con tu cuenta los planos y normas de tus proyectos en Koji.</p>
+<div>${o.dominio ? `<div class="dato"><span>Cliente verificado</span><span>${esc(o.dominio)}</span></div>` : ""}
+<div class="dato"><span>Devuelve el acceso a</span><span>${esc(o.destino)}</span></div></div>
+${o.local ? `<div class="aviso">El acceso vuelve a un programa de este computador. Continúa solo si lo abriste tú.</div>` : ""}
+<form method="post" action="/authorize" class="fila-botones">
+<input type="hidden" name="handle" value="${esc(o.handle)}">
+<button class="boton" name="decision" value="no">Cancelar</button>
+<button class="boton" name="decision" value="si">${G}Entrar con Google</button></form>`,
+      pie: "Solo entran cuentas habilitadas por un admin en la plataforma (/admin).",
     }),
   });
 }

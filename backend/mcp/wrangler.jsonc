@@ -1,14 +1,21 @@
-// Servidor MCP de koji-ai. Lo conectan Claude, ChatGPT o cualquier cliente MCP en /mcp.
-// Por ahora SIN autenticación: cualquiera con la URL puede llamar las tools.
+// Servidor MCP de koji-ai. Lo conectan Claude, ChatGPT o cualquier cliente MCP en /mcp con OAuth
+// (login con Google, las mismas cuentas de la web: tabla usuarios). Ver README, Autenticación.
+// Secretos (los sube CI desde GitHub, infra/secretos.sh): GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET y
+// ADMIN_CORREOS. Sin los de Google nadie puede conectar.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "koji-ai-mcp",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-04",
-  "compatibility_flags": ["nodejs_compat"],
-  // URL pública para los clientes MCP: https://koji-ai-mcp.<subdominio>.workers.dev/mcp
+  // global_fetch_strictly_public: lo pide la librería OAuth para leer los documentos de cliente (CIMD).
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  // URL pública para los clientes MCP: https://koji-ai-mcp.<subdominio>.workers.dev/mcp (pide token).
   "workers_dev": true,
   "preview_urls": false,
+  // Cuentas (tabla usuarios, migración 0003_usuarios.sql). Sin database_id: wrangler la busca por nombre.
+  "d1_databases": [{ "binding": "DB", "database_name": "koji-ai-db" }],
+  // Tokens y clientes OAuth del conector. Sin id: lo crea `wrangler deploy` la primera vez.
+  "kv_namespaces": [{ "binding": "OAUTH_KV" }],
   // Planos y normas: koji-ai-files (docs/archivos/contrato.md). Se despliega antes que este Worker.
   "services": [{ "binding": "FILES", "service": "koji-ai-files" }],
   "observability": { "enabled": true }
