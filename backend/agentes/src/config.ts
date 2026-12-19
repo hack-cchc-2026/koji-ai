@@ -26,6 +26,9 @@ export const LIMITES = {
   objetivo_contexto_md: 5_000,
   max_fragmento: 1_000,
   max_fragmentos: 6,
+  /** Decisiones del coordinador que van a cada agente, y su recorte en caracteres. */
+  max_decisiones: 15,
+  max_decisiones_md: 3_000,
 } as const;
 
 export const ROLES: Rol[] = ["electrico", "sanitario", "gas", "arquitecto"];

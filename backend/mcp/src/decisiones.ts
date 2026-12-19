@@ -1,4 +1,5 @@
 // Registro de decisiones del coordinador (tabla decisiones, migración 0005_decisiones.sql).
+// Lo usan el MCP (registrar_decision, read_decisiones) y koji-ai-agentes (src/decisiones.ts).
 // Solo se agregan filas: una decisión que cambia otra la `reemplaza`, y la anterior deja de estar vigente.
 import { z } from "zod";
 import { ErrorParaModelo, type Env } from "./tools/comun";

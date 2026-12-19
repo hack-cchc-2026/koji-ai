@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "build:ui": "vite build",
-    "dev": "bun run build:ui && wrangler dev --port 8788 --var MCP_SIN_LOGIN:1",
+    "dev": "bun run build:ui && wrangler dev --port 8788 --var MCP_SIN_LOGIN:1 --var WEB_URL:http://localhost:3000",
     "deploy": "bun run build:ui && wrangler deploy",
     "typecheck": "tsc --noEmit && tsc --noEmit -p ui && tsc --noEmit -p test/host",
     "host": "vite --config test/host/vite.config.ts",
