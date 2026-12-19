@@ -9,10 +9,15 @@ export interface Env {
   AGENTES?: Fetcher;
   /** D1 koji-ai-db (usuarios y decisiones). Basta la forma mínima de D1 que usa el login. Opcional en tests. */
   DB?: BaseUsuarios;
+  /** URL de la web de Koji, para dar el enlace de un estudio. */
+  WEB_URL?: string;
 }
 
 /** Anotación para tools que solo leen (no cambian nada). Los clientes MCP la usan para no pedir confirmación. */
 export const SOLO_LECTURA = { readOnlyHint: true, openWorldHint: false } as const;
+
+/** Anotación para tools que escriben sin borrar nada (cada llamada agrega o reemplaza un registro). */
+export const ESCRIBE = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } as const;
 
 /** Error con un mensaje pensado para el modelo: vuelve tal cual como resultado de la tool. */
 export class ErrorParaModelo extends Error {}

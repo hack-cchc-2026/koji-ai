@@ -68,6 +68,9 @@ export function BarraSuperior() {
           </span>
         </Link>
         <div className="flex items-stretch">
+          <Link href="/estudios" className="rotulo flex items-center border-l border-borde px-4 hover:bg-superficie-2 hover:text-texto">
+            Estudios
+          </Link>
           <div className="flex items-stretch border-l border-borde">
             <BotonTema />
           </div>

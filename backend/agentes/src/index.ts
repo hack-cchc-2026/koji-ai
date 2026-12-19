@@ -13,10 +13,13 @@
 // GET  /api/agentes/revisiones/:rid/revision.ifc           resultado en IFC4
 // POST /api/agentes/revisiones/:rid/decisiones             {observacion, decision, motivo, cede?, restriccion?, reemplaza?}
 //      el coordinador decide sobre una observación: queda en la tabla decisiones y marcada en la revisión
+// GET  /api/agentes/estudios                               estudios de proyectos de empresa (los escribe el MCP)
+// GET  /api/agentes/estudios/:eid                          un estudio: bitácora, casos, métricas y resultado
 import { getAgentByName } from "agents";
 import { LIMITES, ROLES } from "./config";
 import { generarContexto, guardarContexto, integrarConocimiento, listarContextos, type ArchivoLocal } from "./contextos";
 import { DISCIPLINA_DE_ROL, decisionDesdeObservacion, ErrorDecision, RegistroDecisiones, type CuerpoDecision } from "./decisiones";
+import { RegistroEstudios } from "../../mcp/src/estudios";
 import { leerExtraccion, leerProyecto, leerVersion } from "./expediente";
 import { ErrorPlanoIfc, generarIfc } from "./ifc";
 import type { Env, RevisionFila, Rol } from "./tipos";
@@ -113,6 +116,17 @@ async function manejar(req: Request, env: Env): Promise<Response> {
         .run();
       const rev = await (await orquestador(env, rid)).iniciar({ revision_id: rid, proyecto_id: id, version_id, creado_por: usuario });
       return json(rev, 201);
+    }
+  }
+
+  if (a === "estudios" && m === "GET" && !b) {
+    const estudios = new RegistroEstudios(env.DB);
+    if (!id) return json(await estudios.listar());
+    try {
+      return json(await estudios.detalle(id));
+    } catch (e) {
+      if (e instanceof ErrorDecision) throw new ErrorHttp(404, "El estudio no existe");
+      throw e;
     }
   }
 

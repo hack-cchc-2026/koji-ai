@@ -251,6 +251,13 @@ con `deepseek-v4.1-flash`, orquestador con `kimi-k3.1-pro` y lo que espera una t
 `glm-5.3-flash`. En local corre en el puerto 8789 y comparte la D1 local de `koji-ai-files`
 (`--persist-to`).
 
+## Estudio de proyectos de una empresa
+
+El agente revisa las carpetas de proyectos de una persona (desde Claude Code en su computador, con
+el conector MCP de Koji y la rutina `estudiar_proyectos`), evalúa la calidad de los datos y concluye
+con evidencia cómo revisa cada disciplina y cómo decide el coordinador. Cada paso se ve en vivo en
+`/estudios/<id>`. Detalle y pasos en [backend/mcp/README.md](backend/mcp/README.md#estudio-de-proyectos-de-una-empresa).
+
 ## Base de datos (D1)
 
 `make infra` crea la base `koji-ai-db` si no existe y `make migrate` aplica

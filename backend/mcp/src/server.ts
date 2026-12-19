@@ -2,10 +2,17 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { ClienteArchivos } from "./archivos";
 import { registrarCargarConocimientoAgente } from "./tools/cargar_conocimiento_agente";
 import { RegistroDecisiones } from "./decisiones";
+import { RegistroEstudios } from "./estudios";
+import { registrarEstudiarProyectos } from "./prompts/estudiar_proyectos";
 import type { Env } from "./tools/comun";
 import { registrarCompararVersiones } from "./tools/comparar_versiones";
 import { registrarCubicacion } from "./tools/cubicacion";
 import { registrarDetectChoques } from "./tools/detect_choques";
+import { registrarEstudioAvance } from "./tools/estudio_avance";
+import { registrarEstudioConcluir } from "./tools/estudio_concluir";
+import { registrarEstudioIniciar } from "./tools/estudio_iniciar";
+import { registrarEstudioRegistrarCasos } from "./tools/estudio_registrar_casos";
+import { registrarEstudioRegistrarProyecto } from "./tools/estudio_registrar_proyecto";
 import { registrarReadDecisiones } from "./tools/read_decisiones";
 import { registrarReadArticulo } from "./tools/read_articulo";
 import { registrarReadEntidades } from "./tools/read_entidades";
@@ -33,6 +40,8 @@ const INSTRUCCIONES = `koji-ai: herramientas sobre los planos y normas de proyec
   resolver un choque como especialista, búscalos con read_normas y cita el criterio.
 - Decisiones: antes de proponer o decidir sobre un choque, lee read_decisiones del proyecto y respeta
   sus restricciones. Cuando el coordinador confirme qué queda, guárdalo con registrar_decision.
+- Estudio de los proyectos de una empresa (carpetas en el computador de la persona): sigue la rutina
+  del prompt estudiar_proyectos y registra cada paso con las tools estudio_*.
 Si una tool responde que no está implementada, dilo y no inventes el resultado.`;
 
 /**
@@ -54,5 +63,12 @@ export function crearServidor(env: Env, correo: string | null = null): McpServer
   const decisiones = new RegistroDecisiones(env.DB);
   registrarReadDecisiones(server, decisiones);
   registrarRegistrarDecision(server, decisiones, correo ?? "local");
+  const estudios = new RegistroEstudios(env.DB);
+  registrarEstudioIniciar(server, estudios, correo ?? "local", env.WEB_URL);
+  registrarEstudioAvance(server, estudios);
+  registrarEstudioRegistrarProyecto(server, estudios);
+  registrarEstudioRegistrarCasos(server, estudios);
+  registrarEstudioConcluir(server, estudios);
+  registrarEstudiarProyectos(server);
   return server;
 }
