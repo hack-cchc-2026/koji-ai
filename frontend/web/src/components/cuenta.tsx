@@ -9,21 +9,21 @@ export function Cuenta() {
   const nombre = yo.nombre ?? yo.correo;
 
   return (
-    <div className="flex items-center gap-3 text-sm">
-      <span className="grid size-7 place-items-center rounded-full bg-acento-100 text-xs font-semibold text-acento-800" aria-hidden>
+    <div className="flex items-center gap-3 text-cuerpo">
+      <span className="grid size-7 place-items-center rounded-full bg-acento-fondo text-meta font-semibold text-acento" aria-hidden>
         {nombre.slice(0, 1).toUpperCase()}
       </span>
       <div className="hidden leading-tight md:block">
-        <p className="font-medium text-neutro-900">{nombre}</p>
-        <p className="text-[11px] text-neutro-500">{yo.correo}</p>
+        <p className="font-medium text-texto">{nombre}</p>
+        <p className="text-rotulo text-texto-2">{yo.correo}</p>
       </div>
       {/* Enlaces <a> y no <Link>: son páginas del Worker, no de Next. */}
       {yo.rol === "admin" && (
-        <a href="/admin" className="rounded-md px-2 py-1 text-neutro-600 hover:bg-neutro-100 hover:text-neutro-900">
+        <a href="/admin" className="px-2 py-1 text-texto-2 hover:bg-superficie-2 hover:text-texto">
           Usuarios
         </a>
       )}
-      <a href="/salir" className="rounded-md px-2 py-1 text-neutro-600 hover:bg-neutro-100 hover:text-neutro-900">
+      <a href="/salir" className="px-2 py-1 text-texto-2 hover:bg-superficie-2 hover:text-texto">
         Salir
       </a>
     </div>

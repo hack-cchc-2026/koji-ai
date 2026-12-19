@@ -41,7 +41,7 @@ export function VistaProyecto({ pid }: { pid: string }) {
 
   if (error) {
     return (
-      <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-6 sm:px-6">
+      <main className="mx-auto w-full max-w-pagina flex-1 px-4 py-6 sm:px-6">
         <MensajeError error={error} />
       </main>
     );
@@ -58,13 +58,13 @@ export function VistaProyecto({ pid }: { pid: string }) {
   for (const t of cola.data ?? []) if (t.posicion != null) posiciones.set(t.version.id, t.posicion);
 
   return (
-    <main className="mx-auto w-full max-w-[1400px] flex-1 space-y-5 px-4 py-6 sm:px-6">
+    <main className="mx-auto w-full max-w-pagina flex-1 space-y-5 px-4 py-6 sm:px-6">
       <div className="space-y-1">
         <Migas items={[{ texto: "Proyectos", href: "/" }, { texto: proyecto?.nombre ?? "…" }]} />
-        <h1 className="text-2xl font-semibold tracking-tight text-neutro-900">{proyecto?.nombre ?? "Cargando proyecto…"}</h1>
-        {proyecto?.descripcion && <p className="text-sm text-neutro-500">{proyecto.descripcion}</p>}
+        <h1 className="text-titulo-l font-semibold tracking-tight text-texto">{proyecto?.nombre ?? "Cargando proyecto…"}</h1>
+        {proyecto?.descripcion && <p className="text-cuerpo text-texto-2">{proyecto.descripcion}</p>}
         {proyecto && (
-          <div className="flex flex-wrap gap-x-5 gap-y-1 pt-1 text-sm text-neutro-600">
+          <div className="flex flex-wrap gap-x-5 gap-y-1 pt-1 text-cuerpo text-texto-2">
             <Dato etiqueta="planos" valor={planos.length} />
             <Dato etiqueta="normas" valor={normas.length} />
             <Dato etiqueta="versiones" valor={totalVersiones} />
@@ -78,7 +78,7 @@ export function VistaProyecto({ pid }: { pid: string }) {
           <ZonaSubida pid={pid} documentos={documentos} alSubir={refrescar} />
 
           <Tarjeta>
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutro-200 px-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-borde px-4">
               <div role="tablist" aria-label="Tipo de documento" className="flex gap-4">
                 {(
                   [
@@ -92,16 +92,16 @@ export function VistaProyecto({ pid }: { pid: string }) {
                     aria-selected={pestana === valor}
                     onClick={() => setPestana(valor)}
                     className={cx(
-                      "-mb-px border-b-2 py-2.5 text-sm font-medium",
-                      pestana === valor ? "border-acento-600 text-neutro-900" : "border-transparent text-neutro-500 hover:text-neutro-800",
+                      "-mb-px border-b-2 py-2.5 text-cuerpo font-medium",
+                      pestana === valor ? "border-acento text-texto" : "border-transparent text-texto-2 hover:text-texto",
                     )}
                   >
-                    {texto} <span className="ml-1 font-mono text-xs text-neutro-400">{n}</span>
+                    {texto} <span className="ml-1 font-mono text-meta text-texto-3">{n}</span>
                   </button>
                 ))}
               </div>
               {pestana === "norma" && (
-                <div role="radiogroup" aria-label="Filtrar por alcance" className="flex gap-1 py-2 text-sm">
+                <div role="radiogroup" aria-label="Filtrar por alcance" className="flex gap-1 py-2 text-cuerpo">
                   {(
                     [
                       ["todas", "Todas"],
@@ -115,8 +115,8 @@ export function VistaProyecto({ pid }: { pid: string }) {
                       aria-checked={alcance === valor}
                       onClick={() => setAlcance(valor)}
                       className={cx(
-                        "rounded-md px-2.5 py-1",
-                        alcance === valor ? "bg-neutro-100 font-medium text-neutro-900" : "text-neutro-500 hover:text-neutro-800",
+                        "px-2.5 py-1",
+                        alcance === valor ? "bg-superficie-2 font-medium text-texto" : "text-texto-2 hover:text-texto",
                       )}
                     >
                       {texto}
@@ -126,7 +126,7 @@ export function VistaProyecto({ pid }: { pid: string }) {
               )}
             </div>
             {pestana === "norma" && (
-              <div className="border-b border-neutro-100 p-3">
+              <div className="border-b border-borde p-3">
                 <BusquedaNormas pid={pid} />
               </div>
             )}
@@ -157,7 +157,7 @@ export function VistaProyecto({ pid }: { pid: string }) {
 function Dato({ etiqueta, valor }: { etiqueta: string; valor: number }) {
   return (
     <span className="flex items-baseline gap-1">
-      <span className="font-mono font-medium text-neutro-900">{valor}</span>
+      <span className="font-mono font-medium text-texto">{valor}</span>
       {etiqueta}
     </span>
   );

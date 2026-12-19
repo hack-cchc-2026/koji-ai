@@ -3,15 +3,15 @@ import { cx, EstadoVacio, Tarjeta } from "@/components/ui";
 import { ResumenDiff } from "./resumen-diff";
 
 const FILA = {
-  "+": "bg-ok-50",
-  "-": "bg-peligro-50",
+  "+": "bg-diff-agregado-fondo",
+  "-": "bg-diff-eliminado-fondo",
   " ": "",
 } as const;
 
 const SIGNO = {
-  "+": "text-ok-700",
-  "-": "text-peligro-700",
-  " ": "text-neutro-300",
+  "+": "text-diff-agregado",
+  "-": "text-diff-eliminado",
+  " ": "text-texto-3",
 } as const;
 
 /** Diff unificado al estilo GitHub, agrupado por fragmento (artículo o título). */
@@ -34,14 +34,14 @@ export function DiffNorma({ comp }: { comp: ComparacionNorma }) {
       {comp.bloques.map((b, i) => (
         <Tarjeta key={i} titulo={b.titulo ?? "Sin título"}>
           <div className="overflow-x-auto">
-            <table className="w-full border-collapse font-mono text-[13px] leading-6">
+            <table className="w-full border-collapse font-mono text-meta leading-6">
               <tbody>
                 {b.lineas.map((l, j) => (
                   <tr key={j} className={FILA[l.tipo]}>
-                    <td className="w-12 select-none border-r border-neutro-100 px-2 text-right text-neutro-400">{l.na ?? ""}</td>
-                    <td className="w-12 select-none border-r border-neutro-100 px-2 text-right text-neutro-400">{l.nb ?? ""}</td>
+                    <td className="w-12 select-none border-r border-borde px-2 text-right text-texto-3">{l.na ?? ""}</td>
+                    <td className="w-12 select-none border-r border-borde px-2 text-right text-texto-3">{l.nb ?? ""}</td>
                     <td className={cx("w-6 select-none text-center", SIGNO[l.tipo])}>{l.tipo === " " ? "" : l.tipo === "-" ? "−" : "+"}</td>
-                    <td className="whitespace-pre-wrap break-words pr-3 text-neutro-800">{l.texto}</td>
+                    <td className="whitespace-pre-wrap break-words pr-3 text-texto">{l.texto}</td>
                   </tr>
                 ))}
               </tbody>

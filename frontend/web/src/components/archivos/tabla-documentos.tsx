@@ -24,9 +24,9 @@ export function TablaDocumentos({
 
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[720px] text-sm">
+      <table className="w-full min-w-[720px] text-cuerpo">
         <thead>
-          <tr className="border-b border-neutro-200 text-left text-[11px] font-medium uppercase tracking-wide text-neutro-500">
+          <tr className="border-b border-borde text-left text-rotulo font-medium uppercase tracking-wide text-texto-2">
             <th className="w-[38%] px-4 py-2 font-medium">Nombre</th>
             <th className="px-3 py-2 font-medium">Versión</th>
             <th className="px-3 py-2 font-medium">Estado</th>
@@ -35,7 +35,7 @@ export function TablaDocumentos({
             <th className="px-4 py-2 text-right font-medium">Versiones</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-neutro-100">
+        <tbody className="divide-y divide-borde">
           {documentos.map((d) => {
             const v = d.ultima_version;
             const href = `/proyectos/${pid}/documentos/${d.id}`;
@@ -43,7 +43,7 @@ export function TablaDocumentos({
               <tr
                 key={d.id}
                 onClick={() => router.push(href)}
-                className="cursor-pointer hover:bg-neutro-50"
+                className="cursor-pointer hover:bg-fondo"
               >
                 <td className="max-w-0 px-4 py-2.5">
                   <div className="flex items-center gap-2">
@@ -51,7 +51,7 @@ export function TablaDocumentos({
                     <Link
                       href={href}
                       onClick={(e) => e.stopPropagation()}
-                      className="truncate rounded font-medium text-neutro-900 hover:text-acento-700"
+                      className="truncate font-medium text-texto hover:text-acento"
                       title={d.nombre}
                     >
                       {d.nombre}
@@ -59,7 +59,7 @@ export function TablaDocumentos({
                     {d.alcance && <Insignia>{d.alcance === "general" ? "General" : "Local"}</Insignia>}
                     {v.conflicto && <Insignia tono="ambar">Conflicto</Insignia>}
                   </div>
-                  {v.mensaje && <p className="truncate text-xs text-neutro-500">{v.mensaje}</p>}
+                  {v.mensaje && <p className="truncate text-meta text-texto-2">{v.mensaje}</p>}
                 </td>
                 <td className="px-3 py-2.5">
                   <Version n={v.numero} />
@@ -68,11 +68,11 @@ export function TablaDocumentos({
                   <PildoraEstado estado={v.estado} posicion={posiciones.get(v.id)} titulo={v.error ?? undefined} />
                 </td>
                 <td className="whitespace-nowrap px-3 py-2.5">
-                  <span className="text-neutro-800">{v.subido_por.nombre}</span>{" "}
-                  <span className="text-neutro-400">· {hace(v.subido_en)}</span>
+                  <span className="text-texto">{v.subido_por.nombre}</span>{" "}
+                  <span className="text-texto-3">· {hace(v.subido_en)}</span>
                 </td>
-                <td className="whitespace-nowrap px-3 py-2.5 text-right font-mono text-[13px] text-neutro-600">{formatoBytes(v.tamano)}</td>
-                <td className="px-4 py-2.5 text-right font-mono text-[13px] text-neutro-600">{d.n_versiones}</td>
+                <td className="whitespace-nowrap px-3 py-2.5 text-right font-mono text-meta text-texto-2">{formatoBytes(v.tamano)}</td>
+                <td className="px-4 py-2.5 text-right font-mono text-meta text-texto-2">{d.n_versiones}</td>
               </tr>
             );
           })}

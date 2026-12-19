@@ -21,26 +21,26 @@ export function LineaVersiones({
         return (
           <li key={v.id} className="relative">
             {i < versiones.length - 1 && (
-              <span className="absolute left-[17px] top-5 bottom-[-12px] w-px bg-neutro-200" aria-hidden />
+              <span className="absolute left-[17px] top-5 bottom-[-12px] w-px bg-borde" aria-hidden />
             )}
             <button
               onClick={() => alElegir(v.id)}
               aria-current={activa}
               className={cx(
-                "flex w-full gap-3 rounded-md p-2 text-left",
-                activa ? "bg-acento-50 ring-1 ring-inset ring-acento-200" : "hover:bg-neutro-50",
+                "flex w-full gap-3 p-2 text-left",
+                activa ? "bg-acento-fondo ring-1 ring-inset ring-acento-borde" : "hover:bg-fondo",
               )}
             >
               <span
                 className={cx(
                   "relative z-10 mt-1 size-[11px] shrink-0 rounded-full border-2 ml-1",
-                  activa ? "border-acento-600 bg-acento-600" : "border-neutro-400 bg-superficie",
+                  activa ? "border-acento bg-acento" : "border-borde-fuerte bg-superficie",
                 )}
                 aria-hidden
               />
               <span className="min-w-0 flex-1 space-y-1">
                 <span className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-sm font-semibold text-neutro-900">v{v.numero}</span>
+                  <span className="font-mono text-cuerpo font-semibold text-texto">v{v.numero}</span>
                   <PildoraEstado estado={v.estado} titulo={v.error ?? undefined} />
                   {v.conflicto && (
                     <Insignia tono="ambar">
@@ -48,9 +48,9 @@ export function LineaVersiones({
                     </Insignia>
                   )}
                 </span>
-                <span className="block text-sm text-neutro-800">{v.mensaje || `Versión ${v.numero}`}</span>
-                <span className="block text-xs text-neutro-500">
-                  <span className="font-medium text-neutro-700">{v.subido_por.nombre}</span> ·{" "}
+                <span className="block text-cuerpo text-texto">{v.mensaje || `Versión ${v.numero}`}</span>
+                <span className="block text-meta text-texto-2">
+                  <span className="font-medium text-texto">{v.subido_por.nombre}</span> ·{" "}
                   <time dateTime={v.subido_en} title={fecha(v.subido_en)}>
                     {hace(v.subido_en)}
                   </time>{" "}
@@ -59,7 +59,7 @@ export function LineaVersiones({
                     {v.sha256.slice(0, 7)}
                   </span>
                 </span>
-                {v.estado === "error" && v.error && <span className="block text-xs text-peligro-700">{v.error}</span>}
+                {v.estado === "error" && v.error && <span className="block text-meta text-peligro">{v.error}</span>}
               </span>
             </button>
           </li>

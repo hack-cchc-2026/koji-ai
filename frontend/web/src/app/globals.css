@@ -1,97 +1,114 @@
 @import "tailwindcss";
 
 /*
- * Tokens de diseño. Todo el color, la tipografía y los radios de la interfaz salen de aquí:
- * para cambiar el estilo se editan estas variables, no los componentes.
+ * Tokens de diseño en dos capas (ver DESIGN.md, "Gobierno del sistema"):
  *
- * Escalas de color (50 → 900), usadas como clases de Tailwind: bg-neutro-50, text-acento-700…
- *   neutro   grises de la interfaz (fondos, bordes, texto)
- *   acento   color de acción y selección
- *   ok       listo / agregado (diff)
- *   peligro  error / eliminado (diff)
- *   aviso    conflicto / modificado (diff)
+ * 1. Primitivos (:root, --p-*): la paleta cruda. NO generan clases de Tailwind,
+ *    así que un componente no puede usarlos por error.
+ * 2. Semánticos (@theme, --color-*, --text-*): nombrados por uso. Son las únicas
+ *    clases de color y tamaño que existen: bg-superficie, text-texto-2, border-borde…
+ *
+ * Para cambiar el estilo se edita la capa 1 o el mapeo de la capa 2, nunca los componentes.
  */
+:root {
+  /* carbón → papel */
+  --p-carbon-0: #0b0d10;
+  --p-carbon-1: #101317;
+  --p-carbon-2: #15191e;
+  --p-carbon-3: #1c2127;
+  --p-carbon-4: #242a31;
+  --p-carbon-5: #363d46;
+  --p-papel-3: #8f8b83;
+  --p-papel-2: #aaa69d;
+  --p-papel-1: #bdb9b0;
+  --p-papel-0: #ece8df;
+  /* menta: único acento */
+  --p-menta: #8fe3c8;
+  --p-menta-fondo: #13201d;
+  --p-menta-borde: #2a4a41;
+  /* coral: error y choque grave */
+  --p-coral: #f2777a;
+  --p-coral-fondo: #24161a;
+  --p-coral-borde: #5a2a30;
+  /* naranjo Okabe-Ito: conflicto y eliminado */
+  --p-naranjo: #e69f00;
+  --p-naranjo-fondo: #231c10;
+  --p-naranjo-borde: #7a5a1c;
+  /* Okabe-Ito para diferencias */
+  --p-celeste: #56b4e9;
+  --p-rosado: #cc79a7;
+  --p-gris-diff: #5c636c;
+}
+
 @theme {
-  /*
-   * Dirección "Cajetín instrumental" (ver DESIGN.md): oscuro, papel cálido, un solo acento.
-   * Las escalas se invirtieron para el modo oscuro: 50 es lo más profundo y 900 lo más claro,
-   * así las clases existentes (bg-neutro-50, text-neutro-900…) siguen teniendo sentido.
-   */
-  /* neutro: carbón → papel */
-  --color-neutro-50: #101317;
-  --color-neutro-100: #1c2127;
-  --color-neutro-200: #242a31;
-  --color-neutro-300: #363d46;
-  --color-neutro-400: #8f8b83;
-  --color-neutro-500: #aaa69d;
-  --color-neutro-600: #bdb9b0;
-  --color-neutro-700: #d4d0c7;
-  --color-neutro-800: #e2ded5;
-  --color-neutro-900: #ece8df;
-  /* acento: menta. Solo para selección, foco y lo que está en vivo */
-  --color-acento-50: #13201d;
-  --color-acento-100: #1a2c27;
-  --color-acento-200: #2a4a41;
-  --color-acento-300: #4f8a78;
-  --color-acento-400: #7cc9b1;
-  --color-acento-500: #8fe3c8;
-  --color-acento-600: #8fe3c8;
-  --color-acento-700: #a8ead4;
-  --color-acento-800: #c2f1e1;
-  --color-acento-900: #dcf7ee;
-  /* ok: listo */
-  --color-ok-50: #13201d;
-  --color-ok-100: #1a2c27;
-  --color-ok-200: #2a4a41;
-  --color-ok-300: #4f8a78;
-  --color-ok-400: #7cc9b1;
-  --color-ok-500: #8fe3c8;
-  --color-ok-600: #8fe3c8;
-  --color-ok-700: #a8ead4;
-  --color-ok-800: #c2f1e1;
-  --color-ok-900: #dcf7ee;
-  /* peligro: error y choque grave */
-  --color-peligro-50: #24161a;
-  --color-peligro-100: #2f1a1f;
-  --color-peligro-200: #5a2a30;
-  --color-peligro-300: #8a3c43;
-  --color-peligro-400: #f2777a;
-  --color-peligro-500: #f2777a;
-  --color-peligro-600: #f2777a;
-  --color-peligro-700: #f59a9c;
-  --color-peligro-800: #f8b4b5;
-  --color-peligro-900: #fbd3d3;
-  /* aviso: conflicto */
-  --color-aviso-50: #231c10;
-  --color-aviso-100: #2e2312;
-  --color-aviso-200: #4d3a15;
-  --color-aviso-300: #7a5a1c;
-  --color-aviso-400: #c98c12;
-  --color-aviso-500: #e69f00;
-  --color-aviso-600: #e69f00;
-  --color-aviso-700: #f0b840;
-  --color-aviso-800: #f5c862;
-  --color-aviso-900: #f8d78a;
+  /* Se apagan los colores, tamaños y radios por defecto de Tailwind:
+     solo existen los del sistema. */
+  --color-*: initial;
+  --text-*: initial;
+  --radius-*: initial;
 
-  /* Superficies */
-  --color-lienzo: #0b0d10;
-  --color-fondo: var(--color-neutro-50);
-  --color-superficie: #15191e;
-  --color-texto: var(--color-neutro-900);
-  --color-sobre-acento: #0b0d10;
+  --color-transparent: transparent;
+  --color-current: currentColor;
 
-  /* Diferencias entre versiones: Okabe-Ito, aptos para daltónicos.
-     Deben coincidir con el SVG que genera el backend (backend/files/src/comparar.ts). */
-  --color-diff-agregado: #56b4e9;
-  --color-diff-eliminado: #e69f00;
-  --color-diff-modificado: #cc79a7;
-  --color-diff-sin-cambio: #5c636c;
+  /* Superficies, de más profunda a más alta */
+  --color-lienzo: var(--p-carbon-0);       /* fondo del plano */
+  --color-fondo: var(--p-carbon-1);        /* fondo de página */
+  --color-superficie: var(--p-carbon-2);   /* paneles y tarjetas */
+  --color-superficie-2: var(--p-carbon-3); /* hover, fila elevada */
 
-  /* Esquinas rectas: es una lámina, no una app de consumo */
-  --radius-sm: 0;
-  --radius-md: 0;
-  --radius-lg: 0;
-  --radius: 0;
+  /* Bordes */
+  --color-borde: var(--p-carbon-4);
+  --color-borde-fuerte: var(--p-carbon-5);
+
+  /* Texto */
+  --color-texto: var(--p-papel-0);         /* principal */
+  --color-texto-2: var(--p-papel-2);       /* secundario */
+  --color-texto-3: var(--p-papel-3);       /* rótulos y tenue */
+  --color-sobre-claro: var(--p-carbon-0);  /* texto sobre botón primario o acento */
+
+  /* Acento: solo selección, foco y lo que está en vivo */
+  --color-acento: var(--p-menta);
+  --color-acento-fondo: var(--p-menta-fondo);
+  --color-acento-borde: var(--p-menta-borde);
+
+  /* Estados */
+  --color-ok: var(--p-menta);
+  --color-ok-fondo: var(--p-menta-fondo);
+  --color-ok-borde: var(--p-menta-borde);
+  --color-peligro: var(--p-coral);
+  --color-peligro-fondo: var(--p-coral-fondo);
+  --color-peligro-borde: var(--p-coral-borde);
+  --color-aviso: var(--p-naranjo);
+  --color-aviso-fondo: var(--p-naranjo-fondo);
+  --color-aviso-borde: var(--p-naranjo-borde);
+
+  /* Diferencias entre versiones. Deben coincidir con backend/files/src/comparar.ts */
+  --color-diff-agregado: var(--p-celeste);
+  --color-diff-eliminado: var(--p-naranjo);
+  --color-diff-modificado: var(--p-rosado);
+  --color-diff-sin-cambio: var(--p-gris-diff);
+  /* fondos tenues para líneas de texto que cambiaron */
+  --color-diff-agregado-fondo: color-mix(in oklab, var(--p-celeste) 12%, var(--p-carbon-1));
+  --color-diff-eliminado-fondo: color-mix(in oklab, var(--p-naranjo) 12%, var(--p-carbon-1));
+
+  /* Escala tipográfica: 11 · 13 · 15 · 18 · 22 · 28 · 36 */
+  --text-rotulo: 11px;
+  --text-rotulo--line-height: 1.3;
+  --text-meta: 13px;
+  --text-meta--line-height: 1.45;
+  --text-cuerpo: 15px;
+  --text-cuerpo--line-height: 1.55;
+  --text-titulo-s: 18px;
+  --text-titulo-s--line-height: 1.3;
+  --text-titulo: 22px;
+  --text-titulo--line-height: 1.2;
+  --text-titulo-l: 28px;
+  --text-titulo-l--line-height: 1.12;
+  --text-display: 36px;
+  --text-display--line-height: 1.05;
+
+  /* Ancho de página */
+  --container-pagina: 1400px;
 }
 
 @theme inline {
@@ -111,15 +128,14 @@ body {
 
 /* Foco de teclado siempre visible. */
 :focus-visible {
-  outline: 2px solid var(--color-acento-600);
+  outline: 2px solid var(--color-acento);
   outline-offset: 2px;
 }
 
 mark {
-  background: var(--color-aviso-200);
+  background: var(--color-aviso-borde);
   color: inherit;
-  border-radius: var(--radius-sm);
-  padding: 0 1px;
+    padding: 0 1px;
 }
 
 @keyframes brillo {
@@ -127,7 +143,7 @@ mark {
   100% { background-position: -100% 0; }
 }
 .esqueleto {
-  background: linear-gradient(90deg, var(--color-neutro-200) 25%, var(--color-neutro-100) 50%, var(--color-neutro-200) 75%);
+  background: linear-gradient(90deg, var(--color-borde) 25%, var(--color-superficie-2) 50%, var(--color-borde) 75%);
   background-size: 200% 100%;
   animation: brillo 1.4s linear infinite;
 }
@@ -139,12 +155,12 @@ mark {
 
 /* Rótulo de cajetín: mayúsculas condensadas y espaciadas. */
 .rotulo {
-  font-size: 11px;
+  font-size: var(--text-rotulo);
   font-weight: 500;
   font-stretch: 75%;
   letter-spacing: 0.09em;
   text-transform: uppercase;
-  color: var(--color-neutro-400);
+  color: var(--color-texto-3);
 }
 
 /* Lienzo del plano: grilla fina con cruces de registro cada 4 celdas (96 px). */
@@ -165,7 +181,7 @@ mark {
 .registro::after {
   content: "";
   position: absolute;
-  background: var(--color-neutro-500);
+  background: var(--color-texto-2);
 }
 .registro::before { left: 6px; top: 0; width: 1px; height: 13px; }
 .registro::after { top: 6px; left: 0; height: 1px; width: 13px; }
@@ -178,7 +194,7 @@ mark {
   height: 19px;
   padding-bottom: 1px;
   clip-path: polygon(50% 0, 100% 100%, 0 100%);
-  background: var(--color-neutro-600);
+  background: var(--p-papel-1);
   color: var(--color-lienzo);
   font: 700 10px/1 var(--font-mono);
 }

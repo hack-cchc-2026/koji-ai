@@ -17,8 +17,8 @@ export function ListaProyectos() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-neutro-900">Proyectos</h1>
-          <p className="mt-1 text-sm text-neutro-500">
+          <h1 className="text-titulo-l font-semibold tracking-tight text-texto">Proyectos</h1>
+          <p className="mt-1 text-cuerpo text-texto-2">
             Planos y normativa de cada obra, con historial de versiones y listos para el agente.
           </p>
         </div>
@@ -40,29 +40,29 @@ export function ListaProyectos() {
           </EstadoVacio>
         )}
         {data && data.length > 0 && (
-          <ul className="divide-y divide-neutro-100">
+          <ul className="divide-y divide-borde">
             {data.map((p) => (
               <li key={p.id}>
                 <Link
                   href={`/proyectos/${p.id}`}
-                  className="group flex flex-wrap items-center gap-x-6 gap-y-1 px-4 py-3 hover:bg-neutro-50 focus-visible:bg-neutro-50"
+                  className="group flex flex-wrap items-center gap-x-6 gap-y-1 px-4 py-3 hover:bg-fondo focus-visible:bg-fondo"
                 >
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-medium text-neutro-900 group-hover:text-acento-700">{p.nombre}</p>
-                    <p className="truncate text-sm text-neutro-500">{p.descripcion || "Sin descripción"}</p>
+                    <p className="truncate font-medium text-texto group-hover:text-acento">{p.nombre}</p>
+                    <p className="truncate text-cuerpo text-texto-2">{p.descripcion || "Sin descripción"}</p>
                   </div>
-                  <dl className="flex gap-5 text-sm">
+                  <dl className="flex gap-5 text-cuerpo">
                     <div className="text-right">
-                      <dt className="text-[11px] uppercase tracking-wide text-neutro-400">Planos</dt>
-                      <dd className="font-mono text-neutro-900">{p.n_planos}</dd>
+                      <dt className="text-rotulo uppercase tracking-wide text-texto-3">Planos</dt>
+                      <dd className="font-mono text-texto">{p.n_planos}</dd>
                     </div>
                     <div className="text-right">
-                      <dt className="text-[11px] uppercase tracking-wide text-neutro-400">Normas</dt>
-                      <dd className="font-mono text-neutro-900">{p.n_normas}</dd>
+                      <dt className="text-rotulo uppercase tracking-wide text-texto-3">Normas</dt>
+                      <dd className="font-mono text-texto">{p.n_normas}</dd>
                     </div>
                     <div className="w-32 text-right">
-                      <dt className="text-[11px] uppercase tracking-wide text-neutro-400">Actualizado</dt>
-                      <dd className="text-neutro-600">{hace(p.actualizado_en)}</dd>
+                      <dt className="text-rotulo uppercase tracking-wide text-texto-3">Actualizado</dt>
+                      <dd className="text-texto-2">{hace(p.actualizado_en)}</dd>
                     </div>
                   </dl>
                 </Link>
@@ -101,8 +101,8 @@ function FormularioProyecto({ alCerrar }: { alCerrar: () => void }) {
   return (
     <Tarjeta titulo="Nuevo proyecto">
       <form onSubmit={enviar} className="grid gap-3 p-4 sm:grid-cols-[1fr_1.5fr_auto] sm:items-end">
-        <label className="block text-sm">
-          <span className="mb-1 block font-medium text-neutro-700">Nombre</span>
+        <label className="block text-cuerpo">
+          <span className="mb-1 block font-medium text-texto">Nombre</span>
           <input
             autoFocus
             required
@@ -112,9 +112,9 @@ function FormularioProyecto({ alCerrar }: { alCerrar: () => void }) {
             className={campo}
           />
         </label>
-        <label className="block text-sm">
-          <span className="mb-1 block font-medium text-neutro-700">
-            Descripción <span className="font-normal text-neutro-400">(opcional)</span>
+        <label className="block text-cuerpo">
+          <span className="mb-1 block font-medium text-texto">
+            Descripción <span className="font-normal text-texto-3">(opcional)</span>
           </span>
           <input
             value={descripcion}

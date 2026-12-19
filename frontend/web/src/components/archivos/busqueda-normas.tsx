@@ -36,7 +36,7 @@ export function BusquedaNormas({ pid }: { pid: string }) {
     <div className="space-y-2">
       <label className="relative block">
         <span className="sr-only">Buscar en la normativa</span>
-        <svg viewBox="0 0 16 16" className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-neutro-400" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
+        <svg viewBox="0 0 16 16" className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-texto-3" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
           <circle cx="7" cy="7" r="4.5" />
           <path d="M10.5 10.5L14 14" />
         </svg>
@@ -49,28 +49,28 @@ export function BusquedaNormas({ pid }: { pid: string }) {
         />
       </label>
       {activa && (
-        <div className="rounded-md border border-neutro-200 bg-neutro-50">
+        <div className="border border-borde bg-fondo">
           {error && <MensajeError error={error} className="m-2" />}
-          {isLoading && !data && <p className="px-3 py-2 text-sm text-neutro-500">Buscando…</p>}
+          {isLoading && !data && <p className="px-3 py-2 text-cuerpo text-texto-2">Buscando…</p>}
           {data && data.length === 0 && (
-            <p className="px-3 py-2 text-sm text-neutro-500">
+            <p className="px-3 py-2 text-cuerpo text-texto-2">
               Sin resultados para “{q.trim()}”. Solo se busca en normas ya procesadas.
             </p>
           )}
           {data && data.length > 0 && (
-            <ul className="max-h-80 divide-y divide-neutro-200 overflow-y-auto">
+            <ul className="max-h-80 divide-y divide-borde overflow-y-auto">
               {data.map((r, i) => (
                 <li key={`${r.documento.id}-${r.fragmento.orden}-${i}`} className="px-3 py-2">
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <Link href={`/proyectos/${pid}/documentos/${r.documento.id}`} className="font-medium text-neutro-900 hover:text-acento-700 hover:underline">
+                  <div className="flex flex-wrap items-center gap-2 text-meta">
+                    <Link href={`/proyectos/${pid}/documentos/${r.documento.id}`} className="font-medium text-texto hover:text-acento hover:underline">
                       {r.documento.nombre}
                     </Link>
-                    <span className="font-mono text-neutro-500">v{r.version}</span>
+                    <span className="font-mono text-texto-2">v{r.version}</span>
                     <Insignia>{r.documento.alcance === "general" ? "General" : "Local"}</Insignia>
-                    {r.fragmento.titulo && <span className="text-neutro-600">{r.fragmento.titulo}</span>}
-                    {r.fragmento.pagina != null && <span className="font-mono text-neutro-400">p. {r.fragmento.pagina}</span>}
+                    {r.fragmento.titulo && <span className="text-texto-2">{r.fragmento.titulo}</span>}
+                    {r.fragmento.pagina != null && <span className="font-mono text-texto-3">p. {r.fragmento.pagina}</span>}
                   </div>
-                  <p className="mt-1 text-sm leading-relaxed text-neutro-700">
+                  <p className="mt-1 text-cuerpo leading-relaxed text-texto">
                     <Extracto texto={r.extracto} />
                   </p>
                 </li>

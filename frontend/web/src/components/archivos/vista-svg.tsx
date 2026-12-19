@@ -20,7 +20,7 @@ export function VistaSvg({ src, alt }: { src: string; alt: string }) {
   };
 
   return (
-    <div className="lienzo relative overflow-hidden border border-neutro-200">
+    <div className="lienzo relative overflow-hidden border border-borde">
       <div
         className="h-[420px] cursor-grab touch-none select-none active:cursor-grabbing sm:h-[520px]"
         onPointerDown={(e) => {
@@ -45,15 +45,15 @@ export function VistaSvg({ src, alt }: { src: string; alt: string }) {
       <span className="registro right-2 top-2" aria-hidden />
       <span className="registro bottom-2 left-2" aria-hidden />
       <span className="registro bottom-2 right-2" aria-hidden />
-      <p className="pointer-events-none absolute left-7 top-2 font-mono text-xs leading-relaxed text-neutro-400">
-        <span className="text-neutro-600">{alt}</span>
+      <p className="pointer-events-none absolute left-7 top-2 font-mono text-meta leading-relaxed text-texto-3">
+        <span className="text-texto-2">{alt}</span>
       </p>
-      <div className="absolute right-7 top-2 flex gap-px border border-neutro-200 bg-superficie">
+      <div className="absolute right-7 top-2 flex gap-px border border-borde bg-superficie">
         <button className={boton.fantasma} onClick={() => acercar(1.4)} aria-label="Acercar">+</button>
         <button className={boton.fantasma} onClick={() => acercar(1 / 1.4)} aria-label="Alejar">−</button>
         <button className={boton.fantasma} onClick={reiniciar}>Ajustar</button>
       </div>
-      <p className="pointer-events-none absolute bottom-2 right-7 text-right font-mono text-xs text-neutro-400">
+      <p className="pointer-events-none absolute bottom-2 right-7 text-right font-mono text-meta text-texto-3">
         ZOOM {Math.round(zoom * 100)} % · arrastra para mover
       </p>
     </div>

@@ -31,7 +31,7 @@ export function BotonReprocesar({ version, alEncolar }: { version: Version; alEn
 
   return (
     <span className="flex items-center gap-2">
-      {error && <span className="text-xs text-peligro-700">{error}</span>}
+      {error && <span className="text-meta text-peligro">{error}</span>}
       <button
         type="button"
         onClick={reprocesar}
