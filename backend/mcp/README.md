@@ -92,7 +92,7 @@ Cómo correrlo en el computador de la persona, con Claude Code (su cuenta de Koj
 habilitada por un admin):
 
 ```bash
-claude mcp add --transport http koji https://koji-ai-mcp.andres-seba-ai.workers.dev/mcp
+claude mcp add --transport http koji https://mcp.muzubi.win/mcp
 ```
 
 Dentro de `claude`, abrir la carpeta de proyectos (o agregarla con `/add-dir`), conectar con `/mcp`

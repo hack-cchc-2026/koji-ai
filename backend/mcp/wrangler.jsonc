@@ -27,6 +27,6 @@
     { "binding": "AGENTES", "service": "koji-ai-agentes" }
   ],
   // Web de Koji: la tool estudio_iniciar da el enlace a /estudios/<id>. En local, bun run dev la cambia.
-  "vars": { "WEB_URL": "https://koji-ai-web.andres-seba-ai.workers.dev" },
+  "vars": { "WEB_URL": "https://muzubi.win" },
   "observability": { "enabled": true }
 }
