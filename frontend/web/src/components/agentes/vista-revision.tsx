@@ -6,10 +6,10 @@ import dynamic from "next/dynamic";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { detenerRevision, enCurso, NOMBRE, urlIfc } from "@/api/agentes";
-import type { Autor, Observacion, Postura, Revision, Rol } from "@/api/agentes-tipos";
+import type { Autor, Observacion, Revision, Rol } from "@/api/agentes-tipos";
 import type { Documento, PlanoExtraccion } from "@/api/archivos-tipos";
 import { useContextos, useRevision } from "@/hooks/use-agentes";
-import { useBusquedaNormas, useExtraccion, useProyecto } from "@/hooks/use-archivos";
+import { useExtraccion, useProyecto } from "@/hooks/use-archivos";
 import { hace, numero } from "@/lib/formato";
 import { DUR, EASE, movimientoReducido } from "@/lib/movimiento";
 import { PLANO_EJEMPLO, REVISION_EJEMPLO } from "@/lib/revision-ejemplo";
@@ -17,9 +17,11 @@ import { colorAci, LienzoCad } from "@/components/archivos/lienzo-cad";
 import { Migas } from "@/components/archivos/migas";
 import { unidadesReales } from "@/components/archivos/panel-agente";
 import { boton, cx, FilasEsqueleto, MensajeError, Tarjeta } from "@/components/ui";
-import { COLOR, PildoraRevision, SEVERIDAD } from "./estado";
-import { CapaAgentes, Hilo, LineaTiempo, Mesa, POSTURA, TarjetaContexto, TINTA, useReproduccion } from "./mesa-revision";
-import { armarLinea, type Linea } from "./reproduccion";
+import { PildoraRevision, SEVERIDAD } from "./estado";
+import { CapaAgentes, Hilo, LineaTiempo, Mesa, TarjetaContexto, TINTA, useReproduccion } from "./mesa-revision";
+import { Cifras, InformeDetalle } from "./informe";
+import { exportarCsv, TarjetaObservacion, useEstadosSimulados } from "./observaciones";
+import { armarLinea, hastaAhora, ORDEN_GRAVEDAD } from "./reproduccion";
 
 // three y web-ifc solo se descargan al abrir una revisión terminada.
 const VisorIfc = dynamic(() => import("./visor-ifc").then((m) => m.VisorIfc), {
@@ -66,6 +68,8 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener }: {
   const vivo = enCurso(rev.estado);
   const linea = useMemo(() => armarLinea(rev), [rev]);
   const r = useReproduccion(linea, vivo);
+  // Lo que ya pasó en el instante actual: una sola vez por cuadro, para cifras e informe.
+  const ahora = useMemo(() => hastaAhora(rev, linea, r.t), [rev, linea, r.t]);
   const [grande, setGrande] = useState<"plano" | "mesa">("plano");
   // Con el plano en grande, la mesa chica se puede plegar a su barra para despejar el plano.
   // Parte plegada para no tapar el plano; se abre sola al reproducir.
@@ -109,10 +113,9 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener }: {
   }, [r]);
 
   const aparecidas = rev.observaciones.filter((o) => linea.pasos.some((p) => p.obs?.id === o.id && p.m.tipo === "observacion" && p.t <= r.t));
-  const ORDEN = { alta: 0, media: 1, baja: 2 } as const;
   const visibles = aparecidas
     .filter((o) => (!filtro || o.rol === filtro) && (!severidad || o.severidad === severidad))
-    .sort((a, b) => ORDEN[a.severidad] - ORDEN[b.severidad]);
+    .sort((a, b) => ORDEN_GRAVEDAD[a.severidad] - ORDEN_GRAVEDAD[b.severidad]);
   const porSeveridad = { alta: 0, media: 0, baja: 0 };
   for (const o of aparecidas) porSeveridad[o.severidad]++;
 
@@ -196,7 +199,7 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener }: {
       </div>
 
       {/* El informe se arma mientras los agentes trabajan: las cifras suben con la reproducción */}
-      <Cifras rev={rev} linea={linea} t={r.t} alReproducir={() => verComoLlegaron()} jugando={r.jugando} />
+      <Cifras ahora={ahora} alReproducir={() => verComoLlegaron()} jugando={r.jugando} />
 
       <div className="flex items-baseline justify-between gap-3">
         <h2 className="rotulo">Cómo llegaron a esto · los agentes sobre el plano</h2>
@@ -327,7 +330,7 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener }: {
         Tiempo comprimido: cada mensaje ocupa lo mismo, en el orden real. Espacio reproduce o pausa · flechas en la línea de tiempo avanzan de mensaje en mensaje · clic en un mensaje para ir a ese momento.
       </p>
 
-      <InformeDetalle rev={rev} linea={linea} t={r.t} estados={estados} alVer={verComoLlegaron} pid={pid} abierta={traza} setAbierta={setTraza}
+      <InformeDetalle ahora={ahora} rev={rev} linea={linea} t={r.t} estados={estados} alVer={verComoLlegaron} pid={pid} abierta={traza} setAbierta={setTraza}
         plano={`${rev.plano}${vPlano ? ` v${vPlano}` : ""}`}
         alIr={(t) => { escena.current?.scrollIntoView({ block: "center", behavior: movimientoReducido() ? "auto" : "smooth" }); r.pausar(); r.ir(t); }} />
 
@@ -340,10 +343,6 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener }: {
 
     </main>
   );
-}
-
-function Punto({ autor, className }: { autor: Autor; className?: string }) {
-  return <span className={cx("inline-block size-2 shrink-0 rounded-full", COLOR[autor], className)} aria-hidden />;
 }
 
 function Cuenta({ hasta }: { hasta: string }) {
@@ -360,463 +359,9 @@ function Cuenta({ hasta }: { hasta: string }) {
   );
 }
 
-function TarjetaObservacion({ o, activa, t, linea, alElegir, estado, alCambiarEstado, pid, alVerTraza }: {
-  o: Observacion; activa: boolean; t: number; linea: Linea; alElegir: () => void; estado: EstadoObs; alCambiarEstado: (e: EstadoObs) => void;
-  pid: string; alVerTraza: () => void;
-}) {
-  const fila = useRef<HTMLLIElement>(null);
-  useEffect(() => {
-    if (activa) fila.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }, [activa]);
-  // En la reproducción, una respuesta aparece cuando llega su mensaje.
-  const respuestas = o.respuestas.filter((x) => linea.pasos.some((p) => p.m.tipo === "respuesta" && p.obs?.id === o.id && p.m.de === x.rol && p.t <= t));
-  return (
-    <li ref={fila} onClick={alElegir} className={cx("cursor-pointer space-y-1.5 border-l-2 px-4 py-3", activa ? "border-acento bg-acento-fondo" : "border-transparent hover:bg-superficie-2")}>
-      <div className="flex flex-wrap items-center gap-2">
-        <Punto autor={o.rol} />
-        <span className="font-mono text-meta text-texto-3">{o.id}</span>
-        <span className={cx("px-1.5 py-0.5 font-mono text-rotulo font-medium uppercase ring-1 ring-inset", SEVERIDAD[o.severidad])}>{o.severidad}</span>
-        {o.ubicacion?.recinto && <span className="text-meta text-texto-2">{o.ubicacion.recinto}</span>}
-      </div>
-      <p className="text-cuerpo font-semibold text-texto">{o.titulo}</p>
-      <p className="max-w-prose text-cuerpo text-texto-2">{o.detalle}</p>
-      {o.norma && <p className="text-meta text-texto-2">Norma: <NormaCitada pid={pid} norma={o.norma} /></p>}
-      {o.respuestas.length === 0 && t >= linea.dur - 0.01 && <SinContraste />}
-      {o.decision && (
-        <p className="flex items-center gap-2 text-meta text-texto-2">
-          <span className="rotulo border border-borde-fuerte px-1.5 py-px text-texto">Decisión del coordinador</span>
-          <span className="font-mono">{o.decision}</span>
-        </p>
-      )}
-      {respuestas.length > 0 && (
-        <ul className="mt-1 space-y-1 border-l border-borde-fuerte pl-3">
-          {respuestas.map((r, i) => (
-            <li key={i} className="text-meta text-texto-2">
-              <Punto autor={r.rol} className="mr-1.5" />
-              <span className="font-medium text-texto">{NOMBRE[r.rol]}</span>{" "}
-              <span className={cx("font-medium", r.postura === "objeta" ? "text-peligro" : r.postura === "interferencia" ? "text-aviso" : "text-ok")}>
-                {POSTURA[r.postura]}
-              </span>
-              : {r.texto}
-            </li>
-          ))}
-        </ul>
-      )}
-      {/* Simulado: el estado todavía no existe en el servidor; vive en este navegador. */}
-      <div className="flex flex-wrap items-center gap-2 pt-1" onClick={(e) => e.stopPropagation()}>
-        <button type="button" onClick={alVerTraza} className="mr-auto text-meta text-acento hover:underline">Ver traza ↓</button>
-        <EstadoSegmentado titulo={o.titulo} estado={estado} alCambiar={alCambiarEstado} />
-        <span className="rotulo" title="Todavía no se guarda en el servidor: queda solo en este navegador">Simulado</span>
-      </div>
-    </li>
-  );
-}
-
-type EstadoObs = "abierta" | "aceptada" | "descartada";
-const ESTADO_OBS: Record<EstadoObs, string> = { abierta: "Abierta", aceptada: "Aceptada", descartada: "Descartada" };
-
-/** Estado de cada observación, simulado en localStorage hasta que el backend lo guarde. */
-function useEstadosSimulados(rid: string) {
-  const clave = `koji-estados-${rid}`;
-  const [valor, setValor] = useState<Record<string, EstadoObs>>(() => {
-    if (typeof window === "undefined") return {};
-    try {
-      return JSON.parse(localStorage.getItem(clave) ?? "{}") as Record<string, EstadoObs>;
-    } catch {
-      return {};
-    }
-  });
-  const poner = (id: string, e: EstadoObs) =>
-    setValor((v) => {
-      const n = { ...v, [id]: e };
-      try {
-        localStorage.setItem(clave, JSON.stringify(n));
-      } catch {}
-      return n;
-    });
-  return { valor, poner };
-}
-
-/** Las observaciones en una planilla (CSV con ; y BOM, para que Excel en español la abra bien). */
-function exportarCsv(rev: Revision, estados: Record<string, EstadoObs>) {
-  const celda = (x: string | null | undefined) => `"${(x ?? "").replace(/"/g, '""')}"`;
-  const filas = [
-    ["id", "especialidad", "gravedad", "recinto", "título", "detalle", "norma", "respuestas", "estado (simulado)"],
-    ...rev.observaciones.map((o) => [
-      o.id, NOMBRE[o.rol], o.severidad, o.ubicacion?.recinto ?? "", o.titulo, o.detalle, o.norma ?? "",
-      o.respuestas.map((r) => `${NOMBRE[r.rol]}: ${POSTURA[r.postura]} — ${r.texto}`).join(" | "),
-      ESTADO_OBS[estados[o.id] ?? "abierta"],
-    ]),
-  ];
-  const csv = "\uFEFF" + filas.map((f) => f.map(celda).join(";")).join("\r\n");
-  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-  const a = Object.assign(document.createElement("a"), { href: url, download: `observaciones-${rev.plano || rev.id}.csv` });
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
 const NORMAS_EJEMPLO = [
   { nombre: "Ordenanza Los Aromos", version: 2, posterior: false },
   { nombre: "NCh Elec. 4/2003", version: null, posterior: false },
   { nombre: "RIDAA", version: null, posterior: false },
   { nombre: "OGUC", version: null, posterior: false },
 ];
-
-
-// ---------- Informe: el resultado, sin animación ----------
-
-const ROLES_INF: Rol[] = ["arquitecto", "electrico", "sanitario", "gas"];
-const ABREV: Record<Rol, string> = { arquitecto: "Arq.", electrico: "Eléc.", sanitario: "San.", gas: "Gas" };
-const TINTA_POSTURA: Record<Postura, string> = { de_acuerdo: "bg-ok", objeta: "bg-peligro", interferencia: "bg-aviso" };
-
-/** Lo que ya pasó en el instante t de la reproducción. */
-function hastaAhora(rev: Revision, linea: Linea, t: number) {
-  const ORDEN = { alta: 0, media: 1, baja: 2 } as const;
-  const vista = new Set(linea.pasos.filter((p) => p.m.tipo === "observacion" && p.obs && p.t <= t).map((p) => p.obs!.id));
-  const obs = rev.observaciones.filter((o) => vista.has(o.id)).sort((a, b) => ORDEN[a.severidad] - ORDEN[b.severidad]);
-  const respuestas = obs.flatMap((o) =>
-    o.respuestas
-      .filter((x) => linea.pasos.some((p) => p.m.tipo === "respuesta" && p.obs?.id === o.id && p.m.de === x.rol && p.t <= t))
-      .map((x) => ({ ...x, autor: o.rol, obs: o.id })),
-  );
-  const cuenta = { alta: 0, media: 0, baja: 0 };
-  for (const o of obs) cuenta[o.severidad]++;
-  return { obs, respuestas, cuenta, fin: t >= linea.dur - 0.01 };
-}
-
-/** Cifras como tablero de instrumentos; suben a medida que llegan los mensajes. */
-function Cifras({ rev, linea, t, alReproducir, jugando }: { rev: Revision; linea: Linea; t: number; alReproducir: () => void; jugando: boolean }) {
-  const { obs, respuestas, cuenta, fin } = hastaAhora(rev, linea, t);
-  const objeciones = respuestas.filter((r) => r.postura === "objeta").length;
-  const interferencias = respuestas.filter((r) => r.postura === "interferencia").length;
-  return (
-    <div className="grid border border-borde bg-superficie sm:grid-cols-[repeat(5,minmax(0,1fr))_auto]">
-      {([
-        ["Observaciones", obs.length, "text-texto", "Problemas que un especialista encontró al revisar el plano contra la norma."],
-        ["Gravedad alta", cuenta.alta, cuenta.alta ? "text-peligro" : "text-texto", "Observaciones de gravedad alta: incumplen la norma o impiden construir."],
-        ["Media · baja", `${cuenta.media} · ${cuenta.baja}`, "text-texto", "Observaciones de gravedad media o baja: conviene corregirlas, pero no bloquean."],
-        ["Objeciones", objeciones, objeciones ? "text-peligro" : "text-texto", "Veces que un especialista no estuvo de acuerdo con la observación de otro."],
-        ["Interferencias", interferencias, interferencias ? "text-aviso" : "text-texto", "Veces que la solución de una especialidad choca con otra (por ejemplo, un ducto por donde pasa el gas)."],
-      ] as const).map(([k, v, c, ayuda]) => (
-        <div key={k} className="border-b border-borde px-4 py-3 sm:border-b-0 sm:border-r" title={ayuda}>
-          <p className="rotulo cursor-help underline decoration-dotted decoration-texto-3 underline-offset-4">{k}</p>
-          <motion.p key={String(v)} initial={{ opacity: 0.3, y: -4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: DUR.medio, ease: EASE.enfasis }}
-            className={cx("font-mono text-titulo", c)}>{v}</motion.p>
-        </div>
-      ))}
-      <div className="flex items-center px-4 py-3">
-        {jugando ? (
-          <span className="flex items-center gap-2 text-meta text-acento"><span className="size-1.5 bg-acento" aria-hidden />Reproduciendo…</span>
-        ) : (
-          <button type="button" onClick={alReproducir} className={cx(boton.secundario, "flex items-center gap-2 whitespace-nowrap")}>
-            <svg viewBox="0 0 10 10" className="size-2.5" aria-hidden><path d="M2 1v8l7-4z" fill="currentColor" /></svg>
-            {fin ? "Ver cómo llegaron a esto" : "Seguir reproduciendo"}
-          </button>
-        )}
-      </div>
-    </div>
-  );
-}
-
-/** Debajo de la escena: la conclusión, lo más grave, quién respondió a quién y la tabla. Todo se va llenando. */
-function InformeDetalle({ rev, linea, t, estados, alVer, alIr, plano, pid, abierta, setAbierta }: {
-  rev: Revision; linea: Linea; t: number; estados: ReturnType<typeof useEstadosSimulados>; alVer: (obs?: string) => void;
-  pid: string; abierta: string | null; setAbierta: (id: string | null) => void;
-  alIr: (t: number) => void; plano: string;
-}) {
-  const [severidad, setSeveridad] = useState<Observacion["severidad"] | null>(null);
-  const [rol, setRol] = useState<Rol | null>(null);
-  const { obs, respuestas, cuenta, fin } = hastaAhora(rev, linea, t);
-  const lista = obs.filter((o) => (!severidad || o.severidad === severidad) && (!rol || o.rol === rol));
-  const graves = obs.filter((o) => o.severidad === "alta");
-
-  return (
-    <div className="space-y-5">
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
-        <div className="min-w-0 space-y-5">
-          <Tarjeta titulo="Conclusión del coordinador">
-            <AnimatePresence mode="wait" initial={false}>
-              {fin && rev.resumen ? (
-                <motion.p key="si" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: DUR.escena, ease: EASE.enfasis }}
-                  className="max-w-prose whitespace-pre-wrap p-4 text-cuerpo text-texto">{rev.resumen}</motion.p>
-              ) : (
-                <motion.p key="no" exit={{ opacity: 0 }} className="p-4 text-cuerpo text-texto-3">El coordinador consolida cuando los especialistas terminan de responderse.</motion.p>
-              )}
-            </AnimatePresence>
-          </Tarjeta>
-          <Tarjeta titulo={`Gravedad alta · ${graves.length}`}>
-            {graves.length === 0 ? (
-              <p className="p-4 text-cuerpo text-texto-3">Todavía ninguna observación grave.</p>
-            ) : (
-              <ul className="divide-y divide-borde">
-                <AnimatePresence initial={false}>
-                  {graves.map((o) => (
-                    <motion.li key={o.id} layout initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: DUR.largo, ease: EASE.enfasis }}
-                      className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-3 px-4 py-3">
-                      <span className="mt-1.5 size-2.5" style={{ background: `var(--color-agente-${o.rol})` }} aria-hidden />
-                      <div className="min-w-0">
-                        <p className="text-cuerpo font-semibold text-texto">{o.titulo}</p>
-                        <p className="text-meta text-texto-2">
-                          {NOMBRE[o.rol]}{o.ubicacion?.recinto && <> · {o.ubicacion.recinto}</>}{o.norma && <> · <span className="font-mono">{o.norma}</span></>}
-                        </p>
-                      </div>
-                      <button type="button" onClick={() => alVer(o.id)} className="whitespace-nowrap text-meta text-acento hover:underline">Ver en el plano</button>
-                    </motion.li>
-                  ))}
-                </AnimatePresence>
-              </ul>
-            )}
-          </Tarjeta>
-        </div>
-
-        {/* Quién respondió a quién: filas responden a columnas; se llena en la ronda 2 */}
-        <Tarjeta titulo="Quién respondió a quién">
-          <div className="p-4">
-            <table className="w-full border-collapse text-meta">
-              <thead>
-                <tr>
-                  <th className="rotulo pb-2 text-left font-medium">Responde ↓ · a →</th>
-                  {ROLES_INF.map((c) => (
-                    <th key={c} className="pb-2 text-center font-medium">
-                      <span className="mx-auto block size-2" style={{ background: `var(--color-agente-${c})` }} aria-hidden />
-                      <span className="rotulo">{ABREV[c]}</span>
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {ROLES_INF.map((f) => (
-                  <tr key={f}>
-                    <th className="py-1 pr-2 text-left font-normal text-texto">{NOMBRE[f]}</th>
-                    {ROLES_INF.map((c) => {
-                      const celda = respuestas.filter((r) => r.rol === f && r.autor === c);
-                      return (
-                        <td key={c} className={cx("h-10 border border-borde text-center", f === c && "bg-superficie-2")}>
-                          <span className="inline-flex gap-1" title={celda.map((r) => POSTURA[r.postura]).join(", ")}>
-                            {celda.map((r, i) => (
-                              <motion.span key={i} initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ duration: DUR.medio, ease: EASE.enfasis }} className={cx("size-2.5", TINTA_POSTURA[r.postura])} />
-                            ))}
-                          </span>
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-meta text-texto-2">
-              {(Object.keys(POSTURA) as Postura[]).map((p) => (
-                <span key={p} className="flex items-center gap-1.5"><span className={cx("size-2.5", TINTA_POSTURA[p])} />{POSTURA[p]}</span>
-              ))}
-            </p>
-          </div>
-        </Tarjeta>
-      </div>
-
-      <Tarjeta
-        titulo={`Observaciones y su trazabilidad · ${lista.length}${lista.length !== obs.length ? ` de ${obs.length}` : ""}`}
-        accion={<button type="button" onClick={() => exportarCsv(rev, estados.valor)} className="text-meta text-acento hover:underline">Exportar CSV</button>}
-      >
-        <div className="flex flex-wrap items-center gap-1.5 border-b border-borde px-4 py-2">
-          {(["alta", "media", "baja"] as const).map((sv) => (
-            <button key={sv} type="button" aria-pressed={severidad === sv} disabled={cuenta[sv] === 0 && severidad !== sv} onClick={() => setSeveridad(severidad === sv ? null : sv)}
-              className={cx("px-2 py-1 font-mono text-rotulo font-medium uppercase ring-1 ring-inset disabled:opacity-40", severidad === sv ? SEVERIDAD[sv] : "text-texto-2 ring-borde hover:ring-borde-fuerte")}>
-              {sv} {cuenta[sv]}
-            </button>
-          ))}
-          <span className="mx-2 h-4 w-px bg-borde" aria-hidden />
-          {ROLES_INF.map((r) => (
-            <button key={r} type="button" aria-pressed={rol === r} onClick={() => setRol(rol === r ? null : r)}
-              className={cx("flex items-center gap-1.5 px-2 py-1 text-meta ring-1 ring-inset", rol === r ? "bg-acento-fondo text-acento ring-acento-borde" : "text-texto-2 ring-borde hover:ring-borde-fuerte")}>
-              <span className="size-2" style={{ background: `var(--color-agente-${r})` }} aria-hidden />{NOMBRE[r]}
-            </button>
-          ))}
-        </div>
-        <p className="flex items-center gap-2 border-b border-borde px-4 py-2 text-meta text-texto-3">
-          <span className="rotulo border border-borde-fuerte px-1.5 py-px">Simulado</span>
-          El estado de cada observación (abierta, aceptada, descartada) todavía no se guarda en el servidor: queda solo en este navegador.
-        </p>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-200 border-collapse text-meta">
-            <thead>
-              <tr className="border-b border-borde">
-                {["", "Gravedad", "Especialidad", "Recinto", "Observación", "Respuestas", "Estado", ""].map((h, i) => (
-                  <th key={i} className="rotulo px-4 py-2 text-left font-medium">{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-borde">
-              {lista.map((o) => (<Fragment key={o.id}>
-                <tr id={`traza-${o.id}`} className={cx("cursor-pointer scroll-mt-20 align-top hover:bg-superficie-2", abierta === o.id && "bg-superficie-2")} onClick={() => setAbierta(abierta === o.id ? null : o.id)}>
-                  <td className="py-2 pl-3">
-                    <button type="button" aria-expanded={abierta === o.id} aria-label={`${abierta === o.id ? "Ocultar" : "Ver"} la traza de ${o.titulo}`}
-                      onClick={(e) => { e.stopPropagation(); setAbierta(abierta === o.id ? null : o.id); }} className="grid size-6 place-items-center hover:bg-superficie-2">
-                    <svg viewBox="0 0 10 10" className={cx("mt-1 size-2.5 text-texto-3 transition-transform duration-(--dur-corto)", abierta !== o.id && "-rotate-90")} fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden><path d="m2 3.5 3 3 3-3" /></svg>
-                    </button>
-                  </td>
-                  <td className="px-4 py-2.5"><span className={cx("px-1.5 py-0.5 font-mono text-rotulo font-medium uppercase ring-1 ring-inset", SEVERIDAD[o.severidad])}>{o.severidad}</span></td>
-                  <td className="whitespace-nowrap px-4 py-2.5 text-texto"><span className="mr-2 inline-block size-2" style={{ background: `var(--color-agente-${o.rol})` }} aria-hidden />{NOMBRE[o.rol]}</td>
-                  <td className="px-4 py-2.5 text-texto-2">{o.ubicacion?.recinto ?? "—"}</td>
-                  <td className="max-w-md px-4 py-2.5">
-                    <p className="text-cuerpo text-texto">{o.titulo}</p>
-                    {o.norma && <p className="font-mono text-texto-3">{o.norma}</p>}
-                    {fin && o.respuestas.length === 0 && <SinContraste />}
-                    {o.decision && <p className="rotulo mt-1 text-texto-2">Con decisión del coordinador</p>}
-                  </td>
-                  <td className="px-4 py-2.5">
-                    <span className="flex flex-wrap gap-1">
-                      {respuestas.filter((x) => x.obs === o.id).length === 0 ? <span className="text-texto-3">—</span> : respuestas.filter((x) => x.obs === o.id).map((r, i) => (
-                        <span key={i} className="flex items-center gap-1 text-texto-2" title={`${NOMBRE[r.rol]}: ${r.texto}`}>
-                          <span className="size-2" style={{ background: `var(--color-agente-${r.rol})` }} aria-hidden />{NOMBRE[r.rol]}
-                          <span className={cx(r.postura === "objeta" ? "text-peligro" : r.postura === "interferencia" ? "text-aviso" : "text-ok")}>· {POSTURA[r.postura].toLowerCase()}</span>
-                        </span>
-                      ))}
-                    </span>
-                  </td>
-                  <td className="px-4 py-2.5">
-                    <span onClick={(e) => e.stopPropagation()}>
-                      <EstadoSegmentado titulo={o.titulo} estado={estados.valor[o.id] ?? "abierta"} alCambiar={(e) => estados.poner(o.id, e)} />
-                    </span>
-                  </td>
-                  <td className="px-4 py-2.5 text-right"><button type="button" onClick={(e) => { e.stopPropagation(); alVer(o.id); }} className="whitespace-nowrap text-acento hover:underline">Ver en el plano</button></td>
-                </tr>
-                {abierta === o.id && (
-                  <tr className="bg-superficie-2">
-                    <td colSpan={8} className="px-4 pb-4 pt-1">
-                      <Traza o={o} linea={linea} t={t} plano={plano} estado={estados.valor[o.id] ?? "abierta"} alIr={alIr} pid={pid} />
-                    </td>
-                  </tr>
-                )}
-              </Fragment>))}
-            </tbody>
-          </table>
-        </div>
-      </Tarjeta>
-      <p className="text-meta text-texto-3">
-        {linea.pasos.length} mensajes entre {rev.agentes.length} especialistas y el coordinador, en {rev.max_rondas} rondas.
-      </p>
-    </div>
-  );
-}
-
-/**
- * La cadena de una observación, para que quien coordina compruebe que quedó bien hecha:
- * qué se leyó, contra qué norma, quién la levantó, quién respondió, qué decidió el coordinador
- * y qué decidió una persona. Cada paso lleva a su momento en la reproducción.
- */
-function Traza({ o, linea, t, plano, estado, alIr, pid }: { o: Observacion; linea: Linea; t: number; plano: string; estado: EstadoObs; alIr: (t: number) => void; pid: string }) {
-  const pasoObs = linea.pasos.find((p) => p.m.tipo === "observacion" && p.obs?.id === o.id);
-  const pasosResp = linea.pasos.filter((p) => p.m.tipo === "respuesta" && p.obs?.id === o.id);
-  const pasoResumen = linea.pasos.find((p) => p.m.tipo === "resumen");
-  const enResumen = !!pasoResumen && (pasoResumen.m.texto.includes(o.id) || pasoResumen.m.texto.toLowerCase().includes(o.titulo.toLowerCase().split(" ").slice(0, 3).join(" ")));
-  const xy = o.ubicacion && o.ubicacion.x != null && o.ubicacion.y != null ? `x ${numero(o.ubicacion.x, 2)} · y ${numero(o.ubicacion.y, 2)}` : null;
-
-  const pasos: { rotulo: string; texto: React.ReactNode; detalle?: React.ReactNode; t?: number; estado: "ok" | "pendiente" | "falta" }[] = [
-    { rotulo: "1 · Leyó", texto: plano, detalle: [o.ubicacion?.recinto, xy].filter(Boolean).join(" · ") || "sin ubicación en el plano", estado: o.ubicacion ? "ok" : "falta" },
-    { rotulo: "2 · Norma", texto: o.norma ? <NormaCitada pid={pid} norma={o.norma} /> : "Sin norma citada", detalle: o.norma ? "clic para ver el párrafo exacto" : "conviene pedir la fuente", estado: o.norma ? "ok" : "falta" },
-    { rotulo: "3 · Observó", texto: NOMBRE[o.rol], detalle: pasoObs ? `ronda ${pasoObs.ronda}` : undefined, t: pasoObs?.t, estado: pasoObs && pasoObs.t <= t ? "ok" : "pendiente" },
-    {
-      rotulo: "4 · Respondieron",
-      texto: pasosResp.length === 0 ? "Nadie" : `${pasosResp.length} ${pasosResp.length === 1 ? "especialista" : "especialistas"}`,
-      detalle: pasosResp.length === 0 ? "sin contraste de otra especialidad" : (
-        <span className="flex flex-wrap gap-x-2">
-          {pasosResp.map((p, i) => (
-            <span key={i} className="flex items-center gap-1"><span className={cx("size-2", p.postura && TINTA_POSTURA[p.postura])} />{NOMBRE[p.m.de as Rol]}</span>
-          ))}
-        </span>
-      ),
-      t: pasosResp[0]?.t,
-      estado: pasosResp.length === 0 ? "falta" : pasosResp.every((p) => p.t <= t) ? "ok" : "pendiente",
-    },
-    {
-      rotulo: "5 · Coordinador",
-      texto: o.decision ? "Decidió" : enResumen ? "La incluyó en la conclusión" : "Consolidó",
-      detalle: o.decision ? <span className="font-mono">{o.decision}</span> : undefined,
-      t: pasoResumen?.t,
-      estado: pasoResumen && pasoResumen.t <= t ? "ok" : "pendiente",
-    },
-    { rotulo: "6 · Tú", texto: ESTADO_OBS[estado], detalle: estado === "abierta" ? "falta tu decisión" : "decidido", estado: estado === "abierta" ? "pendiente" : "ok" },
-  ];
-
-  return (
-    <ol className="grid gap-px border border-borde bg-borde sm:grid-cols-3 xl:grid-cols-6">
-      {pasos.map((p) => {
-        const contenido = (
-          <>
-            <span className="flex items-center justify-between gap-2">
-              <span className="rotulo">{p.rotulo}</span>
-              <span className={cx("size-1.5", p.estado === "ok" ? "bg-ok" : p.estado === "falta" ? "bg-aviso" : "bg-texto-3")} title={p.estado === "ok" ? "Hecho" : p.estado === "falta" ? "Falta o es débil" : "Aún no ocurre en la reproducción"} aria-hidden />
-            </span>
-            <span className="text-cuerpo text-texto">{p.texto}</span>
-            {p.detalle && <span className="text-meta text-texto-2">{p.detalle}</span>}
-            {p.t != null && <span className="mt-auto pt-1 text-meta text-acento group-hover:underline">Ver ese momento</span>}
-          </>
-        );
-        return (
-          <li key={p.rotulo} className="flex bg-superficie">
-            {p.t != null ? (
-              <button type="button" onClick={() => alIr(p.t! + 0.3)} className="group flex w-full flex-col items-start gap-1 p-3 text-left hover:bg-acento-fondo">{contenido}</button>
-            ) : (
-              <div className="flex w-full flex-col gap-1 p-3">{contenido}</div>
-            )}
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
-
-/** Una observación que ningún otro especialista revisó se ve distinta de una contrastada. */
-function SinContraste() {
-  return (
-    <p className="mt-1 inline-flex items-center gap-1.5 border border-aviso-borde px-1.5 py-0.5 text-meta text-aviso" title="Ningún otro especialista respondió a esta observación: revísala tú antes de aceptarla">
-      <svg viewBox="0 0 12 12" className="size-3" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden><path d="M6 1.5 11 10.5H1z" /><path d="M6 5v2.5M6 9v.01" /></svg>
-      Sin validación cruzada
-    </p>
-  );
-}
-
-/** La cita de norma abre el párrafo exacto del documento cargado en el proyecto, para verificar en segundos. */
-function NormaCitada({ pid, norma }: { pid: string; norma: string }) {
-  const [abierta, setAbierta] = useState(false);
-  const art = norma.match(/art(?:[íi]culo)?\.?\s*([\d.]*\d)/i)?.[1];
-  const { data, isLoading } = useBusquedaNormas(pid, abierta ? art ?? norma : "");
-  const hit = data?.[0];
-  return (
-    <span className="inline">
-      <button type="button" onClick={(e) => { e.stopPropagation(); setAbierta((v) => !v); }} aria-expanded={abierta}
-        className="text-left font-mono text-acento underline decoration-acento-borde underline-offset-2 hover:decoration-acento">
-        {norma}
-      </button>
-      {abierta && (
-        <span className="mt-2 block border-l-2 border-acento bg-fondo p-3 text-left" onClick={(e) => e.stopPropagation()}>
-          {isLoading ? (
-            <span className="text-meta text-texto-3">Buscando el artículo en las normas del proyecto…</span>
-          ) : hit ? (
-            <>
-              <span className="rotulo block">{hit.documento.nombre} v{hit.version}{hit.fragmento.titulo ? ` · ${hit.fragmento.titulo}` : ""}</span>
-              <span className="mt-1 block whitespace-pre-wrap font-sans text-cuerpo text-texto">{hit.fragmento.texto}</span>
-              <Link href={`/proyectos/${pid}/documentos/${hit.documento.id}`} className="mt-2 inline-block font-sans text-meta text-acento hover:underline">Abrir la norma completa →</Link>
-            </>
-          ) : (
-            <span className="font-sans text-meta text-aviso">Esta norma no está cargada en el proyecto: no se puede verificar desde aquí. Súbela para que la cita quede enlazada.</span>
-          )}
-        </span>
-      )}
-    </span>
-  );
-}
-
-/** El estado de una observación: el mismo control en la tarjeta y en la tabla. */
-function EstadoSegmentado({ titulo, estado, alCambiar }: { titulo: string; estado: EstadoObs; alCambiar: (e: EstadoObs) => void }) {
-  return (
-    <span className="inline-flex" role="group" aria-label={`Estado de «${titulo}» (simulado)`}>
-      {(Object.keys(ESTADO_OBS) as EstadoObs[]).map((e) => (
-        <button key={e} type="button" aria-pressed={estado === e} onClick={() => alCambiar(e)}
-          className={cx("-ml-px whitespace-nowrap border px-2 py-0.5 text-meta first:ml-0", estado === e ? "relative z-10 border-acento-borde bg-acento-fondo text-acento" : "border-borde-fuerte text-texto-2 hover:text-texto")}>
-          {ESTADO_OBS[e]}
-        </button>
-      ))}
-    </span>
-  );
-}

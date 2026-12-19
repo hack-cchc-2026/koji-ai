@@ -119,3 +119,22 @@ export function estado(autor: Autor, t: number, linea: Linea, rev: Revision): Es
 
 /** Destinatarios de un mensaje como lista. */
 export const destinos = (m: Mensaje, roles: Rol[]): Autor[] => (m.para === "todos" ? roles : m.para);
+
+/** Lo que ya pasó en el instante t de la reproducción. */
+/** Orden de lectura: lo grave primero. */
+export const ORDEN_GRAVEDAD = { alta: 0, media: 1, baja: 2 } as const;
+
+export type HastaAhora = ReturnType<typeof hastaAhora>;
+
+export function hastaAhora(rev: Revision, linea: Linea, t: number) {
+  const vista = new Set(linea.pasos.filter((p) => p.m.tipo === "observacion" && p.obs && p.t <= t).map((p) => p.obs!.id));
+  const obs = rev.observaciones.filter((o) => vista.has(o.id)).sort((a, b) => ORDEN_GRAVEDAD[a.severidad] - ORDEN_GRAVEDAD[b.severidad]);
+  const respuestas = obs.flatMap((o) =>
+    o.respuestas
+      .filter((x) => linea.pasos.some((p) => p.m.tipo === "respuesta" && p.obs?.id === o.id && p.m.de === x.rol && p.t <= t))
+      .map((x) => ({ ...x, autor: o.rol, obs: o.id })),
+  );
+  const cuenta = { alta: 0, media: 0, baja: 0 };
+  for (const o of obs) cuenta[o.severidad]++;
+  return { obs, respuestas, cuenta, fin: t >= linea.dur - 0.01 };
+}
