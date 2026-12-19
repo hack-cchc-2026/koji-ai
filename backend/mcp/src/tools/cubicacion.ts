@@ -1,21 +1,25 @@
-// TODO(equipo): implementar la cubicación (cantidades de obra a partir del modelo o los planos).
+// TODO(equipo): implementar la cubicación (cantidades de obra a partir del plano).
+// Lo extraído está en `archivos.extraccionDe(documento, version)`: `recintos` (área, perímetro),
+// `bloques` (cantidades), `cotas` y `entidades`. Devuelve cantidades por partida, no la geometría.
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { type Env, NoImplementada, SOLO_LECTURA, seguro } from "./comun";
+import type { ClienteArchivos } from "../archivos";
+import { NoImplementada, SOLO_LECTURA, seguro } from "./comun";
 
-export function registrarCubicacion(server: McpServer, _env: Env) {
+export function registrarCubicacion(server: McpServer, _archivos: ClienteArchivos) {
   server.registerTool(
     "cubicacion",
     {
       title: "Cubicación",
-      description: "Calcula las cantidades de obra (cubicación) de un modelo o plano del proyecto.",
-      // TODO(equipo): definir la entrada real (partidas, unidades, nivel de detalle...).
+      description: "Calcula las cantidades de obra (cubicación) de un plano del proyecto.",
+      // TODO(equipo): ajustar la entrada (partidas, unidades, nivel de detalle...).
       inputSchema: {
-        archivo: z.string().min(1).describe("Id o ruta del modelo o plano a cubicar."),
+        documento: z.string().describe("Id del plano (sale de read_files)."),
+        version: z.number().int().min(1).optional().describe("Número de versión. Sin él, la última procesada."),
       },
       annotations: SOLO_LECTURA,
     },
-    seguro(async (_args: { archivo: string }) => {
+    seguro(async (_args: { documento: string; version?: number }) => {
       throw new NoImplementada("cubicacion");
     }),
   );

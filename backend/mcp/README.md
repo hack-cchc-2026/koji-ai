@@ -11,17 +11,24 @@ Servidor MCP de koji-ai, para usar sus herramientas desde Claude, ChatGPT o cual
 
 ## Tools
 
-Todas están declaradas, con su entrada, pero **ninguna está implementada**: responden
-`isError` con "todavía no está implementada", para que el modelo no invente resultados.
+Las de lectura usan el administrador de archivos (`koji-ai-files`, service binding `FILES`, ver
+[docs/archivos/contrato.md](../../docs/archivos/contrato.md)) y **recortan** lo que devuelve
+(`src/recortes.ts`): la extracción de un plano trae cada entidad con su geometría y llenaría el
+contexto del modelo. Nunca salen las `entidades` completas ni el SVG de la comparación.
 
-| Tool | Para qué | Archivo |
+| Tool | Para qué | Usa de koji-ai-files |
 |---|---|---|
-| `detect_choques` | Choques (interferencias) entre elementos de un modelo | [src/tools/detect_choques.ts](src/tools/detect_choques.ts) |
-| `cubicacion` | Cantidades de obra de un modelo o plano | [src/tools/cubicacion.ts](src/tools/cubicacion.ts) |
-| `read_files` | Listar o leer archivos del proyecto | [src/tools/read_files.ts](src/tools/read_files.ts) |
-| `read_normas` | Buscar y leer normas técnicas | [src/tools/read_normas.ts](src/tools/read_normas.ts) |
+| `read_files` | Proyectos → documentos → plano resumido o índice de artículos de una norma | `/proyectos`, `/documentos/:did`, `/versiones/:vid/extraccion` |
+| `read_entidades` | Geometría de un plano filtrada por capa, tipo o zona, paginada | `/versiones/:vid/extraccion` |
+| `read_normas` | Buscar por tema en las normas de un proyecto | `/proyectos/:pid/normas/buscar` |
+| `read_articulo` | Texto de un artículo | `/versiones/:vid/extraccion` |
+| `comparar_versiones` | Qué cambió entre dos versiones (sin el SVG) | `/documentos/:did/comparar` |
+| `detect_choques` | **Sin implementar.** Choques entre elementos de un plano | Pendiente |
+| `cubicacion` | **Sin implementar.** Cantidades de obra de un plano | Pendiente |
 
-Las entradas (`inputSchema`) son provisorias: las define quien construya cada tool.
+`detect_choques` y `cubicacion` responden `isError` con "todavía no está implementada", para que
+el modelo no invente resultados. Su entrada es provisoria y el comentario de cada archivo dice
+qué parte de la extracción usar.
 
 ## Construir una tool
 

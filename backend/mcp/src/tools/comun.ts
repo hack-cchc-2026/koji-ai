@@ -1,7 +1,10 @@
 // Lo que comparten todas las tools: el Env del Worker, cómo responder y cómo fallar.
 
 /** Bindings y variables del Worker. Agrega aquí los que declares en wrangler.jsonc. */
-export interface Env {}
+export interface Env {
+  /** koji-ai-files por service binding: planos, normas y su extracción. Opcional en tests. */
+  FILES?: Fetcher;
+}
 
 /** Anotación para tools que solo leen (no cambian nada). Los clientes MCP la usan para no pedir confirmación. */
 export const SOLO_LECTURA = { readOnlyHint: true, openWorldHint: false } as const;

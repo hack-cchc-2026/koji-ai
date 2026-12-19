@@ -1,24 +1,96 @@
-// Un cliente MCP real contra el servidor, en memoria (sin red ni Worker). `bun test`.
+// Un cliente MCP real contra el servidor, en memoria. koji-ai-files se reemplaza por un FILES falso
+// que responde como su API (docs/archivos/contrato.md). `bun test`.
 import { describe, expect, test } from "bun:test";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import type { EntidadPlano, NormaExtraccion, PlanoExtraccion, Version } from "../src/archivos";
 import { crearServidor } from "../src/server";
 
-const TOOLS = ["cubicacion", "detect_choques", "read_files", "read_normas"];
+const TOOLS = [
+  "comparar_versiones",
+  "cubicacion",
+  "detect_choques",
+  "read_articulo",
+  "read_entidades",
+  "read_files",
+  "read_normas",
+];
 
-async function conectar() {
+const usuario = { id: "u-nicolas", nombre: "Nicolás", rol: "Diseño" };
+const version = (id: string, documento_id: string, numero: number, estado: Version["estado"] = "listo"): Version => ({
+  id, documento_id, numero, archivo: "x", tamano: 1, sha256: "x", mensaje: `Versión ${numero}`,
+  subido_por: usuario, subido_en: "2026-12-19T10:00:00Z", version_base: null, conflicto: false,
+  estado, error: null, procesado_en: null, resumen: null,
+});
+
+// 300 entidades: 200 en MUROS (x de 0 a 199) y 100 en EJES.
+const entidades: EntidadPlano[] = Array.from({ length: 300 }, (_, i) => ({
+  h: `h${i}`, t: i % 2 ? "LINE" : "LWPOLYLINE", c: i < 200 ? "MUROS" : "EJES", g: "g",
+  b: [i, 0, i + 0.5, 1], geo: { k: "l", p: [i, 0, i + 0.5, 1] },
+}));
+const plano: PlanoExtraccion = {
+  tipo: "plano", formato: "dwg", version_cad: "AC1032", unidades: "m", limites: [0, 0, 300, 1],
+  capas: [{ nombre: "EJES", entidades: 100, color: 1, apagada: false }, { nombre: "MUROS", entidades: 200, color: 2, apagada: false }],
+  conteo_por_tipo: { LINE: 150, LWPOLYLINE: 150 },
+  textos: Array.from({ length: 100 }, (_, i) => ({ texto: `T${i}`, capa: "TEXTOS", x: i, y: 0, altura: 0.2 })),
+  cotas: [], bloques: [],
+  recintos: [{ capa: "RECINTOS", area: 12.3456, perimetro: 14, vertices: 4, centro: [1.234, 5.678], etiqueta: "Living" }],
+  entidades, resumen_md: "# Planta primer piso", advertencias: [],
+};
+const norma: NormaExtraccion = {
+  tipo: "norma", alcance: "general", markdown: "...", metodo: "texto", advertencias: [],
+  fragmentos: [{ orden: 0, titulo: "Artículo 2.6.3", texto: "Rasantes y distanciamientos...", pagina: 12 }],
+};
+const doc = (id: string, tipo: "plano" | "norma", versiones: Version[]) => ({
+  id, proyecto_id: "p1", tipo, nombre: tipo === "plano" ? "Planta" : "OGUC", alcance: tipo === "norma" ? "general" : null,
+  creado_en: "x", n_versiones: versiones.length, ultima_version: versiones[0], versiones,
+});
+
+const RUTAS: Record<string, unknown> = {
+  "/proyectos": [{ id: "p1", nombre: "Edificio A", descripcion: "", creado_en: "x", creado_por: usuario, n_planos: 1, n_normas: 1, actualizado_en: "x" }],
+  "/proyectos/p1": { id: "p1", nombre: "Edificio A", descripcion: "", documentos: [doc("d-plano", "plano", [version("v2", "d-plano", 2)]), doc("d-norma", "norma", [version("v9", "d-norma", 1)])] },
+  // La versión 3 aún se procesa: sin número, hay que usar la 2.
+  "/documentos/d-plano": doc("d-plano", "plano", [version("v3", "d-plano", 3, "en_cola"), version("v2", "d-plano", 2)]),
+  "/documentos/d-norma": doc("d-norma", "norma", [version("v9", "d-norma", 1)]),
+  "/versiones/v2/extraccion": plano,
+  "/versiones/v9/extraccion": norma,
+  "/proyectos/p1/normas/buscar?q=rasante": [
+    { documento: { id: "d-norma", nombre: "OGUC", alcance: "general" }, version: 1, fragmento: norma.fragmentos[0], extracto: "las <mark>rasantes</mark> &amp; más" },
+  ],
+  "/documentos/d-plano/comparar?a=1&b=2": {
+    tipo: "plano", a: version("v1", "d-plano", 1), b: version("v2", "d-plano", 2), svg: "<svg>enorme</svg>", metodo: "handle",
+    resumen: { agregadas: 3, eliminadas: 1, modificadas: 2, sin_cambio: 10 }, por_capa: [], textos: [],
+  },
+};
+
+const pedidas: string[] = [];
+const FILES = {
+  async fetch(req: Request) {
+    const url = new URL(req.url);
+    const ruta = url.pathname.replace(/^\/api\/archivos/, "") + url.search;
+    pedidas.push(ruta);
+    if (ruta in RUTAS) return Response.json(RUTAS[ruta]);
+    return Response.json({ error: "El documento no existe." }, { status: 404 });
+  },
+} as unknown as Fetcher;
+
+async function conectar(env = { FILES }) {
   const [lado_cliente, lado_servidor] = InMemoryTransport.createLinkedPair();
-  await crearServidor({}).connect(lado_servidor);
+  await crearServidor(env).connect(lado_servidor);
   const cliente = new Client({ name: "test", version: "0" });
   await cliente.connect(lado_cliente);
   return cliente;
 }
 
-describe("servidor MCP", () => {
+async function llamar(name: string, args: Record<string, unknown> = {}) {
+  const r = await (await conectar()).callTool({ name, arguments: args });
+  return { error: r.isError === true, texto: JSON.stringify(r.content), datos: r.structuredContent as any };
+}
+
+describe("catálogo", () => {
   test("expone las tools con nombres ASCII", async () => {
     const { tools } = await (await conectar()).listTools();
-    const nombres = tools.map((t) => t.name).sort();
-    expect(nombres).toEqual(TOOLS);
-    for (const n of nombres) expect(n).toMatch(/^[a-zA-Z0-9_-]{1,64}$/);
+    expect(tools.map((t) => t.name).sort()).toEqual(TOOLS);
+    for (const t of tools) expect(t.name).toMatch(/^[a-zA-Z0-9_-]{1,64}$/);
   });
 
   test("todas son de solo lectura y tienen descripción", async () => {
@@ -28,20 +100,115 @@ describe("servidor MCP", () => {
       expect(t.description?.length).toBeGreaterThan(0);
     }
   });
+});
 
-  // Mientras una tool no esté construida, responde un error claro en vez de inventar.
-  test("las tools sin construir avisan que no están implementadas", async () => {
-    const cliente = await conectar();
-    const args: Record<string, Record<string, string>> = {
-      detect_choques: { archivo: "modelo.ifc" },
-      cubicacion: { archivo: "modelo.ifc" },
-      read_files: {},
-      read_normas: { consulta: "NCh 433" },
-    };
-    for (const [name, a] of Object.entries(args)) {
-      const r = await cliente.callTool({ name, arguments: a });
-      expect(r.isError).toBe(true);
-      expect(JSON.stringify(r.content)).toContain("no está implementada");
+describe("read_files", () => {
+  test("sin argumentos lista proyectos", async () => {
+    const { datos } = await llamar("read_files");
+    expect(datos.proyectos).toEqual([{ id: "p1", nombre: "Edificio A", descripcion: "", planos: 1, normas: 1 }]);
+  });
+
+  test("con proyecto separa planos y normas", async () => {
+    const { datos } = await llamar("read_files", { proyecto: "p1" });
+    expect(datos.proyecto.planos.map((d: any) => d.id)).toEqual(["d-plano"]);
+    expect(datos.proyecto.normas.map((d: any) => d.id)).toEqual(["d-norma"]);
+  });
+
+  test("un plano sale resumido: sin entidades y con topes", async () => {
+    const { datos, texto } = await llamar("read_files", { documento: "d-plano" });
+    expect(datos.version.numero).toBe(2); // la 3 no está procesada
+    expect(datos.contenido.total_entidades).toBe(300);
+    expect(texto).not.toContain('"geo"');
+    expect(datos.contenido.capas.items[0].nombre).toBe("MUROS"); // la de más entidades primero
+    expect(datos.contenido.textos).toMatchObject({ total: 100, truncado: true });
+    expect(datos.contenido.textos.items).toHaveLength(80);
+    expect(datos.contenido.recintos.items[0]).toMatchObject({ etiqueta: "Living", area: 12.35 });
+  });
+
+  test("una norma sale como índice, sin el texto", async () => {
+    const { datos, texto } = await llamar("read_files", { documento: "d-norma" });
+    expect(datos.contenido.articulos.items).toEqual([{ orden: 0, titulo: "Artículo 2.6.3", pagina: 12, caracteres: 30 }]);
+    expect(texto).not.toContain("Rasantes y distanciamientos");
+  });
+
+  test("una versión que no existe se explica al modelo", async () => {
+    const r = await llamar("read_files", { documento: "d-plano", version: 7 });
+    expect(r.error).toBe(true);
+    expect(r.texto).toContain("no tiene versión 7");
+  });
+
+  test("un 404 de koji-ai-files llega con su mensaje", async () => {
+    const r = await llamar("read_files", { documento: "no-existe" });
+    expect(r.error).toBe(true);
+    expect(r.texto).toContain("El documento no existe.");
+  });
+});
+
+describe("read_entidades", () => {
+  test("filtra por capa y pagina", async () => {
+    const { datos } = await llamar("read_entidades", { documento: "d-plano", capa: "muros", limite: 50 });
+    expect(datos).toMatchObject({ total: 200, desde: 0, siguiente_desde: 50 });
+    expect(datos.entidades).toHaveLength(50);
+    expect(datos.entidades[0]).toMatchObject({ handle: "h0", capa: "MUROS", geo: { k: "l" } });
+  });
+
+  test("filtra por zona", async () => {
+    const { datos } = await llamar("read_entidades", { documento: "d-plano", zona: [10, 0, 12, 1] });
+    // h9 ocupa x 9–9,5: no toca la zona, que parte en 10.
+    expect(datos.entidades.map((e: any) => e.handle)).toEqual(["h10", "h11", "h12"]);
+    expect(datos.siguiente_desde).toBeUndefined();
+  });
+
+  test("rechaza una norma", async () => {
+    const r = await llamar("read_entidades", { documento: "d-norma" });
+    expect(r.error).toBe(true);
+    expect(r.texto).toContain("es una norma");
+  });
+});
+
+describe("normas", () => {
+  test("read_normas devuelve el extracto en Markdown y no el texto completo", async () => {
+    const { datos, texto } = await llamar("read_normas", { proyecto: "p1", consulta: "rasante" });
+    expect(datos.resultados.items[0]).toMatchObject({ articulo: { orden: 0, titulo: "Artículo 2.6.3" }, extracto: "las **rasantes** & más" });
+    expect(texto).not.toContain("Rasantes y distanciamientos");
+  });
+
+  test("read_articulo trae el texto del artículo", async () => {
+    const { datos } = await llamar("read_articulo", { documento: "d-norma", orden: 0 });
+    expect(datos).toMatchObject({ norma: "OGUC", titulo: "Artículo 2.6.3", texto: "Rasantes y distanciamientos...", pagina: 12 });
+  });
+
+  test("read_articulo avisa si el orden no existe", async () => {
+    const r = await llamar("read_articulo", { documento: "d-norma", orden: 5 });
+    expect(r.error).toBe(true);
+    expect(r.texto).toContain("no tiene un artículo con orden 5");
+  });
+});
+
+describe("comparar_versiones", () => {
+  test("devuelve el resumen sin el SVG", async () => {
+    const { datos, texto } = await llamar("comparar_versiones", { documento: "d-plano", a: 1, b: 2 });
+    expect(datos.resumen).toEqual({ agregadas: 3, eliminadas: 1, modificadas: 2, sin_cambio: 10 });
+    expect(texto).not.toContain("svg");
+  });
+});
+
+describe("sin construir y sin conexión", () => {
+  test("detect_choques y cubicacion avisan que no están implementadas", async () => {
+    for (const name of ["detect_choques", "cubicacion"]) {
+      const r = await llamar(name, { documento: "d-plano" });
+      expect(r.error).toBe(true);
+      expect(r.texto).toContain("no está implementada");
     }
+  });
+
+  test("sin el binding FILES, las tools de lectura lo dicen", async () => {
+    const r = await (await conectar({} as { FILES: Fetcher })).callTool({ name: "read_files", arguments: {} });
+    expect(r.isError).toBe(true);
+    expect(JSON.stringify(r.content)).toContain("falta el binding FILES");
+  });
+
+  test("las rutas pedidas son las del contrato", () => {
+    for (const r of pedidas) expect(r).toMatch(/^\/(proyectos|documentos|versiones)/);
   });
 });

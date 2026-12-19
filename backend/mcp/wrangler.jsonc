@@ -9,5 +9,7 @@
   // URL pública para los clientes MCP: https://koji-ai-mcp.<subdominio>.workers.dev/mcp
   "workers_dev": true,
   "preview_urls": false,
+  // Planos y normas: koji-ai-files (docs/archivos/contrato.md). Se despliega antes que este Worker.
+  "services": [{ "binding": "FILES", "service": "koji-ai-files" }],
   "observability": { "enabled": true }
 }
