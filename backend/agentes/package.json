@@ -1,0 +1,23 @@
+{
+  "name": "koji-ai-agentes",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --local --port 8789 --persist-to ../files/.wrangler/state",
+    "deploy": "wrangler deploy",
+    "test": "vitest run",
+    "lint": "tsc --noEmit"
+  },
+  "packageManager": "bun@1.4.5",
+  "dependencies": {
+    "agents": "^0.35.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "typescript": "^5",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.171.0"
+  }
+}

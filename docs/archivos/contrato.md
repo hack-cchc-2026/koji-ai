@@ -169,6 +169,14 @@ export interface PlanoExtraccion {
   entidades: EntidadPlano[];
   resumen_md: string;  // resumen en Markdown pensado para el agente
   advertencias: string[];
+  ia?: LecturaIA | null; // lectura con IA del preprocesamiento (null si falló; ausente en extracciones antiguas)
+}
+
+export interface LecturaIA {
+  modelo: string; resumen: string;
+  capas: { capa: string; disciplina: "electrico" | "sanitario" | "gas" | "arquitecto" | "estructura" | "otra"; descripcion: string }[];
+  recintos: { etiqueta: string; uso: string }[];   // solo etiquetas que existen en el plano
+  alertas: string[];
 }
 
 // ---- Extracción de normas ----

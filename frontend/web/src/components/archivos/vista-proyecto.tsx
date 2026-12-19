@@ -6,6 +6,7 @@ import { useSWRConfig } from "swr";
 import type { Alcance } from "@/api/archivos-tipos";
 import { useActividad, useCola, useProyecto } from "@/hooks/use-archivos";
 import { cx, FilasEsqueleto, MensajeError, Tarjeta } from "@/components/ui";
+import { PanelRevisiones } from "@/components/agentes/panel-revisiones";
 import { BusquedaNormas } from "./busqueda-normas";
 import { Migas } from "./migas";
 import { ResumenCambios } from "./resumen-cambios";
@@ -150,6 +151,7 @@ export function VistaProyecto({ pid }: { pid: string }) {
         </div>
 
         <aside className="space-y-5">
+          <PanelRevisiones pid={pid} planos={planos} />
           <PanelCola pid={pid} trabajos={cola.data} error={cola.error} alProcesar={refrescar} />
           <PanelActividad pid={pid} eventos={actividad.data} error={actividad.error} />
         </aside>

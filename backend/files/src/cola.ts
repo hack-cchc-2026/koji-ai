@@ -2,6 +2,7 @@
 import { ahora, type FilaVersion } from "./datos";
 import { leerDwg } from "./dwg";
 import { ErrorDeContenido } from "./errores";
+import { leerConIA } from "./lectura-ia";
 import { leerNorma } from "./norma";
 import { extraerPlano, firmaVersion, nombreVersionCad } from "./plano";
 import { vistaPlano } from "./svg";
@@ -103,6 +104,13 @@ async function procesarPlano(env: Env, carpeta: string, v: FilaVersion, bytes: U
   const formato = extensionDe(v.archivo) === "dxf" ? "dxf" : "dwg";
   const base = await leerDwg(bytes, formato);
   const x = extraerPlano(base, formato, nombreVersionCad(firmaVersion(bytes, formato)));
+  // La IA complementa la lectura (capas por disciplina, usos de recintos). Si falla, sigue sin ella.
+  try {
+    x.ia = await leerConIA(env, x);
+  } catch (e) {
+    x.ia = null;
+    x.advertencias.push(`No hay lectura con IA: ${e instanceof Error ? e.message : String(e)}.`);
+  }
   await Promise.all([
     env.BUCKET.put(`${carpeta}/extraccion.json`, JSON.stringify(x), { httpMetadata: { contentType: "application/json" } }),
     env.BUCKET.put(`${carpeta}/vista.svg`, vistaPlano(x.entidades, x.limites), { httpMetadata: { contentType: "image/svg+xml" } }),

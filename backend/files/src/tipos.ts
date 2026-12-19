@@ -1,4 +1,5 @@
 // Tipos del contrato (docs/archivos/contrato.md). Los mismos que usa el frontend.
+import type { EnvIA } from "./lectura-ia";
 
 export type TipoDocumento = "plano" | "norma";
 export type Alcance = "general" | "local";
@@ -84,6 +85,16 @@ export interface PlanoExtraccion {
   entidades: EntidadPlano[];
   resumen_md: string;
   advertencias: string[];
+  /** Lectura con IA del preprocesamiento (src/lectura-ia.ts). null si no se pudo; ausente en extracciones antiguas. */
+  ia?: LecturaIA | null;
+}
+
+export interface LecturaIA {
+  modelo: string;
+  resumen: string;
+  capas: { capa: string; disciplina: "electrico" | "sanitario" | "gas" | "arquitecto" | "estructura" | "otra"; descripcion: string }[];
+  recintos: { etiqueta: string; uso: string }[];
+  alertas: string[];
 }
 
 // ---- Extracción de normas ----
@@ -123,7 +134,7 @@ export interface ComparacionNorma {
 export interface LineaDiff { tipo: "+" | "-" | " "; texto: string; na: number | null; nb: number | null }
 
 // ---- Entorno del Worker ----
-export interface Env {
+export interface Env extends EnvIA {
   DB: D1Database;
   BUCKET: R2Bucket;
 }

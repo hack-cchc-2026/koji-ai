@@ -15,6 +15,7 @@ system: "koji-ai [Sistema en Cloudflare]" {
   mcp: "koji-ai-mcp\n[Worker · TypeScript]\nServidor MCP en /mcp (OAuth)\nMaqueta 3D del plano (MCP App)" { class: box; icon: https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/typescript/typescript-original.svg }
   api: "koji-ai-api\n[Python Worker · FastAPI]\nAPI sin URL pública" { class: box; icon: https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/fastapi/fastapi-original.svg }
   files: "koji-ai-files\n[Worker · TypeScript]\nArchivos, versiones, cola FIFO\ny lectura de DWG y normas" { class: box; icon: https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/typescript/typescript-original.svg }
+  agentes: "koji-ai-agentes\n[Worker · TypeScript]\nOrquestador + 4 especialistas\n(Durable Objects), salida IFC4" { class: box; icon: https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/typescript/typescript-original.svg }
   d1: "D1 koji-ai-db\n[SQLite]\nDatos de la aplicación" { shape: cylinder; icon: https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/cloudflare/cloudflare-original.svg; width: 220; height: 200 }
   r2: "R2 koji-ai-files\n[Object Storage]\nPNG, JPEG, PDF, DWG, normas" { shape: cylinder; icon: https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/cloudflare/cloudflare-original.svg; width: 220; height: 200 }
 }
@@ -27,6 +28,13 @@ system.web -> system.files: "/api/archivos/* [service binding FILES]"
 system.files -> system.d1: "Versiones, cola y fragmentos [binding DB]"
 system.files -> system.r2: "Originales y extracciones [binding BUCKET]"
 system.api -> system.d1: "Lee y escribe [binding DB]"
+system.web -> system.agentes: "/api/agentes/* [service binding AGENTES]"
+system.agentes -> system.files: "Planos y normas [service binding FILES]"
+system.agentes -> system.d1: "Revisiones y contextos [binding DB]"
+system.mcp -> system.agentes: "Conocimiento local [service binding AGENTES]"
+llm: "OpenCode Zen\n[Sistema externo]\nLLM (Kimi, DeepSeek, GLM)" { class: external }
+system.agentes -> llm: "Chat completions [HTTPS]"
+system.files -> llm: "Lectura del plano con IA [HTTPS]"
 system.web -> system.d1: "Cuentas y sesión [binding DB]"
 
 google: "Google\n[Sistema externo]\nLogin OAuth" { class: external }

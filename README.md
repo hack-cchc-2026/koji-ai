@@ -5,8 +5,8 @@ Repositorio del equipo **Kōji AI** en el Hack 2026 CChC (18 al 20 de diciembre 
 **Track:** Agentes para el desarrollo del proyecto
 
 
-Monorepo con un frontend Next.js, un backend FastAPI, un Worker de archivos y un servidor
-MCP, desplegados como Workers de Cloudflare.
+Monorepo con un frontend Next.js, un backend FastAPI, un Worker de archivos, una granja de
+agentes revisores y un servidor MCP, desplegados como Workers de Cloudflare.
 
 ## Stack
 
@@ -15,6 +15,7 @@ MCP, desplegados como Workers de Cloudflare.
 | `frontend/web` | Next.js 16, React 19, TypeScript, Tailwind CSS 4, SWR, Bun |
 | `backend/orchestrator` | FastAPI, Pydantic, uv, Python 3.14 (Granian en local) |
 | `backend/files` | Worker TypeScript: administrador de archivos (planos DWG y normativa), versiones, cola FIFO y preprocesamiento |
+| `backend/agentes` | Worker TypeScript: granja de agentes revisores (Durable Objects con `agents`), LLM por OpenCode Zen, salida IFC4 |
 | `backend/mcp` | Servidor MCP en TypeScript (`@modelcontextprotocol/server` + `agents`), Bun |
 | Datos | Cloudflare D1 (SQLite) y R2 |
 | Deploy | Cloudflare Workers (OpenNext + Python Workers), GitHub Actions |
@@ -54,6 +55,7 @@ Las fuentes están en `docs/architecture/*.d2`. Para regenerarlos: `make diagram
 │   ├── tests/
 │   └── wrangler.jsonc
 ├── backend/files/              # Worker de archivos (TypeScript); contrato en docs/archivos/contrato.md
+├── backend/agentes/            # granja de agentes revisores (orquestador + especialistas)
 ├── backend/mcp/                # servidor MCP (tools para Claude, ChatGPT...)
 │   ├── src/tools/              # una tool por archivo
 │   └── wrangler.jsonc
@@ -109,7 +111,7 @@ crea `frontend/web/.dev.vars` con `KOJI_LOCAL=1` (git lo ignora). Con `make dev`
 | `make cf-login` | `wrangler login` |
 | `make infra` | Crea la D1 y el bucket R2 si no existen |
 | `make migrate` | Aplica las migraciones de D1 |
-| `make deploy` | Despliega API, archivos, web y MCP |
+| `make deploy` | Despliega API, archivos, agentes, web y MCP |
 | `make secretos` | Sube los secrets que estén en el entorno |
 | `make diagrams` | Regenera los diagramas |
 
@@ -135,6 +137,7 @@ R2 y `UPLOAD_TOKEN` son opcionales (sin ellos la subida queda desactivada).
 | `APP_ENV`, `APP_HOST`, `APP_PORT`, `HTTP_TIMEOUT` | Variables del repo | `wrangler deploy --var` (`infra/vars.sh`) |
 | `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `UPLOAD_TOKEN` | Secrets del repo | `wrangler secret bulk` (`infra/secretos.sh`) |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SESION_CLAVE`, `ADMIN_CORREOS` | Secrets del repo | `wrangler secret bulk` a `koji-ai-web`; los de Google y `ADMIN_CORREOS` también a `koji-ai-mcp` (`infra/secretos.sh`). Ver [Inicio de sesión](#inicio-de-sesión) |
+| `OPENCODE_API_KEY` | Secret del repo | `wrangler secret bulk` a `koji-ai-agentes` y `koji-ai-files` (`infra/secretos.sh`). En local, en `backend/agentes/.dev.vars` y `backend/files/.dev.vars` |
 | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | Secrets del repo | Los usa Wrangler en el deploy |
 
 Para agregar una variable: ponla en `.env.example`, en la lista de `src/worker.py`, en
@@ -187,7 +190,11 @@ Guarda, versiona y preprocesa los planos (`.dwg`, `.dxf`) y la normativa (`.pdf`
 
 - Worker `koji-ai-files`, sin URL pública: la web le pasa `/api/archivos/*` por el service
   binding `FILES`. Usa la misma D1 (`DB`) y el bucket `koji-ai-files` con un binding directo
-  (`BUCKET`); no necesita secrets nuevos.
+  (`BUCKET`).
+- Lectura con IA: al procesar un plano, un LLM rápido (`LLM_MODELO_LECTURA`, GLM-5.3 Flash por
+  OpenCode Zen) clasifica sus capas por disciplina, interpreta los recintos y anota alertas
+  (`ia` en la extracción, `src/lectura-ia.ts`). Usa el secret `OPENCODE_API_KEY`; sin él, o si
+  falla o no responde en 20 s, el plano queda listo igual con una advertencia.
 - Cola FIFO en la tabla `trabajos` de D1. Se procesa al subir (`waitUntil`) y con un cron cada
   minuto.
 - Lee DWG con `@mlightcad/libredwg-web` (LibreDWG en WebAssembly, **GPL-3.0**), parchado al
@@ -200,6 +207,35 @@ Guarda, versiona y preprocesa los planos (`.dwg`, `.dxf`) y la normativa (`.pdf`
 - Quién sube: el correo de la sesión, en la cabecera `X-Koji-Usuario` que pone la web. Sin
   cabecera (local sin login, MCP) usa el usuario simulado `u-nicolas`.
 - En local corre en el puerto 8787 (`make dev`) y `next dev` le reescribe `/api/archivos/*`.
+
+## Granja de agentes (`backend/agentes`)
+
+Revisión coordinada de un plano por un orquestador y cuatro especialistas: eléctrico, sanitario,
+gas y arquitecto. Cada uno es un Durable Object (`OrquestadorAgent` por revisión,
+`EspecialistaAgent` con nombre `<revisión>--<rol>`), como en Argos.
+
+1. **Contexto `.md` por proyecto y rol** (tabla `contextos_agente`): se genera con el LLM desde
+   las normas cargadas en el proyecto y se edita en la web (`/proyectos/<id>/agentes`). La tool
+   del MCP `cargar_conocimiento_agente` le suma los archivos locales del profesional (los lee el
+   cliente MCP; quedan como fuentes `local:`).
+2. **Ronda 1:** cada especialista revisa el plano (lo de sus capas, usando la lectura con IA) con
+   su contexto y los fragmentos de norma de su disciplina, y entrega observaciones.
+3. **Ronda 2:** cada uno lee lo que dijeron los demás y responde: de acuerdo, objeta o
+   interferencia.
+4. **Cierre:** el orquestador consolida un resumen. La conversación se ve en vivo en
+   `/proyectos/<id>/revisiones/<rid>`.
+5. **Salida IFC4** (`GET /api/agentes/revisiones/<rid>/revision.ifc`): un `IfcSpace` extruido por
+   recinto y una `IfcAnnotation` por observación con su Pset `Koji_Observacion`, agrupadas por
+   disciplina. Se abre en Bonsai, IfcClash o cualquier visor IFC4; se valida con IfcOpenShell.
+
+Límites (`src/config.ts`): 2 rondas, 400.000 tokens por revisión, 90.000 por especialista, 2
+llamadas por ronda y un plazo de 10 minutos. Al vencer o agotarse, la revisión se cierra con lo
+entregado y se detiene a los especialistas: ningún Durable Object queda trabajando.
+
+Modelos (OpenCode Zen, endpoint OpenAI-compatible; `vars` en su `wrangler.jsonc`): especialistas
+con `deepseek-v4.1-flash`, orquestador con `kimi-k3.1-pro` y lo que espera una tool del MCP con
+`glm-5.3-flash`. En local corre en el puerto 8789 y comparte la D1 local de `koji-ai-files`
+(`--persist-to`).
 
 ## Base de datos (D1)
 
@@ -219,6 +255,7 @@ deploy, porque el Worker tiene que existir).
 | `koji-ai-web` | https://koji-ai-web.andres-seba-ai.workers.dev |
 | `koji-ai-api` | sin URL pública; se accede por `/api/*` en la URL de la web |
 | `koji-ai-files` | sin URL pública; se accede por `/api/archivos/*` en la URL de la web |
+| `koji-ai-agentes` | sin URL pública; se accede por `/api/agentes/*` en la URL de la web y desde el MCP |
 | `koji-ai-mcp` | https://koji-ai-mcp.andres-seba-ai.workers.dev/mcp (sin autenticación por ahora) |
 
 El MCP y sus tools: [backend/mcp/README.md](backend/mcp/README.md).

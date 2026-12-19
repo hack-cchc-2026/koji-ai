@@ -21,6 +21,11 @@ cloudflare: Cloudflare {
   web -> api: "/api/*\nservice binding"
   files: "koji-ai-files\nArchivos (TS Worker)" { class: box; icon: https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/typescript/typescript-original.svg }
   web -> files: "/api/archivos/*\nservice binding FILES"
+  agentes: "koji-ai-agentes\nGranja de agentes (DO)" { class: box; icon: https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/typescript/typescript-original.svg }
+  web -> agentes: "/api/agentes/*\nservice binding AGENTES"
+  agentes -> files: "service binding FILES"
+  agentes -> d1: "binding DB\nrevisiones"
+  mcp -> agentes: "service binding AGENTES"
   mcp: "koji-ai-mcp\nServidor MCP" { class: box; icon: https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/typescript/typescript-original.svg }
   r2: "R2\nkoji-ai-files" { shape: cylinder; icon: https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/cloudflare/cloudflare-original.svg ; height: 150; width: 150 }
   api -> r2: "API S3\nfirmada"
@@ -38,6 +43,8 @@ local: Local {
   next -> granian: "rewrite /api/*"
   wfiles: "wrangler dev :8787" { class: box; icon: https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/cloudflareworkers/cloudflareworkers-original.svg }
   next -> wfiles: "rewrite /api/archivos/*"
+  wagentes: "wrangler dev :8789" { class: box; icon: https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/cloudflareworkers/cloudflareworkers-original.svg }
+  next -> wagentes: "rewrite /api/agentes/*"
 }
 
 user -> cloudflare.web: "HTTPS\n(login con Google)"
@@ -45,6 +52,9 @@ google: "Google OAuth" { class: box }
 cloudflare.web -> google: "OpenID Connect"
 agente: "Claude / ChatGPT" { class: box }
 agente -> cloudflare.mcp: "MCP /mcp\n(OAuth con Google)"
+opencode: "OpenCode Zen (LLM)" { class: box }
+cloudflare.agentes -> opencode: "chat completions"
+cloudflare.files -> opencode: "lectura con IA"
 dev -> github.repo: git push
 dev -> local.next: make dev
 github.actions -> cloudflare: wrangler deploy

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-import type { NormaExtraccion, PlanoExtraccion, Version } from "@/api/archivos-tipos";
+import type { Disciplina, LecturaIA, NormaExtraccion, PlanoExtraccion, Version } from "@/api/archivos-tipos";
 import { useChoques, useComparacion, useExtraccion } from "@/hooks/use-archivos";
 import { numero } from "@/lib/formato";
 import { cx, EstadoVacio, FilasEsqueleto, MensajeError } from "@/components/ui";
@@ -165,6 +165,8 @@ function ExtraccionPlano({ version, ex }: { version: Version; ex: PlanoExtraccio
         )}
       </dl>
 
+      {ex.ia && <LecturaConIA ia={ex.ia} />}
+
       <LienzoCad
         entidades={ex.entidades}
         capas={ex.capas.map((c) => ({ nombre: c.nombre, color: colorAci(c.color), entidades: c.entidades }))}
@@ -235,6 +237,55 @@ function ExtraccionPlano({ version, ex }: { version: Version; ex: PlanoExtraccio
         </pre>
       </Seccion>
     </>
+  );
+}
+
+const DISCIPLINAS: Record<Disciplina, string> = {
+  electrico: "Eléctrica",
+  sanitario: "Sanitaria",
+  gas: "Gas",
+  arquitecto: "Arquitectura",
+  estructura: "Estructura",
+  otra: "Otra",
+};
+
+/** Lo que agregó la IA al procesar: resumen, capas por disciplina, usos de recintos y alertas. */
+function LecturaConIA({ ia }: { ia: LecturaIA }) {
+  const porDisciplina = (Object.keys(DISCIPLINAS) as Disciplina[])
+    .map((d) => [d, ia.capas.filter((c) => c.disciplina === d)] as const)
+    .filter(([, capas]) => capas.length);
+  return (
+    <Seccion titulo="Lectura con IA" extra={ia.modelo}>
+      <div className="space-y-3 border border-borde bg-superficie p-3 text-cuerpo">
+        <p className="max-w-prose text-texto">{ia.resumen}</p>
+        {porDisciplina.length > 0 && (
+          <dl className="space-y-1.5">
+            {porDisciplina.map(([d, capas]) => (
+              <div key={d} className="flex flex-wrap items-baseline gap-1.5">
+                <dt className="rotulo w-24 shrink-0">{DISCIPLINAS[d]}</dt>
+                {capas.map((c) => (
+                  <dd key={c.capa} title={c.descripcion} className="border border-borde bg-fondo px-1.5 py-0.5 font-mono text-meta text-texto-2">
+                    {c.capa}
+                  </dd>
+                ))}
+              </div>
+            ))}
+          </dl>
+        )}
+        {ia.recintos.length > 0 && (
+          <p className="text-meta text-texto-2">
+            <span className="font-medium text-texto">Recintos:</span> {ia.recintos.map((r) => `${r.etiqueta} (${r.uso})`).join(" · ")}
+          </p>
+        )}
+        {ia.alertas.length > 0 && (
+          <ul className="list-disc space-y-0.5 border-l border-aviso-borde pl-5 text-meta text-aviso">
+            {ia.alertas.map((a, i) => (
+              <li key={i}>{a}</li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </Seccion>
   );
 }
 

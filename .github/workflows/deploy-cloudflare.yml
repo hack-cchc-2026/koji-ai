@@ -84,4 +84,5 @@ jobs:
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           SESION_CLAVE: ${{ secrets.SESION_CLAVE }}
           ADMIN_CORREOS: ${{ secrets.ADMIN_CORREOS }}
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
         run: make secretos

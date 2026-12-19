@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { ClienteArchivos } from "./archivos";
+import { registrarCargarConocimientoAgente } from "./tools/cargar_conocimiento_agente";
 import type { Env } from "./tools/comun";
 import { registrarCompararVersiones } from "./tools/comparar_versiones";
 import { registrarCubicacion } from "./tools/cubicacion";
@@ -21,10 +22,16 @@ const INSTRUCCIONES = `koji-ai: herramientas sobre los planos y normas de proyec
 - ver_plano: muestra el plano como maqueta 3D en el chat. Úsala cuando pidan ver o mostrar un plano.
 - comparar_versiones: qué cambió entre dos versiones de un plano o norma.
 - detect_choques y cubicacion: análisis sobre un plano.
+- cargar_conocimiento_agente: lleva archivos locales del profesional (los lees tú) al contexto de un
+  agente revisor (eléctrico, sanitario, gas, arquitecto). Úsala cuando pidan enseñarle o pasarle sus
+  criterios o documentos a los agentes.
 Si una tool responde que no está implementada, dilo y no inventes el resultado.`;
 
-/** Un servidor nuevo por petición (sin estado). Cada tool vive en su archivo de src/tools/. */
-export function crearServidor(env: Env): McpServer {
+/**
+ * Un servidor nuevo por petición (sin estado). Cada tool vive en su archivo de src/tools/.
+ * `correo`: la cuenta del token OAuth (null en local sin login); queda como autor de lo que se escribe.
+ */
+export function crearServidor(env: Env, correo: string | null = null): McpServer {
   const server = new McpServer({ name: "koji-ai", version: "0.1.0" }, { instructions: INSTRUCCIONES });
   const archivos = new ClienteArchivos(env.FILES);
   registrarReadFiles(server, archivos);
@@ -35,5 +42,6 @@ export function crearServidor(env: Env): McpServer {
   registrarDetectChoques(server, archivos);
   registrarCubicacion(server, archivos);
   registrarVerPlano(server, archivos);
+  registrarCargarConocimientoAgente(server, env.AGENTES, correo);
   return server;
 }

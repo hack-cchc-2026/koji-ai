@@ -75,6 +75,16 @@ Cualquier diferencia entre versiones, de plano o de norma, usa **solo** estos to
 | ~ modificado | `diff-modificado` | `#CC79A7` | `#A3437A` (5,1:1) | nube de revisión y triángulo Δ |
 | sin cambio | `diff-sin-cambio` | `#5C636C` | `#636970` (4,9:1) | trazo fino |
 
+Agentes especialistas (granja de revisión): un color por disciplina, solo para puntos y marcas
+(nunca texto), y siempre con el nombre del agente al lado. El orquestador usa `texto-2`.
+
+| Agente | Clase | Oscuro | Claro |
+|---|---|---|---|
+| Eléctrico | `agente-electrico` | `#F0E442` | `#857C00` |
+| Sanitario | `agente-sanitario` | `#56B4E9` | `#0B6AA0` |
+| Gas | `agente-gas` | `#D55E00` | `#A94A00` |
+| Arquitecto | `agente-arquitecto` | `#009E73` | `#007A59` |
+
 En claro son los mismos tonos Okabe-Ito oscurecidos para pasar AA como texto. El SVG de
 comparación que genera `backend/files/src/comparar.ts` usa los valores oscuros: va sobre el
 lienzo, que siempre es oscuro.
@@ -151,3 +161,4 @@ pantallas.
 | 19·12·2026 | Escala tipográfica 11 · 13 · 15 · 18 · 22 · 28 · 36 | Nicolás |
 | 19·12·2026 | Diferencias de norma en colores `diff-*` (antes rojo y verde) | Nicolás |
 | 19·12·2026 | Tokens en tres capas (primitivos → marca → semánticos); tema claro opcional con botón en la barra; el lienzo del plano sigue oscuro en ambos temas; páginas de inicio de sesión con los mismos tokens | Nicolás |
+| 19·12·2026 | Colores `agente-*` (Okabe-Ito) para la granja de agentes. **Por confirmar** | Andrés (propuesto) |

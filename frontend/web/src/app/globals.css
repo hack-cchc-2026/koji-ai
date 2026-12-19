@@ -61,6 +61,13 @@
   --p-rosado-oscuro: #a3437a;
   --p-gris-diff: #5c636c;
   --p-gris-diff-claro: #636970;
+  /* Okabe-Ito para distinguir a los agentes especialistas (solo puntos y marcas, no texto) */
+  --p-amarillo: #f0e442;
+  --p-amarillo-oscuro: #857c00;
+  --p-bermellon: #d55e00;
+  --p-bermellon-oscuro: #a94a00;
+  --p-verde-azulado: #009e73;
+  --p-verde-azulado-oscuro: #007a59;
 }
 
 /* Capa 2, tema oscuro (por defecto). También dentro de .lienzo en cualquier tema. */
@@ -92,6 +99,10 @@
   --marca-sin-cambio: var(--p-gris-diff);
   --marca-sello: var(--p-papel-1);
   --marca-sello-tinta: var(--p-carbon-0);
+  --marca-agente-electrico: var(--p-amarillo);
+  --marca-agente-sanitario: var(--p-celeste);
+  --marca-agente-gas: var(--p-bermellon);
+  --marca-agente-arquitecto: var(--p-verde-azulado);
 }
 
 /* Capa 2, tema claro: papel cálido, tinta casi negra, menta oscurecida. */
@@ -121,6 +132,10 @@
   --marca-sin-cambio: var(--p-gris-diff-claro);
   --marca-sello: var(--p-tinta-0);
   --marca-sello-tinta: var(--p-hoja-0);
+  --marca-agente-electrico: var(--p-amarillo-oscuro);
+  --marca-agente-sanitario: var(--p-celeste-oscuro);
+  --marca-agente-gas: var(--p-bermellon-oscuro);
+  --marca-agente-arquitecto: var(--p-verde-azulado-oscuro);
   /* --marca-lienzo no cambia: el plano siempre va sobre oscuro. */
 }
 
@@ -174,6 +189,12 @@
   /* fondos tenues para líneas de texto que cambiaron */
   --color-diff-agregado-fondo: color-mix(in oklab, var(--marca-agregado) 12%, var(--marca-fondo));
   --color-diff-eliminado-fondo: color-mix(in oklab, var(--marca-eliminado) 12%, var(--marca-fondo));
+
+  /* Agentes especialistas: un color fijo por disciplina, siempre con su nombre al lado */
+  --color-agente-electrico: var(--marca-agente-electrico);
+  --color-agente-sanitario: var(--marca-agente-sanitario);
+  --color-agente-gas: var(--marca-agente-gas);
+  --color-agente-arquitecto: var(--marca-agente-arquitecto);
 
   /* Escala tipográfica: 11 · 13 · 15 · 18 · 22 · 28 · 36 */
   --text-rotulo: 11px;
@@ -237,6 +258,10 @@
   --color-diff-sin-cambio: var(--marca-sin-cambio);
   --color-diff-agregado-fondo: color-mix(in oklab, var(--marca-agregado) 12%, var(--marca-fondo));
   --color-diff-eliminado-fondo: color-mix(in oklab, var(--marca-eliminado) 12%, var(--marca-fondo));
+  --color-agente-electrico: var(--marca-agente-electrico);
+  --color-agente-sanitario: var(--marca-agente-sanitario);
+  --color-agente-gas: var(--marca-agente-gas);
+  --color-agente-arquitecto: var(--marca-agente-arquitecto);
   color: var(--color-texto);
 }
 
