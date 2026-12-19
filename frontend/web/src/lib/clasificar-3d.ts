@@ -1,9 +1,16 @@
 import { detectar, type Pieza } from "./solapes-3d";
+import { alimentacion, revisarLosa } from "./pasos-3d";
 
 export const estados = ["Conflicto probable", "Revisar", "Falso positivo probable", "Conexión directa"] as const;
 export type Estado = (typeof estados)[number];
 type Par = { a: Pieza; b: Pieza; mm: number };
-type Decision = { estado: Estado; motivo: string; regla: string };
+export type Decision = {
+  estado: Estado;
+  motivo: string;
+  regla: string;
+  limiteEspesorMm?: number;
+  evidencia?: string[];
+};
 export type Resultado = Par & Decision;
 type Grafo = Map<Pieza, Set<Pieza>>;
 
@@ -115,22 +122,17 @@ function evaluar({ a, b, mm }: Par, g: Grafo, tolerancia: number): Decision {
       );
     if (estructura(p) && mm <= tolerancia)
       return dictamen(previsto, "apoyo", "Contacto superficial del artefacto con su soporte dentro de la tolerancia.");
-    return dictamen(
-      revisar,
-      "artefacto",
-      "La envolvente rectangular del artefacto es estimada. Comprobar la geometría y la posición de sus bocas.",
+    return (
+      alimentacion(t, p, g) ??
+      dictamen(
+        revisar,
+        "artefacto",
+        "La envolvente rectangular del artefacto es estimada. Comprobar la geometría y la posición de sus bocas.",
+      )
     );
   }
   if (a.clase === "IFCSLAB" || b.clase === "IFCSLAB") {
-    const p = a.clase === "IFCSLAB" ? b : a;
-    const paso = segmento(p) && Math.abs(p.zFin! - p.z) > largo(p);
-    return dictamen(
-      revisar,
-      paso ? "reserva" : "espesor",
-      paso
-        ? "Paso vertical por losa. Confirmar reserva, diámetro y sellado."
-        : "Verificar espesor y cota de montaje. La losa se reconstruyó sin descontar huecos.",
-    );
+    return a.clase === "IFCSLAB" ? revisarLosa(a, b, g) : revisarLosa(b, a, g);
   }
   if (estructura(a) && estructura(b)) {
     if (encuentro(a, b))

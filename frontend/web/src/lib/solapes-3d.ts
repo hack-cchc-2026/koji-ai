@@ -108,7 +108,7 @@ function geometria(p: Pieza) {
   ];
 }
 const eps = 1e-8;
-function profundidad(a: Prisma, b: Prisma) {
+function profundidad(a: Prisma, b: Prisma, corte?: { margen: number }) {
   let menor = Math.min(
     a.max.x - b.min.x,
     b.max.x - a.min.x,
@@ -133,6 +133,10 @@ function profundidad(a: Prisma, b: Prisma) {
       bi = Math.min(bi, s);
       bf = Math.max(bf, s);
     }
+    // Al elevar la cara inferior del prisma A, la proyección de esa cara se
+    // desplaza n.z metros por metro. El primer eje separado fija el límite.
+    if (corte && Math.abs(n.z) > 1e-12)
+      corte.margen = Math.min(corte.margen, n.z > 0 ? (bf - ai) / n.z : (bi - af) / n.z);
     menor = Math.min(menor, af - bi, bf - ai);
     return menor > eps;
   }
@@ -148,6 +152,24 @@ function profundidad(a: Prisma, b: Prisma) {
       }
   }
   return menor;
+}
+
+// Mantener la cara superior fija y buscar el primer espesor con intersección.
+// También recorta la geometría en planta para tubos inclinados junto al borde.
+export function umbralLosa(losa: Pieza, red: Pieza) {
+  const partes = geometria(red);
+  const superior = losa.z + losa.alto;
+  // Con sección constante en Z y solape ya verificado basta la cara más alta.
+  if (red.clase === "IFCPIPEFITTING" || red.zFin === red.z) {
+    return Math.max(0, Math.round((losa.base + superior - Math.max(...partes.map((p) => p.max.z))) * 1e5) / 100);
+  }
+  let margen = 0;
+  for (const a of geometria(losa))
+    for (const b of partes) {
+      const corte = { margen: losa.alto };
+      if (profundidad(a, b, corte) > eps) margen = Math.max(margen, corte.margen);
+    }
+  return Math.round((losa.alto - margen) * 1e5) / 100;
 }
 
 export function detectar(piezas: Pieza[]) {

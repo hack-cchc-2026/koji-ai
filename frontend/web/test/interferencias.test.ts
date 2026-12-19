@@ -1,6 +1,6 @@
 import { expect, it } from "bun:test";
 import { clasificar, revisar } from "../src/lib/clasificar-3d";
-import { detectar, type Pieza } from "../src/lib/solapes-3d";
+import { detectar, umbralLosa, type Pieza } from "../src/lib/solapes-3d";
 
 const muro: Pieza = {
   guid: "m",
@@ -40,6 +40,93 @@ function tramo(guid: string, x: number, y: number, u: number, v: number, z = 1):
     ],
   };
 }
+const placa: Pieza = {
+  ...muro,
+  clase: "IFCSLAB",
+  perfil: [
+    [0, 0],
+    [3, 0],
+    [3, 3],
+    [0, 3],
+  ],
+  z: -0.2,
+  alto: 0.2,
+  base: 4,
+};
+it("calcula el límite de espesor en coordenadas de planta y valida el resultado contra la geometría", () => {
+  for (const dz of [0, 0.09, -0.09]) {
+    const p = { ...tramo("desague", -1, 1, 2, 1, -0.19), base: 4, zFin: -0.19 + dz, alto: Math.hypot(3, dz) };
+    const mm = umbralLosa(placa, p);
+    const revisarEspesor = (e: number) => detectar([{ ...placa, z: -e, alto: e }, p]);
+    expect(revisarEspesor((mm - 1) / 1000)).toHaveLength(0);
+    expect(revisarEspesor((mm + 1) / 1000)).toHaveLength(1);
+    if (!dz) expect(mm).toBe(140);
+  }
+});
+const lavabo: Pieza = {
+  ...muro,
+  guid: "lav",
+  clase: "IFCSANITARYTERMINAL",
+  tipo: "WASHHANDBASIN",
+  color: "terminal",
+  x: 1,
+  y: 1,
+  u: 2,
+  v: 2,
+  alto: 0.9,
+  puertos: [[1.5, 1.5, 0]],
+  redes: ["saneamiento"],
+};
+it("distingue descargas, pasos aislados y montantes sin inventar reservas", () => {
+  const d: Pieza = {
+    ...tramo("d", 1.5, 1.5, 1.5, 1.5, -0.4),
+    color: "saneamiento",
+    zFin: 0,
+    alto: 0.4,
+    puertos: [
+      [1.5, 1.5, -0.4],
+      [1.5, 1.5, 0],
+    ],
+  };
+  const l = { ...placa, base: 0 };
+  const par = { a: d, b: l, mm: 30 };
+  expect(clasificar([l, d], [par])[0].regla).toBe("paso sin continuidad");
+  const [descarga] = clasificar([l, d, lavabo], [par]);
+  expect(descarga.regla).toBe("reserva de descarga");
+  expect(descarga.estado).toBe("Revisar");
+  const m = { ...d, zFin: 3, alto: 3.4, puertos: [] };
+  expect(clasificar([m, lavabo], [{ a: lavabo, b: m, mm: 40 }])[0].estado).toBe("Conflicto probable");
+});
+it("solo atribuye la llave a un artefacto compatible y único", () => {
+  const t = tramo("t", 0, 1.5, 1.4, 1.5, 0.4);
+  const v: Pieza = {
+    ...t,
+    guid: "v",
+    clase: "IFCVALVE",
+    tipo: "ISOLATING",
+    x: 1.45,
+    y: 1.5,
+    z: 0.35,
+    alto: 0.1,
+    puertos: [
+      [1.4, 1.5, 0.4],
+      [1.5, 1.5, 0.4],
+    ],
+  };
+  const par = { a: t, b: lavabo, mm: 20 };
+  expect(clasificar([t, v, lavabo], [par])[0].regla).toBe("llave de alimentación");
+  expect(clasificar([t, v, lavabo, { ...lavabo, guid: "otro" }], [par])[0].estado).toBe("Revisar");
+  expect(clasificar([t, { ...v, color: "caliente" }, lavabo], [par])[0].estado).toBe("Revisar");
+});
+it("sigue la alimentación dentro del artefacto y conserva la revisión si el recorrido sale de su huella", () => {
+  const red: Pieza = { ...lavabo, redes: ["fria"], puertos: [[1.5, 1.5, 0.4]] };
+  for (const x of [1.2, 0.7]) {
+    const p = tramo("p", 0, 1.5, x, 1.5, 0.4),
+      local = tramo("q", x, 1.5, 1.5, 1.5, 0.4);
+    const r = clasificar([red, p, local], [{ a: p, b: red, mm: 10 }])[0];
+    expect(r.estado).toBe(x > 1 ? "Falso positivo probable" : "Revisar");
+  }
+});
 it("detecta penetración en ambos sentidos y separa un empotramiento", () => {
   const a = tramo("t", 2, -1, 2, 1);
   expect(revisar([muro, a])[0].regla).toBe("atraviesa");

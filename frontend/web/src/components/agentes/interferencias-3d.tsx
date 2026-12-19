@@ -5,6 +5,17 @@ import type { Resultado } from "@/lib/clasificar-3d";
 
 const categorias = ["Conflicto probable", "Revisar", "Falso positivo probable", "Conexión directa"] as const;
 const clave = ({ a, b }: Resultado) => [a.guid, b.guid].sort().join("/");
+const losa = (p: Resultado) => (p.a.clase === "IFCSLAB" ? p.a : p.b);
+function escenario(p: Resultado, espesores: Record<string, string>) {
+  if (p.limiteEspesorMm === undefined) return;
+  const espesorMm = Number(espesores[losa(p).guid]);
+  if (!Number.isFinite(espesorMm) || espesorMm <= 0) return;
+  const diferencia = espesorMm - p.limiteEspesorMm;
+  return {
+    espesorMm,
+    resultado: Math.abs(diferencia) <= 0.01 ? "En el límite" : diferencia > 0 ? "Persiste" : "Sin solape",
+  };
+}
 export function Interferencias3d({ url, bloqueado }: { url: string; bloqueado: boolean }) {
   const [datos, setDatos] = useState<Resultado[]>();
   const [estado, setEstado] = useState("");
@@ -14,6 +25,7 @@ export function Interferencias3d({ url, bloqueado }: { url: string; bloqueado: b
   const [buscar, setBuscar] = useState("");
   const [limite, setLimite] = useState(15);
   const [decisiones, setDecisiones] = useState<Record<string, string>>({});
+  const [espesores, setEspesores] = useState<Record<string, string>>({});
   async function analizar() {
     setOcupado(true);
     setEstado("Preparando los sólidos de los planos seleccionados…");
@@ -43,6 +55,13 @@ export function Interferencias3d({ url, bloqueado }: { url: string; bloqueado: b
       </div>
     );
   const directos = datos.filter((p) => p.estado === "Conexión directa").length;
+  const grupos = new Map<string, Resultado[]>();
+  for (const p of datos)
+    if (p.limiteEspesorMm !== undefined) {
+      const id = losa(p).guid;
+      if (!grupos.has(id)) grupos.set(id, []);
+      grupos.get(id)!.push(p);
+    }
   const filtrados = datos.filter((p) => p.estado === filtro);
   const visibles = filtrados.filter(
     (p) =>
@@ -58,7 +77,11 @@ export function Interferencias3d({ url, bloqueado }: { url: string; bloqueado: b
     const archivo = new Blob(
       [
         JSON.stringify(
-          datos.map((p) => ({ ...p, dictamenManual: decisiones[clave(p)] || null })),
+          datos.map((p) => ({
+            ...p,
+            escenario: escenario(p, espesores),
+            dictamenManual: decisiones[clave(p)] || null,
+          })),
           null,
           2,
         ),
@@ -78,6 +101,54 @@ export function Interferencias3d({ url, bloqueado }: { url: string; bloqueado: b
         Evaluación preliminar del modelo. Verifica las cotas estimadas, las reservas y los diámetros antes de confirmar
         un conflicto. Los contactos sin volumen quedan fuera.
       </p>
+      {grupos.size > 0 && (
+        <details className="rounded-lg border border-borde p-3">
+          <summary className="cursor-pointer font-semibold">Comprobar espesores de losas</summary>
+          <p className="my-2">
+            Introduce el espesor documentado en mm. Se mantienen fijas la cara superior y las redes. Se comparan solo
+            los solapes existentes bajo cada losa. El IFC y los dictámenes originales se conservan.
+          </p>
+          {[...grupos].map(([id, pares]) => {
+            const l = losa(pares[0]);
+            const simulados = pares.map((p) => escenario(p, espesores)?.resultado);
+            return (
+              <div key={id} className="my-3">
+                <label>
+                  Nivel {l.nivel + 1} · {l.tipo} · {pares.length} cruces · modelo {Math.round(l.alto * 1000)} mm
+                  <input
+                    type="number"
+                    className={campo}
+                    min="0.01"
+                    step="any"
+                    placeholder="Espesor documentado (mm)"
+                    value={espesores[id] ?? ""}
+                    onChange={(e) => setEspesores({ ...espesores, [id]: e.target.value })}
+                  />
+                </label>
+                {simulados[0] && (
+                  <p role="status">
+                    {["Persiste", "En el límite", "Sin solape"]
+                      .map((s) => s + " · " + simulados.filter((t) => t === s).length)
+                      .join(" / ")}
+                  </p>
+                )}
+                <button
+                  type="button"
+                  className={boton.fantasma}
+                  onClick={() => {
+                    setFiltro("Revisar");
+                    setRegla("espesor y cota");
+                    setBuscar(id);
+                    setLimite(15);
+                  }}
+                >
+                  Ver cruces de esta losa
+                </button>
+              </div>
+            );
+          })}
+        </details>
+      )}
       <div className="grid grid-cols-2 gap-2">
         {categorias.map((c) => (
           <button
@@ -88,6 +159,7 @@ export function Interferencias3d({ url, bloqueado }: { url: string; bloqueado: b
             onClick={() => {
               setFiltro(c);
               setRegla("");
+              setBuscar("");
               setLimite(15);
             }}
           >
@@ -136,6 +208,16 @@ export function Interferencias3d({ url, bloqueado }: { url: string; bloqueado: b
               {decisiones[clave(p)] && " · " + decisiones[clave(p)]}
             </summary>
             <p className="mt-2">{p.motivo}</p>
+            {escenario(p, espesores) && (
+              <p>
+                Escenario de {escenario(p, espesores)?.espesorMm} mm · {escenario(p, espesores)?.resultado}
+              </p>
+            )}
+            {p.evidencia?.map((id) => (
+              <p key={id}>
+                Pieza vinculada · <code className="select-all break-all">{id}</code>
+              </p>
+            ))}
             {[p.a, p.b].map((q) => (
               <div className="my-2 break-words border-l-2 border-borde pl-2" key={q.guid}>
                 <strong>
