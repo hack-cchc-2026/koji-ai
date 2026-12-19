@@ -24,7 +24,8 @@ dev: ## Local: Next (:3000) + Granian (:8080) + archivos (:8787) + MCP (:8788/mc
 		(cd $(WEB) && bun run dev) & \
 		(cd $(API) && uv run poe dev) & \
 		(cd $(FILES) && bun run dev) & \
-		(cd $(MCP) && bun run dev) & \
+		(until curl -sf -o /dev/null http://localhost:8787/api/archivos/proyectos; do sleep 1; done; \
+			cd $(MCP) && bun run dev) & \
 		wait
 
 test: ## Tests del orchestrator, archivos y mcp
