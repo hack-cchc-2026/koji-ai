@@ -85,7 +85,23 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion }: Props) 
         g.applyMatrix4(new THREE.Matrix4().fromArray(rec.matriz));
         const malla = new THREE.Mesh(g, cara);
         recintos.push(malla);
+        // Con muros, el recinto baja a una placa de piso: el volumen lo dan los muros.
+        if (modelo.muros.length) g.scale(1, 0.04, 1);
         scene.add(malla, new THREE.LineSegments(new THREE.EdgesGeometry(g), arista));
+        g.computeBoundingBox();
+        todo.union(g.boundingBox!);
+      }
+
+      // Muros de estructura: el volumen sólido de la maqueta.
+      const muro = new THREE.MeshLambertMaterial({ color: color("texto"), transparent: true, opacity: 1 });
+      const aristaMuro = new THREE.LineBasicMaterial({ color: color("borde-fuerte") });
+      for (const mu of modelo.muros) {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute("position", new THREE.BufferAttribute(mu.posiciones, 3));
+        g.setIndex(new THREE.BufferAttribute(mu.indices, 1));
+        g.applyMatrix4(new THREE.Matrix4().fromArray(mu.matriz));
+        g.computeVertexNormals();
+        scene.add(new THREE.Mesh(g, muro), new THREE.LineSegments(new THREE.EdgesGeometry(g), aristaMuro));
         g.computeBoundingBox();
         todo.union(g.boundingBox!);
       }
@@ -94,7 +110,7 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion }: Props) 
       const lineas = new Map<string, number[]>();
       for (const [i, t] of modelo.trazos.entries()) {
         const nombre = modelo.capas[i];
-        const token = /alcantar|agua|sanit|tuber/i.test(nombre) ? "agente-sanitario"
+        const token = /alcantar|agua|sanit|tuber|^s-/i.test(nombre) ? "agente-sanitario"
           : /muro|arquit|tabiq|ventana/i.test(nombre) ? "agente-arquitecto" : "agente-electrico";
         const p = lineas.get(token) ?? [];
         for (let j = 1; j < t.length; j++) p.push(...t[j-1], ...t[j]);
@@ -240,8 +256,10 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion }: Props) 
           }
           const pin = elegido ? pines.get(elegido) : undefined;
           // Fantasma: con una observación elegida, el resto de la maqueta se apaga y su recinto se destaca.
-          cara.opacity = pin ? 0.18 : 0.95;
+          cara.opacity = pin ? 0.18 : modelo.muros.length ? 0.6 : 0.95;
           cara.depthWrite = !pin;
+          muro.opacity = pin ? 0.3 : 1;
+          muro.depthWrite = !pin;
           const punto = pin ? new THREE.Vector3(pin.position.x, 0, pin.position.z) : null;
           for (const m of recintos) {
             const b = m.geometry.boundingBox!;
@@ -275,6 +293,7 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion }: Props) 
         renderer.domElement.remove();
         etiquetas.domElement.remove();
         caraElegida.dispose();
+        muro.dispose();
         escena.current = null;
       };
     })().catch((error) => {

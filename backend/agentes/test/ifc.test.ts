@@ -96,3 +96,34 @@ describe("generarIfc", () => {
     expect(ifc).toContain("IFCCARTESIANPOINT((4.,1.,2.5))");
   });
 });
+
+describe("generarIfc: muros e instalaciones", () => {
+  const conMuro = {
+    ...plano,
+    entidades: [
+      ...plano.entidades,
+      // Muro de 4 m × 0,2 m en capa de estructura, repetido en arquitectura: se exporta una vez.
+      { h: "m1", t: "LWPOLYLINE", c: "E-MURO", geo: { k: "p" as const, p: [1000, 3000, 5000, 3000, 5000, 3200, 1000, 3200], cerrada: true } },
+      { h: "m2", t: "LWPOLYLINE", c: "A-MURO-HA", geo: { k: "p" as const, p: [1000, 3000, 5000, 3000, 5000, 3200, 1000, 3200], cerrada: true } },
+      // Cañería que cruza el muro y un circuito eléctrico.
+      { h: "s1", t: "LWPOLYLINE", c: "S-AP-FRIA", geo: { k: "p" as const, p: [3000, 2500, 3000, 3800], cerrada: false } },
+      { h: "e1", t: "LINE", c: "EL-CIRC", geo: { k: "l" as const, p: [1500, 1500, 2500, 1500] as [number, number, number, number] } },
+    ],
+  };
+  const ifc = generarIfc(revision([obs({ id: "s1", rol: "sanitario" })]), conMuro, "Prueba");
+
+  it("exporta el muro de estructura una sola vez, como IfcWall extruido", () => {
+    expect(ifc.match(/IFCWALL\(/g)).toHaveLength(1);
+    expect(ifc).toContain("'Koji_Muro'");
+  });
+
+  it("no toma como muro un recinto dibujado en capa de muros", () => {
+    expect(ifc.match(/IFCSPACE\(/g)).toHaveLength(2);
+  });
+
+  it("exporta cañería y circuito a su cota de referencia", () => {
+    expect(ifc).toContain("IFCCARTESIANPOINT((2.,1.5,0.3))");
+    expect(ifc).toContain("IFCCARTESIANPOINT((0.5,0.5,2.3))");
+    expect(ifc).toContain("'S-AP-FRIA'");
+  });
+});
