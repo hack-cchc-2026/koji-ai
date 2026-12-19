@@ -18,6 +18,8 @@ export function PanelRevisiones({ pid, planos }: { pid: string; planos: Document
   const router = useRouter();
   const revisiones = useRevisiones(pid);
   const listos = planos.filter((d) => d.ultima_version.estado === "listo");
+  const [anclas, setAnclas] = useState<Record<string,string>>({});
+  const [unidad, setUnidad] = useState("");
   const [puntos, setPuntos] = useState("");
   const [otro, setOtro] = useState("");
   const [elegido, setElegido] = useState("");
@@ -29,7 +31,7 @@ export function PanelRevisiones({ pid, planos }: { pid: string; planos: Document
     setEnviando(true);
     setError(null);
     try {
-      const r = await iniciarRevision(pid, version, otro, otro && puntos.trim() ? puntos.trim().split(/\s+/).map(Number) : undefined);
+      const r = await iniciarRevision(pid, version, otro, otro && puntos.trim() ? puntos.trim().split(/\s+/).map(Number) : undefined, unidad || undefined);
       router.push(`/proyectos/${pid}/revisiones/${r.id}`);
     } catch (e) {
       setError(e);
@@ -56,7 +58,7 @@ export function PanelRevisiones({ pid, planos }: { pid: string; planos: Document
           <p className="text-cuerpo text-texto-2">Sube un plano y espera que esté listo para revisarlo.</p>
         ) : (
           <>
-            <select className={campo} value={version} onChange={(e) => { setElegido(e.target.value); setOtro(""); setPuntos(""); }} aria-label="Plano a revisar">
+            <select className={campo} value={version} onChange={(e) => { setElegido(e.target.value); setAnclas({}); setUnidad(""); setOtro(""); setPuntos(""); }} aria-label="Plano a revisar">
               {listos.map((d) => (
                 <option key={d.id} value={d.ultima_version.id}>
                   {d.nombre} (v{d.ultima_version.numero})
@@ -80,7 +82,45 @@ export function PanelRevisiones({ pid, planos }: { pid: string; planos: Document
                 <input className={campo} placeholder="x1 y1 x2 y2 X1 Y1 X2 Y2" value={puntos} onChange={e=>setPuntos(e.target.value)} />
               </label>
             </details>}
-            {otro && <p className="text-meta text-texto-2">Se contrastan niveles y cruces en planta. El IFC y las decisiones usan el plano principal como referencia.</p>}
+            <label className="block text-meta text-texto-2">
+              Unidad real del plano principal para el IFC
+              <select className={campo} value={unidad} onChange={e => setUnidad(e.target.value)}>
+                <option value="">Usar la declarada en el CAD</option>
+                <option value="cm">Centímetros</option>
+                <option value="m">Metros</option>
+                <option value="mm">Milímetros</option>
+              </select>
+              El IFC del proyecto incluye todos los planos como referencias 2D y solo superpone plantas con alineación comprobada. Selecciona arquitectura como principal.
+            </label>
+            {listos.length > 1 && <details className="text-meta text-texto-2">
+              <summary className="cursor-pointer">Ajustar planos del IFC del proyecto</summary>
+              Solo si conoces dos puntos comunes. Escribe sus coordenadas en el principal y luego en cada plano, en el mismo orden. Deja en blanco para alinear automáticamente.
+              {listos.filter(d => d.ultima_version.id !== version).map(d => {
+                const vid = d.ultima_version.id;
+                return <label key={vid} className="block">{d.nombre}
+                  <input className={campo} placeholder="x1 y1 x2 y2 X1 Y1 X2 Y2" value={anclas[vid] ?? ""} onChange={e => setAnclas({...anclas,[vid]:e.target.value})} />
+                </label>;
+              })}
+            </details>}
+            <button type="button" className={boton.secundario} disabled={enviando || !version} onClick={async () => {
+              setEnviando(true);
+              setError(null);
+              try {
+                const params = new URLSearchParams({ principal: version, unidad });
+                for (const [vid, valor] of Object.entries(anclas)) {
+                  if (valor.trim()) params.set("anclas." + vid, valor.trim());
+                }
+                const res = await fetch("/api/agentes/proyectos/" + encodeURIComponent(pid) + "/proyecto.ifc?" + params);
+                if (!res.ok) throw new Error((await res.json()).error || "No se pudo generar el IFC");
+                const blob = await res.blob();
+                if (!(await blob.slice(-64).text()).includes("END-ISO-10303-21;")) throw new Error("IFC incompleto. Revisa las extracciones.");
+                const link = document.createElement("a");
+                link.href = URL.createObjectURL(blob);
+                link.download = "proyecto.ifc";
+                link.click();
+                setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+              } catch (e) { setError(e); } finally { setEnviando(false); }
+            }}>Descargar IFC del proyecto sin revisión</button>
             <button className={`${boton.primario} w-full`} onClick={iniciar} disabled={enviando || !version}>
               {enviando ? "Iniciando…" : "Iniciar revisión"}
             </button>

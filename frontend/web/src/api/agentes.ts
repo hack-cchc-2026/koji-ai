@@ -18,8 +18,8 @@ export const guardarContexto = (pid: string, rol: Rol, markdown: string) =>
   enviar<Contexto>("PUT", `/proyectos/${pid}/contextos/${rol}`, { markdown });
 
 export const getRevisiones = (pid: string) => apiFetch<RevisionFila[]>(`${BASE}/proyectos/${pid}/revisiones`);
-export const iniciarRevision = (pid: string, versionId: string, segundo?: string, puntos?: number[]) =>
-  enviar<Revision>("POST", `/proyectos/${pid}/revisiones`, { puntos, version_ids: segundo ? [versionId, segundo] : [versionId] });
+export const iniciarRevision = (pid: string, versionId: string, segundo?: string, puntos?: number[], unidad_ifc?: string) =>
+  enviar<Revision>("POST", `/proyectos/${pid}/revisiones`, { puntos, unidad_ifc, version_ids: segundo ? [versionId, segundo] : [versionId] });
 export const getRevision = (rid: string) => apiFetch<Revision>(`${BASE}/revisiones/${rid}`);
 export const detenerRevision = (rid: string) => enviar<Revision>("POST", `/revisiones/${rid}/detener`);
 export const urlIfc = (rid: string) => `/api${BASE}/revisiones/${rid}/revision.ifc`;

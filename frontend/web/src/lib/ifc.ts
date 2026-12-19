@@ -10,6 +10,7 @@ export interface ModeloIfc {
   recintos: { posiciones: Float32Array; indices: Uint32Array; matriz: number[] }[];
   /** Trazos CAD de referencia (IfcAnnotation con curvas). */
   trazos: [number, number, number][][];
+  capas: string[];
   /** Dónde va cada observación, por su id (IfcAnnotation sin geometría, "id título"). */
   pines: Map<string, [number, number, number]>;
 }
@@ -50,6 +51,7 @@ export function leerModelo(api: IfcAPI, datos: Uint8Array): ModeloIfc {
       }
     });
 
+    const capas: string[] = [];
     const trazos: ModeloIfc["trazos"] = [];
     const pines: ModeloIfc["pines"] = new Map();
     const anotaciones = api.GetLineIDsWithType(id, IFCANNOTATION);
@@ -59,19 +61,21 @@ export function leerModelo(api: IfcAPI, datos: Uint8Array): ModeloIfc {
       if (a.Representation) {
         for (const rep of a.Representation.Representations ?? [])
           for (const item of rep.Items ?? [])
-            if (item.Points)
+            if (item.Points) {
+              capas.push(String(a.Name?.value ?? ""));
               trazos.push(
-                (item.Points as { Coordinates: Valor[] }[]).map((p) => {
-                  const [x, y, z = 0] = p.Coordinates.map((c) => c.value);
+                ((item.Points.CoordList as Valor[][] | undefined) ?? (item.Points as { Coordinates: Valor[] }[]).map(p => p.Coordinates)).map((coords) => {
+                  const [x, y, z = 0] = coords.map((c) => c.value);
                   return aThree([x + ox, y + oy, z + oz]);
                 }),
               );
+            }
       } else {
         const obs = String(a.Name?.value ?? "").split(" ")[0];
         if (obs) pines.set(obs, aThree([ox, oy, oz]));
       }
     }
-    return { recintos, trazos, pines };
+    return { recintos, trazos, pines, capas };
   } finally {
     api.CloseModel(id);
   }

@@ -24,6 +24,7 @@ import { generarContexto, guardarContexto, leerContexto, listarContextos } from 
 import { DISCIPLINA_DE_ROL, decisionDesdeObservacion, ErrorDecision, RegistroDecisiones, type CuerpoDecision } from "./decisiones";
 import { RegistroEstudios } from "../../mcp/src/estudios";
 import { leerExtraccion, leerProyecto, leerVersion, planoParaRol } from "./expediente";
+import { proyectoIfc } from "./proyecto-ifc";
 import { ErrorPlanoIfc, generarIfc } from "./ifc";
 import type { Env, RevisionFila, Rol } from "./tipos";
 
@@ -72,6 +73,41 @@ async function manejar(req: Request, env: Env): Promise<Response> {
     return json(ROLES.map(rol => ({ rol, texto: planoParaRol(x, rol) })));
   }
 
+  if (a === "proyectos" && id && b === "proyecto.ifc" && !c && m === "GET") {
+    const proyecto = await leerProyecto(env.FILES, id);
+    const principal = url.searchParams.get("principal");
+    const unidad = url.searchParams.get("unidad") || undefined;
+    if (unidad && !["mm","cm","m"].includes(unidad)) throw new ErrorHttp(400,"Unidad IFC no válida");
+    const docs = proyecto.documentos.filter(doc => doc.tipo === "plano").map(doc => {
+      const v = doc.ultima_version;
+      if (v?.estado !== "listo") throw new ErrorHttp(422, "Plano pendiente de procesar: " + doc.nombre);
+      return { id:v.id, nombre:v.archivo || doc.nombre };
+    });
+    if (!docs.some(doc => doc.id === principal)) throw new ErrorHttp(400,"Selecciona un plano principal del proyecto.");
+    docs.sort((x,y) => Number(y.id === principal) - Number(x.id === principal));
+    const anclas = new Map<string, number[]>();
+    for (const [key, raw] of url.searchParams) {
+      if (!key.startsWith("anclas.")) continue;
+      const vid = key.slice(7);
+      const puntos = raw.trim().split(/\s+/).map(Number);
+      if (vid === principal || !docs.some(doc => doc.id === vid) || !transformar(puntos))
+        throw new ErrorHttp(400, "Indica dos puntos distintos por plano y verifica las versiones.");
+      anclas.set(vid, puntos);
+    }
+    const partesIfc = proyectoIfc(id, proyecto.nombre, docs, vid => leerExtraccion(env.FILES, vid), unidad, anclas);
+    const encoder = new TextEncoder();
+    const primero = await partesIfc.next();
+    return new Response(new ReadableStream<Uint8Array>({
+      start(controller) { if (!primero.done) controller.enqueue(encoder.encode(primero.value)); },
+      async pull(controller) {
+        const parte = await partesIfc.next();
+        if (parte.done) controller.close();
+        else controller.enqueue(encoder.encode(parte.value));
+      },
+      async cancel() { await partesIfc.return(undefined); },
+    }), {headers:{"content-type":"application/x-step","content-disposition":'attachment; filename="proyecto.ifc"', "cache-control":"no-store"}});
+  }
+
   if (a === "proyectos" && id && b === "contextos") {
     if (m === "GET" && !c) {
       const hay = await listarContextos(env.DB, id);
@@ -95,7 +131,9 @@ async function manejar(req: Request, env: Env): Promise<Response> {
       return json(results);
     }
     if (m === "POST") {
-      const datos = await cuerpo<{ version_id?: string; version_ids?: string[]; puntos?: number[] }>(req);
+      const datos = await cuerpo<{ version_id?: string; version_ids?: string[]; puntos?: number[]; unidad_ifc?: string }>(req);
+      if(datos.unidad_ifc !== undefined && !["mm","cm","m"].includes(datos.unidad_ifc))
+        throw new ErrorHttp(400,"Unidad IFC no válida");
       const ids = datos.version_ids ?? [datos.version_id];
       if (datos.puntos !== undefined && (!Array.isArray(datos.puntos) || !transformar(datos.puntos) || ids?.length !== 2)) {
         throw new ErrorHttp(400, "Se necesitan dos puntos distintos por plano");
@@ -124,7 +162,7 @@ async function manejar(req: Request, env: Env): Promise<Response> {
       )
         .bind(rid, id, version_id, usuario, creado_en)
         .run();
-      const rev = await (await orquestador(env, rid)).iniciar({ revision_id: rid, proyecto_id: id, version_id, version_ids: versiones.map(v => v.id), puntos: datos.puntos, creado_por: usuario });
+      const rev = await (await orquestador(env, rid)).iniciar({ revision_id: rid, proyecto_id: id, version_id, version_ids: versiones.map(v => v.id), puntos: datos.puntos, unidad_ifc: datos.unidad_ifc, creado_por: usuario });
       return json(rev, 201);
     }
   }
@@ -201,7 +239,9 @@ async function manejar(req: Request, env: Env): Promise<Response> {
     if (m === "GET" && b === "revision.ifc") {
       const rev = await orq.ver();
       const [x, proyecto] = await Promise.all([leerExtraccion(env.FILES, rev.version_id), leerProyecto(env.FILES, rev.proyecto_id)]);
-      return new Response(generarIfc(rev, x, proyecto.nombre), {
+      const secundaria = rev.version_ids?.[1];
+      const otro = secundaria ? await leerExtraccion(env.FILES, secundaria) : undefined;
+      return new Response(generarIfc(rev, x, proyecto.nombre, otro), {
         headers: {
           "content-type": "application/x-step",
           "content-disposition": `attachment; filename="koji-${rev.id}.ifc"`,
