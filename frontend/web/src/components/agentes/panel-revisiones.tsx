@@ -12,6 +12,7 @@ import { hace } from "@/lib/formato";
 import { boton, campo, cx, MensajeError, Tarjeta } from "@/components/ui";
 import { useProyecto } from "@/hooks/use-archivos";
 import { PildoraRevision } from "./estado";
+import { DescargaModelo3d } from "./descarga-modelo-3d";
 
 /** En la página del proyecto: iniciar una revisión de un plano con la granja de agentes. */
 export function PanelRevisiones({ pid, planos }: { pid: string; planos: Documento[] }) {
@@ -58,6 +59,7 @@ export function PanelRevisiones({ pid, planos }: { pid: string; planos: Document
           <p className="text-cuerpo text-texto-2">Sube un plano y espera que esté listo para revisarlo.</p>
         ) : (
           <>
+            <DescargaModelo3d pid={pid} planos={listos} />
             <select className={campo} value={version} onChange={(e) => { setElegido(e.target.value); setAnclas({}); setUnidad(""); setOtro(""); setPuntos(""); }} aria-label="Plano a revisar">
               {listos.map((d) => (
                 <option key={d.id} value={d.ultima_version.id}>
@@ -120,7 +122,7 @@ export function PanelRevisiones({ pid, planos }: { pid: string; planos: Document
                 link.click();
                 setTimeout(() => URL.revokeObjectURL(link.href), 30000);
               } catch (e) { setError(e); } finally { setEnviando(false); }
-            }}>Descargar IFC del proyecto sin revisión</button>
+            }}>Descargar referencias 2D del proyecto (IFC)</button>
             <button className={`${boton.primario} w-full`} onClick={iniciar} disabled={enviando || !version}>
               {enviando ? "Iniciando…" : "Iniciar revisión"}
             </button>

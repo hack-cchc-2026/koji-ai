@@ -67,6 +67,26 @@ function porPatron(r: Registro, patrones: Patron[]) {
   const p = candidatos[0];
   return { ...r, tx: p.x - r.xmin * r.escala, ty: p.y - r.ymin * r.escala };
 }
+// Ambos exportadores usan los mismos destinos. Un resultado pendiente se
+// reevalúa después de registrar las demás vistas, sin retener sus DWG.
+export class BasesProyecto {
+  private patrones: Patron[] = [];
+  resolver(a: Plano, b: Plano, segunda = false) {
+    const bases = [...registros(a, b)];
+    if (segunda)
+      return bases.map(r => porPatron(r, this.patrones)).filter((r): r is Registro => !!r);
+    if (new Set(bases.map(destino)).size !== bases.length) return;
+    for (const r of bases)
+      if (!r.directo && !r.red)
+        this.patrones.push({
+          lineas: firma(r),
+          x: r.xmin * r.escala + r.tx,
+          y: r.ymin * r.escala + r.ty,
+          destino: destino(r),
+        });
+    return bases;
+  }
+}
 // Se escribe por lotes para no retener el STEP ni todas las extracciones en el Worker.
 export async function* proyectoIfc(
   id: string,
@@ -184,7 +204,7 @@ export async function* proyectoIfc(
   }
   const grupos = docs.map((d) => add("IFCGROUP(" + g("doc-" + d.id) + ",$," + texto(d.nombre) + ",$,$)"));
   const decisiones: string[] = docs.map((_, i) => i ? "Referencia independiente por evidencia insuficiente o ambigua" : "Base del proyecto");
-  const patrones: Patron[] = [],
+  const registro = new BasesProyecto(),
     pendientes: number[] = [];
   const dibujadas = new Set<string>();
   let origen: number[] | undefined;
@@ -260,25 +280,17 @@ export async function* proyectoIfc(
       yield* superponer(i, b, []);
       continue;
     }
-    const bases = [...registros(a, b)];
-    if (new Set(bases.map(destino)).size !== bases.length) {
+    const bases = registro.resolver(a, b);
+    if (!bases) {
       pendientes.push(i);
       continue;
     }
-    for (const r of bases)
-      if (!r.directo && !r.red)
-        patrones.push({
-          lineas: firma(r),
-          x: r.xmin * r.escala + r.tx,
-          y: r.ymin * r.escala + r.ty,
-          destino: destino(r),
-        });
     yield* superponer(i, b, bases);
   }
   // Segunda pasada solo para los planos ambiguos, independiente del orden de subida.
   for (const i of pendientes) {
     const b = { ...docs[i], x: await leer(docs[i].id) };
-    const bases = [...registros(a, b)].map((r) => porPatron(r, patrones)).filter((r): r is Registro => !!r);
+    const bases = registro.resolver(a, b, true) ?? [];
     yield* superponer(i, b, bases);
   }
   grupos.forEach((grupo, i) => pset("decision-" + i, "Muzubi_Coordinacion", [grupo], [
