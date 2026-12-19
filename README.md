@@ -226,7 +226,13 @@ gas y arquitecto. Cada uno es un Durable Object (`OrquestadorAgent` por revisió
    `/proyectos/<id>/revisiones/<rid>`.
 5. **Salida IFC4** (`GET /api/agentes/revisiones/<rid>/revision.ifc`): un `IfcSpace` extruido por
    recinto y una `IfcAnnotation` por observación con su Pset `Koji_Observacion`, agrupadas por
-   disciplina. Se abre en Bonsai, IfcClash o cualquier visor IFC4; se valida con IfcOpenShell.
+   disciplina. Solo exporta recintos de arquitectura plausibles (descarta notas, cotas y
+   simbología) y lleva los trazos eléctricos como referencias CAD 2D. Se genera en cada pedido,
+   así que las revisiones antiguas también salen con la versión vigente. Se abre en Bonsai,
+   IfcClash o cualquier visor IFC4; se valida con IfcOpenShell. La página de la revisión lo
+   muestra en 3D (`frontend/web/src/components/agentes/visor-ifc.tsx`, con web-ifc y three):
+   clic en un punto = su observación. `public/web-ifc/web-ifc.wasm` se copia de
+   `node_modules/web-ifc` al actualizar la dependencia; un test avisa si no coinciden.
 
 Límites (`src/config.ts`): 2 rondas, 400.000 tokens por revisión, 90.000 por especialista, 2
 llamadas por ronda y un plazo de 10 minutos. Al vencer o agotarse, la revisión se cierra con lo
