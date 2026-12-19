@@ -7,6 +7,9 @@
 // - Una IfcAnnotation por observación, ubicada en su recinto o coordenadas, con el Pset
 //   "Koji_Observacion" (disciplina, severidad, norma, respuestas de los demás).
 // - Un IfcGroup por disciplina con sus observaciones (para filtrar en el visor).
+// - Muros de estructura (capas de muro, contornos cerrados) como IfcWall extruidos a la altura de
+//   referencia, y trazos de instalaciones (sanitaria y eléctrica) como referencias CAD a una cota
+//   de referencia, para que el cruce entre una cañería y un muro se vea en 3D. Cotas no medidas.
 // Las coordenadas van en metros y trasladadas a la esquina del plano.
 import { DEF_ROL, ROLES } from "./config";
 import { aMetros } from "./expediente";
@@ -22,6 +25,18 @@ const grafica = /simbolog|simbolo|leyenda|cajetin|vineta|formato|rotulo|anotacio
 const instalacion = /canaliz|enchufe|interruptor|luminaria|alumbrado|empalme|tablero|cable|tuberia|ducto|\b(electrico|electrica|elec|sanitaria|gas|hvac|tel)\b/;
 const capaRecinto = /\b(recintos?|habitaciones?|habitacion|rooms?|spaces?|ambientes?|espacios?)\b/;
 const nombreRecinto = /^(cocina|bano|dormitorio|living|comedor|estar|pasillo|hall|oficina|sala|bodega|lavadero|logia|terraza|vestidor|recepcion|local|closet|wc|vestibulo|patio|estacionamiento)\b/;
+
+// Muro de estructura: "E-MURO", "A-MURO-HA", "MUROS HORMIGON"; no tabiques ni recintos.
+const esMuro = (capa: string) => /\b(muro|muros|wall|walls)\b/.test(normalizar(capa)) && !grafica.test(normalizar(capa));
+// Instalación que conviene ver en 3D. Cota de referencia (no medida): sanitaria cerca del piso,
+// eléctrica cerca del cielo, así se distinguen del muro que cruzan.
+function cotaInstalacion(capa: string): number | null {
+  const c = normalizar(capa);
+  if (grafica.test(c)) return null;
+  if (/^s /.test(c) || /alcantar|agua potable|\bap\b|sanit|desag|tuberia|caneria/.test(c)) return 0.3;
+  if (/^el /.test(c) || /circuito|\bcirc\b|canaliz|electr/.test(c)) return 2.3;
+  return null;
+}
 
 // Solo una referencia de planta. La capa no proporciona dimensiones ni cota de montaje.
 function categoriaElectrica(capa: string) {
@@ -168,12 +183,59 @@ export function generarIfc(rev: Revision, x: PlanoExtraccion, proyecto: string, 
   });
   if (espacios.length) w.agregar(`IFCRELAGGREGATES(${g("r-espacios")},$,$,$,${piso},(${espacios.join(",")}))`);
 
+  // Muros de estructura: contornos cerrados en capas de muro, extruidos a la altura de referencia.
+  // El mismo contorno repetido en otra capa (arquitectura y estructura) se exporta una vez.
+  const muros: string[] = [];
+  const vistos = new Set<string>();
+  for (const e of x.entidades) {
+    if (muros.length >= 2000) break;
+    if (!esMuro(e.c) || e.geo?.k !== "p" || !e.geo.cerrada || e.geo.p.length < 6) continue;
+    if (e.geo.p.length % 2 || !e.geo.p.every(Number.isFinite)) continue;
+    const pts: [number, number][] = [];
+    for (let i = 0; i < e.geo.p.length; i += 2) {
+      const q = m(e.geo.p[i], e.geo.p[i + 1]);
+      const ant = pts[pts.length - 1];
+      if (!ant || ant[0] !== q[0] || ant[1] !== q[1]) pts.push(q);
+    }
+    if (pts.length > 3 && pts[0][0] === pts[pts.length - 1][0] && pts[0][1] === pts[pts.length - 1][1]) pts.pop();
+    if (pts.length < 3) continue;
+    // Un muro es angosto: el doble del área sobre el perímetro es su espesor medio. Un contorno más
+    // ancho en capa de muro es un recinto dibujado ahí, no un muro.
+    let area2 = 0, perimetro = 0;
+    pts.forEach(([a1, b1], i) => {
+      const [a2, b2] = pts[(i + 1) % pts.length];
+      area2 += a1 * b2 - a2 * b1;
+      perimetro += Math.hypot(a2 - a1, b2 - b1);
+    });
+    if (!perimetro || Math.abs(area2) / perimetro > 0.6) continue;
+    const huella = pts.map(([a, b]) => `${a.toFixed(2)},${b.toFixed(2)}`).sort().join(";");
+    if (vistos.has(huella)) continue;
+    vistos.add(huella);
+    const n = muros.length;
+    const ids = pts.map(([a, b]) => w.agregar(`IFCCARTESIANPOINT((${num(a)},${num(b)}))`));
+    const poli = w.agregar(`IFCPOLYLINE((${[...ids, ids[0]].join(",")}))`);
+    const perfil = w.agregar(`IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,${poli})`);
+    const solido = w.agregar(`IFCEXTRUDEDAREASOLID(${perfil},${ubicacionBase},${ejeZ},${num(ALTURA_PISO)})`);
+    const forma = w.agregar(`IFCSHAPEREPRESENTATION(${cuerpo},'Body','SweptSolid',(${solido}))`);
+    const rep = w.agregar(`IFCPRODUCTDEFINITIONSHAPE($,$,(${forma}))`);
+    const capa = fuentes?.get(e.c)?.capa ?? e.c;
+    const muro = w.agregar(`IFCWALL(${g(`muro-${n}`)},$,${texto(`Muro ${n + 1}`)},${texto(`Capa ${capa}`)},$,${colocar(lPiso)},${rep},${texto(e.h)},.SOLIDWALL.)`);
+    muros.push(muro);
+    pset(`muro-${n}`, "Koji_Muro", [muro], [
+      ["Capa", etiqueta(capa)],
+      ["Handle", etiqueta(e.h)],
+      ["AlturaDeReferencia", `IFCLENGTHMEASURE(${num(ALTURA_PISO)})`],
+    ]);
+  }
+  if (muros.length) w.agregar(`IFCRELCONTAINEDINSPATIALSTRUCTURE(${g("r-muros")},$,$,$,(${muros.join(",")}),${piso})`);
+
   // Preservar trazos CAD eléctricos como referencias, sin inventar sólidos.
   const referencias: string[] = [];
   const capas = new Map<string, string[]>();
   let vertices = 0;
   for (const e of x.entidades) {
-    if (!fuentes && !categoriaElectrica(e.c)) continue;
+    const cota = cotaInstalacion(e.c);
+    if (!fuentes && !categoriaElectrica(e.c) && cota === null) continue;
     const geos = e.t === "INSERT" ? e.partes ?? [] : e.geo ? [e.geo] : [];
     for (const geo of geos) {
       if (geo.k !== "l" && geo.k !== "p") continue;
@@ -186,7 +248,7 @@ export function generarIfc(rev: Revision, x: PlanoExtraccion, proyecto: string, 
         if (puntos[puntos.length - 1] !== punto) puntos.push(punto);
       }
       if (puntos.length < 2) continue;
-      const ids = puntos.map(p => w.agregar(`IFCCARTESIANPOINT((${p},0.))`));
+      const ids = puntos.map(p => w.agregar(`IFCCARTESIANPOINT((${p},${num(cota ?? 0)}))`));
       if (geo.k === "p" && geo.cerrada && puntos[0] !== puntos[puntos.length - 1]) ids.push(ids[0]);
       const curvas = capas.get(e.c) ?? [];
       curvas.push(w.agregar(`IFCPOLYLINE((${ids.join(",")}))`));
@@ -208,7 +270,13 @@ export function generarIfc(rev: Revision, x: PlanoExtraccion, proyecto: string, 
         ["Handles",textoLargo([...fuente.handles].join(", "))],
         ["Altimetria",etiqueta("Proyección XY sin cota verificada")],
       ]);
-    } else pset(clave, "Koji_ReferenciaCAD", [ref], [["ClaseSugerida", etiqueta(categoriaElectrica(capa)!)]]);
+    } else {
+      const cota = cotaInstalacion(capa);
+      pset(clave, "Koji_ReferenciaCAD", [ref], [
+        ["ClaseSugerida", etiqueta(categoriaElectrica(capa) ?? (cota === 0.3 ? "IfcPipeSegment" : "IfcCableCarrierSegment"))],
+        ...(cota !== null ? ([["CotaDeReferencia", `IFCLENGTHMEASURE(${num(cota)})`]] as [string, string][]) : []),
+      ]);
+    }
   }
   if(fuentes) {
     for(const [indice,id] of rev.version_ids!.entries()) {
@@ -225,6 +293,7 @@ export function generarIfc(rev: Revision, x: PlanoExtraccion, proyecto: string, 
     ["UnidadOriginal", etiqueta(x.unidades)],
     ["RecintosExportados", `IFCINTEGER(${espacios.length})`],
     ["CandidatosOmitidos", `IFCINTEGER(${x.recintos.length - espacios.length})`],
+    ["MurosExportados", `IFCINTEGER(${muros.length})`],
   ]);
   const filtrado = { ...x, recintos: aceptados };
   const anotaciones = new Map<string, string>();
