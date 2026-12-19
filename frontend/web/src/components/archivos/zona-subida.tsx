@@ -144,7 +144,7 @@ export function ZonaSubida({
         </p>
         <p className="text-meta text-texto-2">
           o <span className="font-medium text-acento underline underline-offset-2">elige archivos</span> · también{" "}
-          <span className="font-mono">.dxf .txt .md</span> · planos hasta 50 MB, normas hasta 25 MB
+          <span className="font-mono">.dxf .txt .md</span> · planos hasta 15 MB, normas hasta 25 MB
         </p>
       </label>
 
@@ -188,7 +188,9 @@ export function ZonaSubida({
 function problema(item: Item): string | null {
   if (!item.tipo) return "Formato no soportado. Usa .dwg, .dxf, .pdf, .docx, .txt o .md.";
   if (item.archivo.size > LIMITE_BYTES[item.tipo])
-    return `Supera el límite de ${formatoBytes(LIMITE_BYTES[item.tipo])} para ${item.tipo === "plano" ? "planos" : "normas"}.`;
+    return item.tipo === "plano"
+      ? `Supera el límite de ${formatoBytes(LIMITE_BYTES.plano)} para planos. Límpialo en AutoCAD (PURGE y AUDIT) o divídelo por nivel o especialidad.`
+      : `Supera el límite de ${formatoBytes(LIMITE_BYTES.norma)} para normas.`;
   if (!item.nombre.trim()) return "Escribe un nombre para el documento.";
   return null;
 }

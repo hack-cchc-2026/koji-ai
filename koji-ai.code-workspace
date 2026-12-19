@@ -1,7 +1,9 @@
 {
   "folders": [
     { "path": "frontend/web", "name": "web" },
-    { "path": "backend/orchestrator", "name": "orchestrator" }
+    { "path": "backend/orchestrator", "name": "orchestrator" },
+    { "path": "backend/files", "name": "files" },
+    { "path": "backend/mcp", "name": "mcp" }
   ],
   "settings": {
     "python.languageServer": "Pylance"

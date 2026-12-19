@@ -12,7 +12,7 @@ system: "koji-ai [Sistema en Cloudflare]" {
   label.near: top-center
   assets: "Static Assets\n[Workers Assets]\nJS, CSS, fuentes" { class: box; icon: https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/cloudflareworkers/cloudflareworkers-original.svg }
   web: "koji-ai-web\n[Worker · Next.js 16]\nLogin, páginas y reparto de /api/*" { class: box; icon: https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/nextjs/nextjs-original.svg }
-  mcp: "koji-ai-mcp\n[Worker · TypeScript]\nServidor MCP en /mcp (sin auth)" { class: box; icon: https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/typescript/typescript-original.svg }
+  mcp: "koji-ai-mcp\n[Worker · TypeScript]\nServidor MCP en /mcp (OAuth)\nMaqueta 3D del plano (MCP App)" { class: box; icon: https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/typescript/typescript-original.svg }
   api: "koji-ai-api\n[Python Worker · FastAPI]\nAPI sin URL pública" { class: box; icon: https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/fastapi/fastapi-original.svg }
   files: "koji-ai-files\n[Worker · TypeScript]\nArchivos, versiones, cola FIFO\ny lectura de DWG y normas" { class: box; icon: https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/typescript/typescript-original.svg }
   d1: "D1 koji-ai-db\n[SQLite]\nDatos de la aplicación" { shape: cylinder; icon: https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/cloudflare/cloudflare-original.svg; width: 220; height: 200 }
@@ -31,10 +31,12 @@ system.web -> system.d1: "Cuentas y sesión [binding DB]"
 
 google: "Google\n[Sistema externo]\nLogin OAuth" { class: external }
 system.web -> google: "Entrar con Google [OpenID Connect + PKCE]"
+system.mcp -> google: "Login del conector [OpenID Connect + PKCE]"
+system.mcp -> system.d1: "Cuentas [binding DB]"
 system.api -> system.r2: "Guarda objetos [API S3, SigV4]"
 
 client: "Cliente de la API\n[Persona o script]" { class: person }
 client -> system.web: "POST /api/files [HTTPS + token]"
 
 agente: "Asistente IA\n[Claude, ChatGPT...]" { class: external }
-agente -> system.mcp: "Tools MCP [Streamable HTTP]"
+agente -> system.mcp: "Tools MCP [Streamable HTTP + OAuth]"

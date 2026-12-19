@@ -32,7 +32,7 @@ test: ## Tests de web (login), orchestrator, archivos y mcp
 	cd $(WEB) && bun run test
 	cd $(API) && uv run poe test
 	cd $(FILES) && bun run test
-	cd $(MCP) && bun test
+	cd $(MCP) && bun run build:ui && bun test
 
 lint: ## Lint de web, orchestrator y archivos, typecheck del mcp
 	cd $(WEB) && bun run lint

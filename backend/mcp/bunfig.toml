@@ -1,0 +1,2 @@
+[test]
+preload = ["./test/html-como-texto.ts"]

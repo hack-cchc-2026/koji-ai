@@ -6,8 +6,8 @@ Servidor MCP de koji-ai, para usar sus herramientas desde Claude, ChatGPT o cual
   (`createMcpHandler` de `agents`). Transporte Streamable HTTP en `/mcp`.
 - **URL:** `https://koji-ai-mcp.andres-seba-ai.workers.dev/mcp`. Lo despliega el pipeline con cada
   push a `main`, junto con la API y la web.
-- **Sin autenticación por ahora:** cualquiera con la URL puede llamar las tools. Antes de que
-  lean datos reales, hay que agregar OAuth (ver [Autenticación](#autenticación)).
+- **Pide iniciar sesión:** OAuth con Google, las mismas cuentas de la plataforma web (ver
+  [Autenticación](#autenticación)).
 
 ## Tools
 
@@ -25,6 +25,8 @@ contexto del modelo. Nunca salen las `entidades` completas ni el SVG de la compa
 | `comparar_versiones` | Qué cambió entre dos versiones (sin el SVG) | `/documentos/:did/comparar` |
 | `detect_choques` | Choques entre elementos de un plano (ver abajo) | `/versiones/:vid/extraccion` |
 | `cubicacion` | **Sin implementar.** Cantidades de obra de un plano | Pendiente |
+| `ver_plano` | Maqueta 3D del plano dentro del chat (MCP App, ver abajo) | `/versiones/:vid/extraccion` |
+| `geometria_plano` | Geometría de la maqueta. Solo la llama el panel (`visibility: ["app"]`) | `/versiones/:vid/extraccion` |
 
 `cubicacion` responde `isError` con "todavía no está implementada", para que el modelo no
 invente resultados. Su entrada es provisoria y el comentario del archivo dice qué parte de la
@@ -51,6 +53,34 @@ un nivel según la disciplina de sus capas (también por nombre, ver `DISCIPLINA
 | medio | Instalaciones entre sí; estructura contra estructura |
 | agudo | Participa arquitectura o una capa sin disciplina reconocida |
 
+## Maqueta 3D (`ver_plano`)
+
+`ver_plano` es una **MCP App**: además del JSON, Claude (o ChatGPT) muestra en el chat el panel
+`ui/plano.html`, una maqueta 3D con Three.js que se gira, se pasa a vista 2D y apaga disciplinas.
+
+- **Los planos son 2D:** las alturas son ilustrativas. Las líneas y cuerpos cerrados de
+  estructura y arquitectura se levantan 2,4 m (en las unidades del plano, acotado al tamaño del
+  dibujo), y cada instalación (sanitaria, eléctrica, clima, gas) va en su propio nivel encima.
+  La disciplina sale del nombre de la capa, igual que en `detect_choques`.
+- **Choques:** los grupos de `detect_choques` aparecen como pines por gravedad. Un clic en uno le
+  pregunta al agente por ese choque (`app.sendMessage`).
+- **El modelo no recibe la geometría:** `ver_plano` devuelve un resumen. El panel pide la
+  geometría con `geometria_plano` (`src/maqueta.ts`: coordenadas relativas al centro,
+  redondeadas, con tope de ~250 mil números; lo que cae lejos del dibujo no se dibuja).
+- **Build:** `bun run build:ui` compila el panel con Vite a un solo HTML (`dist-ui/plano.html`,
+  Three.js en línea, sin CDN ni CSP) y el Worker lo importa como texto. `dev`, `test` y
+  `deploy` lo corren antes. La URI del recurso lleva una huella del HTML
+  (`ui://koji/plano-<huella>.html`) para que los hosts no usen un panel viejo.
+
+Para verlo en local sin Claude, con `bun run dev` corriendo:
+
+```bash
+cd backend/mcp && bun run host    # http://localhost:5174/?documento=<id de un plano>
+```
+
+`test/host/` es un host mínimo de MCP Apps: llama `ver_plano`, monta el panel y anota en el
+registro lo que el panel pide (tools, mensajes al agente).
+
 ## Construir una tool
 
 Cada tool vive en su archivo de `src/tools/`, así cada persona trabaja en el suyo sin pisarse.
@@ -74,6 +104,8 @@ mano: ver la skill `hackathon-ci`.
 
 ## Local
 
+En local `/mcp` no pide login: `bun run dev` pasa `MCP_SIN_LOGIN=1`, que solo vale en `localhost`.
+
 ```bash
 make mcp-dev                       # http://localhost:8788/mcp (wrangler pide Node ≥ 22.19)
 cd backend/mcp && bun run smoke    # prueba de humo contra el local, por HTTP
@@ -93,6 +125,24 @@ anotaciones y que cada tool responda.
 
 ## Autenticación
 
-Por ahora no hay. Para agregarla, la referencia es `argos-mcp` (proyecto Argos):
-`@cloudflare/workers-oauth-provider` con login de Google, tokens en un KV que crea
-`wrangler deploy` y los secrets `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET` en `infra/secretos.sh`.
+`/mcp` pide un token OAuth. El Worker es el servidor de autorización
+(`@cloudflare/workers-oauth-provider`, `src/index.ts`, adaptado de `argos-mcp`):
+
+1. El cliente (Claude, ChatGPT) se registra solo: DCR en `/oauth/register` o su documento CIMD.
+2. Abre `/authorize`: la página "Conectar … con Koji". Al aceptar, la persona entra con Google.
+3. La vuelta de Google (`/auth/callback`) crea o actualiza la cuenta en la tabla `usuarios`, la
+   misma de la web. Si está **pendiente**, no conecta: un admin la habilita en la web (`/admin`).
+4. Cada llamada a `/mcp` revisa que la cuenta siga habilitada: deshabilitarla corta el conector.
+
+Tokens y clientes viven en el KV `OAUTH_KV`, que crea `wrangler deploy` (binding sin id). El
+login con Google, las cuentas y las páginas son los de la web (`frontend/web/src/auth`).
+
+Secrets (los sube `infra/secretos.sh` desde GitHub): `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`
+y `ADMIN_CORREOS`, los mismos de la web. En el cliente de Google, además de la URI de la web,
+va `https://koji-ai-mcp.andres-seba-ai.workers.dev/auth/callback`.
+
+### Conectarlo en Claude y ChatGPT
+
+- **Claude** (web y escritorio): Configuración → Conectores → Agregar conector personalizado →
+  `https://koji-ai-mcp.andres-seba-ai.workers.dev/mcp`.
+- **ChatGPT**: Plugins → + → *Add custom MCP server* → la misma URL.

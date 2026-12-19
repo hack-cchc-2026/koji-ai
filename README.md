@@ -134,14 +134,14 @@ R2 y `UPLOAD_TOKEN` son opcionales (sin ellos la subida queda desactivada).
 |---|---|---|
 | `APP_ENV`, `APP_HOST`, `APP_PORT`, `HTTP_TIMEOUT` | Variables del repo | `wrangler deploy --var` (`infra/vars.sh`) |
 | `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `UPLOAD_TOKEN` | Secrets del repo | `wrangler secret bulk` (`infra/secretos.sh`) |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SESION_CLAVE`, `ADMIN_CORREOS` | Secrets del repo | `wrangler secret bulk` a `koji-ai-web` (`infra/secretos.sh`). Ver [Inicio de sesión](#inicio-de-sesión) |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SESION_CLAVE`, `ADMIN_CORREOS` | Secrets del repo | `wrangler secret bulk` a `koji-ai-web`; los de Google y `ADMIN_CORREOS` también a `koji-ai-mcp` (`infra/secretos.sh`). Ver [Inicio de sesión](#inicio-de-sesión) |
 | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | Secrets del repo | Los usa Wrangler en el deploy |
 
 Para agregar una variable: ponla en `.env.example`, en la lista de `src/worker.py`, en
 `infra/vars.sh` o `infra/secretos.sh` y en el bloque `env` del workflow.
 
-El token de Cloudflare necesita permisos de edición sobre Workers Scripts, D1 y
-Workers R2 Storage.
+El token de Cloudflare necesita permisos de edición sobre Workers Scripts, D1,
+Workers R2 Storage y Workers KV Storage (el KV `OAUTH_KV` del MCP lo crea `wrangler deploy`).
 
 ## Inicio de sesión
 
@@ -158,15 +158,17 @@ La plataforma web pide entrar con Google (`frontend/web/src/auth`, el mismo esqu
 - Sin la sesión, las páginas van a `/login` y `/api/*` responde 401. Excepción: `POST /api/files`
   con `Authorization: Bearer` pasa directo a la API, que valida `UPLOAD_TOKEN`.
 - Sin los secretos de Google o `SESION_CLAVE` la web queda **cerrada para todos** (503).
-- El servidor MCP (`koji-ai-mcp`) no pasa por este login.
+- El servidor MCP (`koji-ai-mcp`) usa las mismas cuentas con su propio OAuth: ver
+  [backend/mcp/README.md](backend/mcp/README.md#autenticación).
 
 Cliente de Google (una vez, a mano):
 
 1. https://console.cloud.google.com → un proyecto → **APIs y servicios** → **Pantalla de
    consentimiento OAuth**: tipo *Externo*, nombre Koji, y publicarla.
 2. **Credenciales** → **Crear credenciales** → **ID de cliente de OAuth** → *Aplicación web*.
-3. **URIs de redireccionamiento autorizados**: `https://<dominio de koji-ai-web>/auth/callback`
-   (por ejemplo `https://koji-ai-web.<subdominio>.workers.dev/auth/callback`).
+3. **URIs de redireccionamiento autorizados**, una por Worker:
+   `https://koji-ai-web.<subdominio>.workers.dev/auth/callback` y
+   `https://koji-ai-mcp.<subdominio>.workers.dev/auth/callback`.
 4. Guarda el ID y el secreto como secrets del repo `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET`.
    `SESION_CLAVE`: `openssl rand -base64 48`. `ADMIN_CORREOS`: correos separados por coma.
 
@@ -192,6 +194,9 @@ Guarda, versiona y preprocesa los planos (`.dwg`, `.dxf`) y la normativa (`.pdf`
   instalar porque usa `new Function`, que Workers no permite.
 - Necesita el plan **Workers Paid**: leer un plano usa más de los 10 ms de CPU del plan gratis
   (`limits.cpu_ms` en su `wrangler.jsonc`).
+- Memoria: un Worker tiene 128 MB en cualquier plan. LibreDWG viene compilado con 1 GB de memoria
+  inicial; el `postinstall` lo deja en 16 MB que crecen hasta 96 MB (`scripts/memoria-wasm.mjs`).
+  Un plano que no cabe falla con un mensaje que pide limpiarlo o dividirlo.
 - Quién sube: el correo de la sesión, en la cabecera `X-Koji-Usuario` que pone la web. Sin
   cabecera (local sin login, MCP) usa el usuario simulado `u-nicolas`.
 - En local corre en el puerto 8787 (`make dev`) y `next dev` le reescribe `/api/archivos/*`.
@@ -235,7 +240,7 @@ make lint   # eslint, ruff y tsc (archivos)
 
 ## VS Code
 
-Abrir el workspace con `web` y `orchestrator` como raíces:
+Abrir el workspace con `web`, `orchestrator`, `files` y `mcp` como raíces:
 
 ```bash
 code koji-ai.code-workspace

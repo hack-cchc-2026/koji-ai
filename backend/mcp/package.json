@@ -3,23 +3,31 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev --port 8788",
-    "deploy": "wrangler deploy",
-    "typecheck": "tsc --noEmit",
-    "test": "bun test",
+    "build:ui": "vite build",
+    "dev": "bun run build:ui && wrangler dev --port 8788 --var MCP_SIN_LOGIN:1",
+    "deploy": "bun run build:ui && wrangler deploy",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p ui && tsc --noEmit -p test/host",
+    "host": "vite --config test/host/vite.config.ts",
+    "test": "bun run build:ui && bun test",
     "smoke": "bun test/smoke.ts"
   },
   "dependencies": {
+    "@cloudflare/workers-oauth-provider": "1.4.0",
+    "@modelcontextprotocol/ext-apps": "^2.0.4",
     "@modelcontextprotocol/server": "2.3.1",
     "agents": "^0.35.0",
     "polyclip-ts": "^0.16.8",
+    "three": "^0.187.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261203.1",
     "@modelcontextprotocol/client": "^2.4.0",
     "@types/bun": "latest",
+    "@types/three": "^0.187.0",
     "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vite-plugin-singlefile": "^2.3.4",
     "wrangler": "^4.171.0"
   }
 }

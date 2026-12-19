@@ -8,6 +8,7 @@ import { registrarReadArticulo } from "./tools/read_articulo";
 import { registrarReadEntidades } from "./tools/read_entidades";
 import { registrarReadFiles } from "./tools/read_files";
 import { registrarReadNormas } from "./tools/read_normas";
+import { registrarVerPlano } from "./tools/ver_plano";
 
 export type { Env } from "./tools/comun";
 
@@ -17,6 +18,7 @@ const INSTRUCCIONES = `koji-ai: herramientas sobre los planos y normas de proyec
   geometría filtrada por capa, tipo o zona. Pide lo justo: un plano tiene miles de entidades.
 - Normas: read_normas busca por tema; read_articulo trae el texto de un artículo. Cita norma y
   artículo en la respuesta.
+- ver_plano: muestra el plano como maqueta 3D en el chat. Úsala cuando pidan ver o mostrar un plano.
 - comparar_versiones: qué cambió entre dos versiones de un plano o norma.
 - detect_choques y cubicacion: análisis sobre un plano.
 Si una tool responde que no está implementada, dilo y no inventes el resultado.`;
@@ -32,5 +34,6 @@ export function crearServidor(env: Env): McpServer {
   registrarCompararVersiones(server, archivos);
   registrarDetectChoques(server, archivos);
   registrarCubicacion(server, archivos);
+  registrarVerPlano(server, archivos);
   return server;
 }

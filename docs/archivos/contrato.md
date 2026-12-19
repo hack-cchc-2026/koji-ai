@@ -77,7 +77,7 @@ mostrando a estos usuarios simulados.
 
 El tipo sale de la extensión: `.dwg`/`.dxf` → `plano`; `.pdf`/`.docx`/`.txt`/`.md` → `norma`.
 Se valida el contenido: DWG empieza con `AC10`, PDF con `%PDF-`, DOCX con `PK\x03\x04`.
-Límites: planos 50 MB, normas 25 MB.
+Límites: planos 15 MB (la lectura con LibreDWG tiene 96 MB de memoria; ver README), normas 25 MB.
 
 ## Tipos (TypeScript; los mismos en backend y frontend)
 

@@ -48,7 +48,8 @@ export function sinExtension(nombre: string): string {
   return i <= 0 ? nombre : nombre.slice(0, i);
 }
 
+/** Los mismos de koji-ai-files (backend/files/src/subidas.ts). */
 export const LIMITE_BYTES: Record<TipoDocumento, number> = {
-  plano: 50 * 1024 * 1024,
+  plano: 15 * 1024 * 1024,
   norma: 25 * 1024 * 1024,
 };
