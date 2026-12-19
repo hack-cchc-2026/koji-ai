@@ -73,6 +73,8 @@ export interface Revision {
   version_id: string;
   version_ids?: string[];
   puntos?: number[];
+  unidad_ifc?: string;
+  archivos?: string[];
   plano: string;
   estado: EstadoRevision;
   ronda: number;
