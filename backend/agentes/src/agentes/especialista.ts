@@ -33,13 +33,13 @@ const observacion = z.object({
   ubicacion,
 });
 
-const esquemaRonda1 = z.object({ observaciones: z.array(observacion).max(LIMITES.max_observaciones) });
+const esquemaRonda1 = z.object({ observaciones: z.array(observacion).max(20) });
 
 const esquemaRonda2 = z.object({
   respuestas: z
     .array(z.object({ observacion: z.string(), postura: z.enum(["de_acuerdo", "objeta", "interferencia"]), texto: z.string().min(3).max(800) }))
     .max(12),
-  observaciones: z.array(observacion).max(4),
+  observaciones: z.array(observacion).max(20),
 });
 
 export class EspecialistaAgent extends Agent<Env, EstadoEspecialista> {
@@ -72,12 +72,12 @@ export class EspecialistaAgent extends Agent<Env, EstadoEspecialista> {
         await this.keepAliveWhile(async () => {
           if (e.ronda === 1) {
             const r = await pedirJson(configLLM(this.env, "especialista"), { ...promptRonda1(e), esquema: esquemaRonda1, max_llamadas: LIMITES.max_llamadas_ronda }, uso);
-            entrega.observaciones = r.observaciones;
+            entrega.observaciones = r.observaciones.slice(0, LIMITES.max_observaciones);
           } else {
             const ids = new Set(e.otras.map((o) => o.id));
             const r = await pedirJson(configLLM(this.env, "especialista"), { ...promptRonda2(e), esquema: esquemaRonda2, max_llamadas: LIMITES.max_llamadas_ronda }, uso);
             entrega.respuestas = r.respuestas.filter((x) => ids.has(x.observacion));
-            entrega.observaciones = r.observaciones;
+            entrega.observaciones = r.observaciones.slice(0, LIMITES.max_observaciones);
           }
         });
       } catch (err) {

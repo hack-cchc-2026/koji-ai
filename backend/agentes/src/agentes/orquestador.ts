@@ -13,7 +13,7 @@ import { Agent, getAgentByName } from "agents";
 import { z } from "zod";
 import { DEF_ROL, LIMITES, nombreEspecialista, ROLES } from "../config";
 import { generarContexto, leerContexto } from "../contextos";
-import { leerExtraccion, leerVersion, normasParaRol, planoParaRol } from "../expediente";
+import { capasDeRol, leerExtraccion, leerVersion, normasParaRol, planoParaRol } from "../expediente";
 import { pedirJson, type Uso } from "../llm";
 import { configLLM } from "../modelos";
 import type { Autor, Encargo, Entrega, Env, Mensaje, Observacion, Revision, Rol } from "../tipos";
@@ -34,6 +34,8 @@ interface Material {
   contexto_md: string;
   plano_md: string;
   normas_md: string;
+  /** El plano trae capas de su disciplina. Si no, no abre la ronda 1 (modo demo: ahorra tokens). */
+  con_capas?: boolean;
 }
 
 export class OrquestadorAgent extends Agent<Env, Revision> {
@@ -123,6 +125,7 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
               contexto_md: contexto?.markdown ?? `# ${DEF_ROL[rol].nombre}\nRevisas ${DEF_ROL[rol].foco}.`,
               plano_md: planoParaRol(x, rol),
               normas_md: normas.md,
+              con_capas: capasDeRol(x, rol).size > 0,
             }];
           }),
         );
@@ -242,22 +245,30 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
   // ─── Internos ────────────────────────────────────────────────────────────────
 
   private async lanzarRonda(ronda: number): Promise<void> {
+    const materiales = new Map(this.sql<{ rol: Rol; json: string }>`SELECT rol, json FROM material`.map((f) => [f.rol, JSON.parse(f.json) as Material]));
+    // Ronda 1: solo abren los que tienen capas propias en el plano (si ninguno, todos, para no quedar sin revisión).
+    // Los demás entran en la ronda 2, a responder lo que dijeron los otros.
+    const conCapas = ROLES.filter((r) => materiales.get(r)?.con_capas !== false);
+    const activos = ronda === 1 && conCapas.length ? conCapas : ROLES;
     this.setState({
       ...this.state,
       estado: "en_curso",
       ronda,
-      agentes: this.state.agentes.map((a) => ({ ...a, estado: "trabajando" })),
+      agentes: this.state.agentes.map((a) => ({ ...a, estado: activos.includes(a.rol) ? "trabajando" : "esperando" })),
     });
     this.decir(
       "todos",
       "nota",
       ronda === 1 ? "Ronda 1: cada uno revisa el plano desde su especialidad." : `Ronda ${ronda}: lean lo que observaron los demás y respondan donde les toque.`,
     );
+    const omitidos = ROLES.filter((r) => !activos.includes(r));
+    if (omitidos.length) {
+      this.decir(omitidos, "nota", `Este plano no trae capas de ${omitidos.map((r) => DEF_ROL[r].nombre.toLowerCase()).join(", ")}: espero a la ronda 2 para responder a los demás.`);
+    }
     if (ronda === 1) await this.env.DB.prepare(`UPDATE revisiones SET estado = 'en_curso' WHERE id = ?`).bind(this.state.id).run();
-    const materiales = new Map(this.sql<{ rol: Rol; json: string }>`SELECT rol, json FROM material`.map((f) => [f.rol, JSON.parse(f.json) as Material]));
     await Promise.all(
-      ROLES.map(async (rol) => {
-        const m = materiales.get(rol)!;
+      activos.map(async (rol) => {
+        const { con_capas: _, ...m } = materiales.get(rol)!;
         const encargo: Encargo = {
           revision_id: this.state.id,
           rol,

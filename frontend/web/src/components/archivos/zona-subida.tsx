@@ -8,7 +8,7 @@ import type { Alcance, Documento, ResultadoSubida, TipoDocumento } from "@/api/a
 import { formatoBytes, LIMITE_BYTES, sinExtension, tipoPorExtension } from "@/lib/formato";
 import { boton, campo, cx, IconoTipo, Insignia } from "@/components/ui";
 
-const ACEPTA = ".dwg,.dxf,.pdf,.docx,.txt,.md";
+const ACEPTA = ".dwg,.dxf,.pdf,.docx,.html,.htm,.txt,.md";
 
 type Estado = "preparado" | "subiendo" | "listo" | "error";
 
@@ -159,7 +159,7 @@ export function ZonaSubida({
               <span className="font-medium text-acento underline underline-offset-2">elige archivos</span>
             </p>
             <p className="text-meta text-texto-3 sm:ml-auto">
-              también <span className="font-mono">.dxf .txt .md</span> · planos 15 MB, normas 25 MB
+              también <span className="font-mono">.dxf .html .txt .md</span> · planos 15 MB, normas 25 MB
             </p>
           </>
         ) : (
@@ -170,7 +170,7 @@ export function ZonaSubida({
             </p>
             <p className="text-meta text-texto-2">
               o <span className="font-medium text-acento underline underline-offset-2">elige archivos</span> · también{" "}
-              <span className="font-mono">.dxf .txt .md</span> · planos hasta 15 MB, normas hasta 25 MB
+              <span className="font-mono">.dxf .html .txt .md</span> · planos hasta 15 MB, normas hasta 25 MB
             </p>
           </>
         )}
@@ -214,7 +214,7 @@ export function ZonaSubida({
 }
 
 function problema(item: Item): string | null {
-  if (!item.tipo) return "Formato no soportado. Usa .dwg, .dxf, .pdf, .docx, .txt o .md.";
+  if (!item.tipo) return "Formato no soportado. Usa .dwg, .dxf, .pdf, .docx, .html, .txt o .md.";
   if (item.archivo.size > LIMITE_BYTES[item.tipo])
     return item.tipo === "plano"
       ? `Supera el límite de ${formatoBytes(LIMITE_BYTES.plano)} para planos. Límpialo en AutoCAD (PURGE y AUDIT) o divídelo por nivel o especialidad.`

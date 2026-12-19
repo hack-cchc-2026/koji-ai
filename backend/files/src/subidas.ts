@@ -6,7 +6,7 @@ import { limpiarNombreArchivo, validarContenido } from "./validacion";
 import type { Alcance, Env, ResultadoSubida, TipoDocumento, Usuario } from "./tipos";
 
 const MB = 1024 * 1024;
-const TIPO_POR_EXTENSION: Record<string, TipoDocumento> = { dwg: "plano", dxf: "plano", pdf: "norma", docx: "norma", txt: "norma", md: "norma" };
+const TIPO_POR_EXTENSION: Record<string, TipoDocumento> = { dwg: "plano", dxf: "plano", pdf: "norma", docx: "norma", txt: "norma", md: "norma", html: "norma", htm: "norma" };
 // Planos: un Worker tiene 128 MB y LibreDWG usa hasta 96 MB (scripts/preparar-libredwg.mjs). Un
 // DXF de 10 MB ya llena LibreDWG; sobre 15 MB se rechaza al subir en vez de fallar al procesar.
 const LIMITE: Record<TipoDocumento, number> = { plano: 15 * MB, norma: 25 * MB };
@@ -16,6 +16,7 @@ const CONSEJO: Record<TipoDocumento, string> = {
 };
 const MIME: Record<string, string> = {
   dwg: "application/acad", dxf: "application/dxf", pdf: "application/pdf", txt: "text/plain; charset=utf-8", md: "text/markdown; charset=utf-8",
+  html: "text/html; charset=utf-8", htm: "text/html; charset=utf-8",
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 };
 
@@ -42,7 +43,7 @@ export async function subir(req: Request, env: Env, ctx: ExecutionContext, proye
   const ext = extensionDe(nombreArchivo);
   const tipo = TIPO_POR_EXTENSION[ext];
   if (!tipo || !nombreArchivo.includes(".")) {
-    throw new ErrorHttp(400, "Tipo de archivo no soportado. Planos: .dwg o .dxf. Normas: .pdf, .docx, .txt o .md.");
+    throw new ErrorHttp(400, "Tipo de archivo no soportado. Planos: .dwg o .dxf. Normas: .pdf, .docx, .html, .txt o .md.");
   }
   if (archivo.size === 0) throw new ErrorHttp(400, "El archivo está vacío.");
   if (archivo.size > LIMITE[tipo]) throw new ErrorHttp(413, `El archivo supera el límite de ${LIMITE[tipo] / MB} MB para ${tipo}s.${CONSEJO[tipo]}`);

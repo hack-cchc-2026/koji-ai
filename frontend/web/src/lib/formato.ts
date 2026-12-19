@@ -32,6 +32,8 @@ const EXTENSIONES: Record<string, TipoDocumento> = {
   docx: "norma",
   txt: "norma",
   md: "norma",
+  html: "norma",
+  htm: "norma",
 };
 
 export function extension(nombre: string): string {
