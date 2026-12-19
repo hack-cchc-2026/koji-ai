@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 
 import { generarContexto, guardarContexto, NOMBRE } from "@/api/agentes";
@@ -22,10 +23,13 @@ export function VistaContextos({ pid }: { pid: string }) {
         <h1 className="text-titulo-l font-bold tracking-tight text-texto">Contextos de los agentes</h1>
         <p className="max-w-prose text-cuerpo text-texto-2">
           Cada especialista revisa con su contexto: quién es, qué normas del proyecto aplican y con qué criterios. Se genera desde
-          las normas cargadas (si falta, se genera al iniciar la revisión) y lo puedes ajustar a mano. Para sumarle tus propios
-          documentos (memorias, especificaciones, criterios), pídele a Claude con el conector de Koji que use la tool{" "}
-          <code className="font-mono text-meta text-texto">cargar_conocimiento_agente</code> sobre tu carpeta: aparecen aquí como fuentes{" "}
-          <code className="font-mono text-meta text-texto">local:</code>.
+          las normas cargadas (si falta, se genera al iniciar la revisión) y lo puedes ajustar a mano. Los criterios de la empresa
+          entran solo desde un{" "}
+          <Link className="underline" href="/estudios">
+            estudio de proyectos
+          </Link>
+          , cuando una persona los aprueba: aparecen aquí como fuentes <code className="font-mono text-meta text-texto">estudio:</code>{" "}
+          y en un bloque marcado que se conserva al regenerar.
         </p>
       </div>
       {error && <MensajeError error={error} />}

@@ -1,7 +1,8 @@
 // Contexto (.md) de cada especialista en un proyecto: quién es, qué normas aplican y con qué
 // criterios revisa. Se genera con el LLM a partir de las normas cargadas en el proyecto y se puede
-// editar a mano. Más adelante podrá sumar los archivos locales del profesional (tool del MCP).
+// editar a mano. Los criterios de la empresa entran solo aprobando un estudio (aplicaciones.ts).
 import { z } from "zod";
+import { seccionesDeEstudio } from "./aplicaciones";
 import { DEF_ROL, LIMITES } from "./config";
 import { leerProyecto, normasParaRol } from "./expediente";
 import { pedirJson, type Uso } from "./llm";
@@ -44,54 +45,11 @@ export async function guardarContexto(db: D1Database, c: Omit<Contexto, "actuali
 
 const esquemaContexto = z.object({ markdown: z.string().min(50) });
 
-export interface ArchivoLocal {
-  nombre: string;
-  contenido: string;
-}
-
-/** Máximo de texto de archivos locales que se le pasa al modelo de una vez. */
-export const MAX_CONOCIMIENTO = 80_000;
-
-/**
- * Integra al contexto de un rol lo que traen los archivos locales del profesional (los lee el
- * cliente MCP y llegan como texto). Si el rol no tiene contexto, lo crea solo con esos archivos.
- * Usa el modelo rápido: lo espera una tool del MCP.
- */
-export async function integrarConocimiento(env: Env, pid: string, rol: Rol, archivos: ArchivoLocal[], usuario: string | null, uso: Uso): Promise<Contexto> {
-  const previo = await leerContexto(env.DB, pid, rol);
-  const def = DEF_ROL[rol];
-  let resto = MAX_CONOCIMIENTO;
-  const textos = archivos.map((a) => {
-    const t = a.contenido.slice(0, Math.max(0, resto));
-    resto -= t.length;
-    return `### Archivo: ${a.nombre}${t.length < a.contenido.length ? " (recortado)" : ""}\n${t}`;
-  });
-  const r = await pedirJson(
-    { ...configLLM(env, "especialista"), modelo: env.LLM_MODELO_RAPIDO },
-    {
-      sistema:
-        `Mantienes el archivo de contexto (Markdown) de un agente revisor de proyectos de construcción en Chile: ` +
-        `${def.nombre}, que revisa ${def.foco}. Recibes ${previo ? "su contexto actual y " : ""}archivos del ` +
-        `profesional (memorias, especificaciones, criterios propios, checklists). Devuelve el contexto completo ` +
-        `actualizado en español: conserva lo que ya tenía y agrega o ajusta la sección "## Conocimiento del ` +
-        `profesional" con los criterios, valores, preferencias y lecciones que aporten los archivos para revisar ` +
-        `${def.nombre.toLowerCase()}, citando el archivo de origen entre paréntesis. Ignora lo que no sea de esta ` +
-        `disciplina. No inventes nada que no esté en los textos. Máximo ${LIMITES.objetivo_contexto_md} caracteres.`,
-      usuario:
-        (previo ? `# Contexto actual\n\n${previo.markdown}\n\n` : `# Contexto actual\n\n(no hay; créalo con "# ${def.nombre}" como título)\n\n`) +
-        `# Archivos del profesional\n\n${textos.join("\n\n")}\n\nDevuelve {"markdown": "..."}.`,
-      esquema: esquemaContexto,
-      max_llamadas: 2,
-    },
-    uso,
-  );
-  const fuentes = [...new Set([...(previo?.fuentes ?? []), ...archivos.map((a) => `local: ${a.nombre}`)])];
-  return guardarContexto(env.DB, { proyecto_id: pid, rol, markdown: r.markdown.slice(0, LIMITES.max_contexto_md), fuentes, actualizado_por: usuario });
-}
-
 /** Genera el contexto de un rol desde las normas del proyecto y lo guarda. */
+/** Regenera el contexto desde las normas. Conserva los criterios de estudios aprobados (y sus fuentes). */
 export async function generarContexto(env: Env, pid: string, rol: Rol, usuario: string | null, uso: Uso): Promise<Contexto> {
-  const [proyecto, normas] = await Promise.all([leerProyecto(env.FILES, pid), normasParaRol(env.FILES, pid, rol)]);
+  const [proyecto, normas, previo] = await Promise.all([leerProyecto(env.FILES, pid), normasParaRol(env.FILES, pid, rol), leerContexto(env.DB, pid, rol)]);
+  const estudios = seccionesDeEstudio(previo?.markdown ?? "").join("\n\n");
   const def = DEF_ROL[rol];
   const nombresNormas = proyecto.documentos.filter((d) => d.tipo === "norma").map((d) => d.nombre);
   const r = await pedirJson(
@@ -118,8 +76,10 @@ export async function generarContexto(env: Env, pid: string, rol: Rol, usuario: 
   return guardarContexto(env.DB, {
     proyecto_id: pid,
     rol,
-    markdown: r.markdown.slice(0, LIMITES.max_contexto_md),
-    fuentes: normas.fuentes,
+    markdown: estudios
+      ? `${r.markdown.slice(0, Math.max(0, LIMITES.max_contexto_md - estudios.length - 2)).trimEnd()}\n\n${estudios}\n`
+      : r.markdown.slice(0, LIMITES.max_contexto_md),
+    fuentes: [...normas.fuentes, ...(previo?.fuentes ?? []).filter((f) => f.startsWith("estudio: "))],
     actualizado_por: usuario,
   });
 }
