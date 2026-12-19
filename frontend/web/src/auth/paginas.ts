@@ -74,7 +74,9 @@ export const respuestaHtml = (html: string, status = 200, headers?: HeadersInit)
   h.set("cache-control", "no-store");
   h.set("x-frame-options", "DENY");
   h.set("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; form-action 'self' https://accounts.google.com; frame-ancestors 'none'");
-  h.set("referrer-policy", "no-referrer");
+  // same-origin y no no-referrer: con no-referrer el navegador manda `Origin: null` en el POST de
+  // /admin y el control de origen lo rechaza. A otros sitios (Google) sigue sin ir el referrer.
+  h.set("referrer-policy", "same-origin");
   return new Response(html, { status, headers: h });
 };
 

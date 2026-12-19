@@ -23,12 +23,33 @@ contexto del modelo. Nunca salen las `entidades` completas ni el SVG de la compa
 | `read_normas` | Buscar por tema en las normas de un proyecto | `/proyectos/:pid/normas/buscar` |
 | `read_articulo` | Texto de un artículo | `/versiones/:vid/extraccion` |
 | `comparar_versiones` | Qué cambió entre dos versiones (sin el SVG) | `/documentos/:did/comparar` |
-| `detect_choques` | **Sin implementar.** Choques entre elementos de un plano | Pendiente |
+| `detect_choques` | Choques entre elementos de un plano (ver abajo) | `/versiones/:vid/extraccion` |
 | `cubicacion` | **Sin implementar.** Cantidades de obra de un plano | Pendiente |
 
-`detect_choques` y `cubicacion` responden `isError` con "todavía no está implementada", para que
-el modelo no invente resultados. Su entrada es provisoria y el comentario de cada archivo dice
-qué parte de la extracción usar.
+`cubicacion` responde `isError` con "todavía no está implementada", para que el modelo no
+invente resultados. Su entrada es provisoria y el comentario del archivo dice qué parte de la
+extracción usar.
+
+`detect_choques` (lógica en `src/choques.ts`) aplica dos reglas sobre la geometría 2D:
+
+- Dos cuerpos cerrados (polilíneas cerradas, círculos y bloques) chocan si se superponen; tocarse
+  en el borde no cuenta. Un bloque es un solo cuerpo: la unión de sus partes cerradas. Entrega el
+  área superpuesta (con `polyclip-ts`).
+- Los fierros solo se revisan contra tuberías: chocan si la cruzan o entran en ella. Ambos se
+  reconocen por capa (`capas_fierro` y `capas_tuberia`, expresiones regulares con default).
+
+Los sombreados (hatch) no se revisan: la extracción no trae su geometría.
+
+Los choques de un mismo evento se agrupan: dos choques van juntos si, en cada lado, sus elementos
+son el mismo o piezas de la misma capa que se tocan (los tramos encadenados de una cañería que
+cruzan un muro son un grupo; la misma cañería contra dos muros separados, dos). Cada grupo tiene
+un nivel según la disciplina de sus capas (también por nombre, ver `DISCIPLINAS`):
+
+| Nivel | Cuándo |
+|---|---|
+| grave | Fierro contra tubería; estructura contra sanitaria, eléctrica, clima o gas |
+| medio | Instalaciones entre sí; estructura contra estructura |
+| agudo | Participa arquitectura o una capa sin disciplina reconocida |
 
 ## Construir una tool
 

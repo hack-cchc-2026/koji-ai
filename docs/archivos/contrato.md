@@ -62,6 +62,7 @@ mostrando a estos usuarios simulados.
 | `GET /versiones/:vid/descargar` | El archivo original | bytes |
 | `GET /versiones/:vid/extraccion` | Lo que leerá el agente | `PlanoExtraccion` o `NormaExtraccion` |
 | `GET /versiones/:vid/vista.svg` | Vista del plano (solo planos listos) | SVG |
+| `POST /versiones/:vid/reprocesar` | Vuelve a procesar una versión `listo` o `error` (el original no cambia; extracción, vista y fragmentos se reemplazan). 409 si ya está en cola o procesando | `Version` (202) |
 | `GET /cola` | Últimos 50 trabajos, con posición en la fila | `Trabajo[]` |
 | `POST /cola/procesar` | Procesa lo pendiente ahora (útil en local) | `{procesados: number}` |
 
@@ -148,8 +149,11 @@ export interface EntidadPlano {
   t: string;          // tipo: LINE, LWPOLYLINE, TEXT, INSERT, DIMENSION...
   c: string;          // capa
   g: string;          // huella de la geometría y propiedades (para detectar cambios)
-  b: [number, number, number, number] | null; // caja: minx, miny, maxx, maxy
+  b: [number, number, number, number] | null; // caja: minx, miny, maxx, maxy (INSERT: la de sus partes)
   geo?: Geo;          // solo tipos dibujables
+  partes?: Geo[];     // solo INSERT: geometría del bloque en coordenadas del dibujo (escala, rotación,
+                      // anidados y MINSERT aplicados; sin textos ni sombreados). Sin ella, b es el
+                      // punto de inserción.
 }
 
 export interface PlanoExtraccion {

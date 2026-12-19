@@ -151,8 +151,10 @@ async function administrar(request: Request, url: URL, db: BaseUsuarios, yo: Usu
   if (yo.rol !== "admin") return respuestaHtml(paginaError({ mensaje: "Solo un admin administra las cuentas.", volver: "/" }), 403);
   const admins = correosAdmin(env.ADMIN_CORREOS);
   if (request.method === "POST") {
-    // Formulario propio: la cookie es SameSite=Lax y además se exige el mismo origen.
-    if (request.headers.get("origin") !== url.origin) return respuestaHtml(paginaError({ mensaje: "Origen no permitido." }), 403);
+    // Formulario propio: la cookie es SameSite=Lax y además se exige el mismo origen, por la cabecera
+    // Origin o por Sec-Fetch-Site (la pone el navegador; otra página no puede falsificarla).
+    const mismoOrigen = request.headers.get("origin") === url.origin || request.headers.get("sec-fetch-site") === "same-origin";
+    if (!mismoOrigen) return respuestaHtml(paginaError({ mensaje: "Origen no permitido.", volver: "/admin" }), 403);
     const form = await request.formData();
     const correo = String(form.get("correo") ?? "");
     const cambios = validarCambios({

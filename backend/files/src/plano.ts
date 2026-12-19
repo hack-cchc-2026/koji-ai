@@ -12,8 +12,16 @@ import type { Caja, EntidadPlano, Geo, PlanoExtraccion } from "./tipos";
 export type EntidadDwg = { type: string; handle: string; layer: string; [k: string]: any };
 export interface BaseDwg {
   header?: Record<string, any>;
-  tables?: { LAYER?: { entries: { name: string; colorIndex?: number; off?: boolean; frozen?: boolean }[] } };
+  tables?: {
+    LAYER?: { entries: { name: string; colorIndex?: number; off?: boolean; frozen?: boolean }[] };
+    BLOCK_RECORD?: { entries: DefinicionBloque[] };
+  };
   entities: EntidadDwg[];
+}
+export interface DefinicionBloque {
+  name: string;
+  basePoint?: { x: number; y: number };
+  entities?: EntidadDwg[];
 }
 
 // Versiones de AutoCAD según la firma del archivo (primeros 6 bytes del DWG o $ACADVER del DXF).
@@ -182,6 +190,149 @@ function dibujar(e: EntidadDwg): Dibujo {
   }
 }
 
+// ---- Bloques ----
+// La geometría de cada INSERT se expande a coordenadas del dibujo: escala, rotación, arreglos de
+// MINSERT y bloques anidados. Los textos y sombreados de adentro no se expanden. Como un bloque
+// se repite en cada inserción, hay topes para que la extracción no crezca sin límite.
+const MAX_PARTES_BLOQUE = 2_000;
+const MAX_PARTES_TOTAL = 100_000;
+const MAX_ANIDAMIENTO = 8;
+const TRAMOS_CURVA = 48;
+
+/** Transformación afín: x' = a·x + c·y + e, y' = b·x + d·y + f. */
+type Matriz = [number, number, number, number, number, number];
+const IDENTIDAD: Matriz = [1, 0, 0, 1, 0, 0];
+
+/** m ∘ n: aplica primero n y después m. */
+function componer(m: Matriz, n: Matriz): Matriz {
+  return [
+    m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1],
+    m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3],
+    m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5],
+  ];
+}
+
+const aplicar = (m: Matriz, [x, y]: Punto): Punto => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+
+/** Una matriz por copia del INSERT (MINSERT repite el bloque en filas y columnas). */
+function matricesInsert(e: EntidadDwg, base: Punto): Matriz[] {
+  const sx = e.xScale ?? 1;
+  const sy = e.yScale ?? 1;
+  const cos = Math.cos(e.rotation ?? 0);
+  const sin = Math.sin(e.rotation ?? 0);
+  const matrices: Matriz[] = [];
+  for (let fila = 0; fila < Math.max(1, e.rowCount ?? 1); fila++) {
+    for (let col = 0; col < Math.max(1, e.columnCount ?? 1); col++) {
+      // Del bloque al dibujo: restar el punto base, escalar, desplazar a la copia, rotar e insertar.
+      const tx = -base[0] * sx + col * (e.columnSpacing ?? 0);
+      const ty = -base[1] * sy + fila * (e.rowSpacing ?? 0);
+      matrices.push([cos * sx, sin * sx, -sin * sy, cos * sy, cos * tx - sin * ty + e.insertionPoint.x, sin * tx + cos * ty + e.insertionPoint.y]);
+    }
+  }
+  return matrices;
+}
+
+/** La transformación solo rota, escala parejo y quizás refleja: un círculo sigue siendo círculo. */
+function esSemejanza(m: Matriz): boolean {
+  const ex = Math.hypot(m[0], m[1]);
+  const ey = Math.hypot(m[2], m[3]);
+  return Math.abs(ex - ey) <= 1e-9 * Math.max(ex, ey) && Math.abs(m[0] * m[2] + m[1] * m[3]) <= 1e-9 * ex * ey;
+}
+
+function puntosDeArco(cx: number, cy: number, r: number, a0: number, barrido: number): Punto[] {
+  return Array.from({ length: TRAMOS_CURVA + 1 }, (_, i) => {
+    const t = a0 + (barrido * i) / TRAMOS_CURVA;
+    return [cx + r * Math.cos(t), cy + r * Math.sin(t)] as Punto;
+  });
+}
+
+function transformarGeo(g: Geo, m: Matriz): Geo | null {
+  switch (g.k) {
+    case "l": {
+      const [x0, y0] = aplicar(m, [g.p[0], g.p[1]]);
+      const [x1, y1] = aplicar(m, [g.p[2], g.p[3]]);
+      return { k: "l", p: [x0, y0, x1, y1] };
+    }
+    case "p": {
+      const p: number[] = [];
+      for (let i = 0; i + 1 < g.p.length; i += 2) p.push(...aplicar(m, [g.p[i], g.p[i + 1]]));
+      return { k: "p", p, cerrada: g.cerrada };
+    }
+    case "c": {
+      if (esSemejanza(m)) return { k: "c", c: aplicar(m, g.c), r: g.r * Math.hypot(m[0], m[1]) };
+      // Escala dispareja: el círculo queda como elipse, aproximada con tramos rectos.
+      const pts = puntosDeArco(g.c[0], g.c[1], g.r, 0, 2 * Math.PI).slice(0, -1);
+      return { k: "p", p: pts.flatMap((q) => aplicar(m, q)), cerrada: true };
+    }
+    case "a": {
+      const barrido = (((g.a1 - g.a0) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI) || 2 * Math.PI;
+      if (esSemejanza(m)) {
+        const c = aplicar(m, g.c);
+        const angulo = (a: number) => {
+          const [x, y] = aplicar(m, [g.c[0] + Math.cos(a), g.c[1] + Math.sin(a)]);
+          return Math.atan2(y - c[1], x - c[0]);
+        };
+        // Un reflejo invierte el sentido del arco: se intercambian inicio y fin.
+        const refleja = m[0] * m[3] - m[1] * m[2] < 0;
+        const [a0, a1] = refleja ? [angulo(g.a0 + barrido), angulo(g.a0)] : [angulo(g.a0), angulo(g.a0 + barrido)];
+        return { k: "a", c, r: g.r * Math.hypot(m[0], m[1]), a0, a1 };
+      }
+      const pts = puntosDeArco(g.c[0], g.c[1], g.r, g.a0, barrido);
+      return { k: "p", p: pts.flatMap((q) => aplicar(m, q)), cerrada: false };
+    }
+    case "t":
+      return null;
+  }
+}
+
+export function cajaDeGeo(g: Geo): Caja | null {
+  switch (g.k) {
+    case "l":
+      return cajaDePuntos([[g.p[0], g.p[1]], [g.p[2], g.p[3]]]);
+    case "p": {
+      const pts: Punto[] = [];
+      for (let i = 0; i + 1 < g.p.length; i += 2) pts.push([g.p[i], g.p[i + 1]]);
+      return cajaDePuntos(pts);
+    }
+    case "c":
+      return [g.c[0] - g.r, g.c[1] - g.r, g.c[0] + g.r, g.c[1] + g.r];
+    case "a":
+      return cajaDeArco(g.c[0], g.c[1], g.r, g.a0, g.a1);
+    case "t":
+      return null;
+  }
+}
+
+/** Geometría de un INSERT en coordenadas del dibujo; "excede" si supera `max` partes. */
+function expandirInsert(e: EntidadDwg, bloques: Map<string, DefinicionBloque>, max: number): Geo[] | "excede" {
+  const partes: Geo[] = [];
+  const expandir = (ins: EntidadDwg, padre: Matriz, prof: number): boolean => {
+    const def = bloques.get(ins.name);
+    if (!def || prof > MAX_ANIDAMIENTO) return true;
+    for (const m of matricesInsert(ins, def.basePoint ? xy(def.basePoint) : [0, 0])) {
+      const total = componer(padre, m);
+      for (const hija of def.entities ?? []) {
+        if (hija.type === "INSERT") {
+          if (!expandir(hija, total, prof + 1)) return false;
+          continue;
+        }
+        let dibujo: Dibujo;
+        try {
+          dibujo = dibujar(hija);
+        } catch {
+          continue;
+        }
+        const g = dibujo.geo && transformarGeo(dibujo.geo, total);
+        if (!g) continue;
+        if (partes.length >= max) return false;
+        partes.push(g);
+      }
+    }
+    return true;
+  };
+  return expandir(e, IDENTIDAD, 0) ? partes : "excede";
+}
+
 const fmt = (n: number, d = 2) => {
   const s = n.toFixed(d);
   return s.includes(".") ? s.replace(/\.?0+$/, "") : s;
@@ -199,6 +350,9 @@ export function extraerPlano(base: BaseDwg, formato: "dwg" | "dxf", versionCad: 
   let limites: Caja | null = null;
   let enPapel = 0;
   let conArcos = 0;
+  const definiciones = new Map((base.tables?.BLOCK_RECORD?.entries ?? []).map((d) => [d.name, d]));
+  let partesTotal = 0;
+  let sinExpandir = 0;
 
   // LibreDWG lista los ATTRIB también como entidades sueltas; los de INSERT.attribs que ya
   // aparecen sueltos no se cuentan dos veces.
@@ -221,8 +375,23 @@ export function extraerPlano(base: BaseDwg, formato: "dwg" | "dxf", versionCad: 
     }
     const ent: EntidadPlano = { h: e.handle, t: e.type, c: capa, g: huellaEntidad(e), b: dibujo.b };
     if (dibujo.geo) ent.geo = dibujo.geo;
+    if (e.type === "INSERT") {
+      let partes: Geo[] | "excede";
+      try {
+        partes = expandirInsert(e, definiciones, Math.min(MAX_PARTES_BLOQUE, MAX_PARTES_TOTAL - partesTotal));
+      } catch {
+        partes = "excede"; // datos incompletos: queda como su punto de inserción
+      }
+      if (partes === "excede") {
+        sinExpandir++;
+      } else if (partes.length) {
+        ent.partes = partes;
+        ent.b = partes.map(cajaDeGeo).reduce<Caja | null>((a, b) => unirCajas(a, b), null) ?? ent.b;
+        partesTotal += partes.length;
+      }
+    }
     entidades.push(ent);
-    limites = unirCajas(limites, dibujo.b);
+    limites = unirCajas(limites, ent.b);
 
     const t = textoDe(e);
     if (t && t.s) textos.push({ texto: t.s, capa, x: t.p[0], y: t.p[1], altura: t.h || null });
@@ -297,8 +466,10 @@ export function extraerPlano(base: BaseDwg, formato: "dwg" | "dxf", versionCad: 
   if (enPapel) advertencias.push(`Se omitieron ${enPapel} entidades del espacio papel (solo se lee el espacio modelo).`);
   if (conArcos) advertencias.push(`${conArcos} contornos cerrados tienen tramos curvos; su área se aproximó con tramos rectos.`);
   if (!entidades.length) advertencias.push("El plano no tiene entidades en el espacio modelo.");
-  const sinGeo = entidades.filter((e) => !e.geo).length;
-  if (conteo.INSERT) advertencias.push(`Los bloques (INSERT) se muestran solo como su punto de inserción; su contenido no se expande.`);
+  const sinGeo = entidades.filter((e) => !e.geo && !e.partes).length;
+  if (sinExpandir) {
+    advertencias.push(`${sinExpandir} bloques (INSERT) no se expandieron (demasiada geometría o datos incompletos); quedan como su punto de inserción.`);
+  }
 
   const extraccion: PlanoExtraccion = {
     tipo: "plano", formato, version_cad: versionCad, unidades, limites, capas, conteo_por_tipo: conteo,
@@ -321,7 +492,7 @@ function resumenPlano(x: PlanoExtraccion, aMetros: number | null, sinGeo: number
   }
   const tipos = Object.entries(x.conteo_por_tipo).sort((a, b) => b[1] - a[1]);
   l.push(`- Entidades: ${x.entidades.length} (${tipos.slice(0, 10).map(([t, n]) => `${t} ${n}`).join(", ")}${tipos.length > 10 ? ", …" : ""})`);
-  if (sinGeo) l.push(`- ${sinGeo} entidades no tienen geometría dibujable en esta extracción (bloques, cotas, sombreados, etc.)`);
+  if (sinGeo) l.push(`- ${sinGeo} entidades no tienen geometría dibujable en esta extracción (cotas, sombreados, etc.)`);
 
   const capas = [...x.capas].sort((a, b) => b.entidades - a.entidades);
   l.push("", `## Capas (${capas.length})`, "", "| Capa | Entidades | Estado |", "|---|---|---|");

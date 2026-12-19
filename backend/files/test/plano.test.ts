@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { extraerPlano, firmaVersion, huellaEntidad, nombreVersionCad, type BaseDwg, type EntidadDwg } from "../src/plano";
+import { vistaPlano } from "../src/svg";
+import { extraerPlano, firmaVersion, huellaEntidad, nombreVersionCad, type BaseDwg, type DefinicionBloque, type EntidadDwg } from "../src/plano";
 
 const comun = { layer: "Arquitectura", ownerBlockRecordSoftId: "1F", colorIndex: 256 };
 const p = (x: number, y: number) => ({ x, y, z: 0 });
@@ -60,6 +61,75 @@ describe("extraerPlano", () => {
   it("resumen en Markdown con capas y recintos en m²", () => {
     expect(x.resumen_md).toContain("| DORMITORIO | Arquitectura | 12 m² | 14 m |");
     expect(x.resumen_md).toContain("PUERTA: 2");
+  });
+});
+
+describe("geometría de bloques", () => {
+  // EQUIPO: rectángulo de 2 × 1 con punto base en (1, 0) y un PERNO anidado (círculo r 0.25).
+  const bloques = {
+    BLOCK_RECORD: {
+      entries: [
+        { name: "PERNO", basePoint: p(0, 0), entities: [{ ...comun, type: "CIRCLE", handle: "B1", center: p(0, 0), radius: 0.25 }] },
+        {
+          name: "EQUIPO",
+          basePoint: p(1, 0),
+          entities: [
+            { ...comun, type: "LWPOLYLINE", handle: "B2", flag: 512, vertices: [p(0, 0), p(2, 0), p(2, 1), p(0, 1)] },
+            { ...comun, type: "TEXT", handle: "B3", text: "EQ", startPoint: p(0, 0), endPoint: p(0, 0), textHeight: 1 },
+            { ...comun, type: "INSERT", handle: "B4", name: "PERNO", insertionPoint: p(1, 0.5), attribs: [] },
+          ],
+        },
+      ] as DefinicionBloque[],
+    },
+  };
+  const extraer = (insert: Record<string, unknown>) =>
+    extraerPlano(
+      { tables: { ...base().tables, ...bloques }, entities: [{ ...comun, type: "INSERT", handle: "I", name: "EQUIPO", attribs: [], ...insert } as EntidadDwg] },
+      "dxf",
+      "x",
+    ).entidades[0];
+
+  it("expande el bloque con anidados, sin textos, y su caja es la de las partes", () => {
+    const e = extraer({ insertionPoint: p(10, 5) });
+    expect(e.partes).toEqual([
+      { k: "p", p: [9, 5, 11, 5, 11, 6, 9, 6], cerrada: true },
+      { k: "c", c: [10, 5.5], r: 0.25 },
+    ]);
+    expect(e.b).toEqual([9, 5, 11, 6]);
+  });
+
+  it("aplica escala y rotación", () => {
+    const e = extraer({ insertionPoint: p(10, 5), xScale: 2, yScale: 2, rotation: Math.PI / 2 });
+    expect(e.b![0]).toBeCloseTo(8);
+    expect(e.b![1]).toBeCloseTo(3);
+    expect(e.b![2]).toBeCloseTo(10);
+    expect(e.b![3]).toBeCloseTo(7);
+    const perno = e.partes![1] as { k: "c"; c: [number, number]; r: number };
+    expect(perno.c[0]).toBeCloseTo(9);
+    expect(perno.c[1]).toBeCloseTo(5);
+    expect(perno.r).toBeCloseTo(0.5);
+  });
+
+  it("con escala dispareja el círculo queda como polilínea cerrada", () => {
+    const e = extraer({ insertionPoint: p(0, 0), xScale: 2, yScale: 1 });
+    expect(e.partes![1]).toMatchObject({ k: "p", cerrada: true });
+  });
+
+  it("MINSERT repite el bloque en filas y columnas", () => {
+    const e = extraer({ insertionPoint: p(0, 0), columnCount: 3, rowCount: 2, columnSpacing: 5, rowSpacing: 4 });
+    expect(e.partes).toHaveLength(12);
+    expect(e.b).toEqual([-1, 0, 11, 5]);
+  });
+
+  it("la vista SVG dibuja las partes del bloque", () => {
+    const e = extraer({ insertionPoint: p(10, 5) });
+    expect(vistaPlano([e], e.b)).toContain("<circle");
+  });
+
+  it("sin definición el bloque queda como su punto de inserción", () => {
+    const x = extraerPlano(base(), "dwg", "x");
+    expect(x.entidades.find((e) => e.h === "I1")).toMatchObject({ b: [100, 0, 100, 0] });
+    expect(x.entidades.find((e) => e.h === "I1")!.partes).toBeUndefined();
   });
 });
 

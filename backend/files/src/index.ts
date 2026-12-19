@@ -182,6 +182,20 @@ async function leerR2(env: Env, clave: string): Promise<R2ObjectBody> {
 
 ruta("GET", "/versiones/:vid", async ({ env, p }) => json(aVersion(await versionPorId(env, p.vid))));
 
+// Vuelve a procesar una versión terminada (lista o con error), por ejemplo un plano procesado antes
+// de que la extracción trajera la geometría de los bloques. El original no cambia; la extracción,
+// la vista y los fragmentos se reemplazan. Encolar y crear el trabajo van en una sola transacción.
+ruta("POST", "/versiones/:vid/reprocesar", async ({ env, ctx, p }) => {
+  await versionPorId(env, p.vid);
+  const [actualizada] = await env.DB.batch([
+    env.DB.prepare(`UPDATE versiones SET estado = 'en_cola', error = NULL WHERE id = ? AND estado IN ('listo', 'error')`).bind(p.vid),
+    env.DB.prepare(`INSERT INTO trabajos (version_id, estado, creado_en) SELECT ?, 'pendiente', ? WHERE changes() = 1`).bind(p.vid, ahora()),
+  ]);
+  if (actualizada.meta.changes !== 1) throw new ErrorHttp(409, "La versión ya está en cola o procesándose.");
+  ctx.waitUntil(procesarCola(env));
+  return json(aVersion(await versionPorId(env, p.vid)), 202);
+});
+
 ruta("GET", "/versiones/:vid/descargar", async ({ env, p }) => {
   const v = await versionPorId(env, p.vid);
   const obj = await leerR2(env, `${carpeta(v)}/original/${v.archivo}`);
