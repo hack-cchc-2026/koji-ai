@@ -4,7 +4,7 @@ Servidor MCP de koji-ai, para usar sus herramientas desde Claude, ChatGPT o cual
 
 - **Worker de Cloudflare** en TypeScript, sin estado: cada petición crea su `McpServer`
   (`createMcpHandler` de `agents`). Transporte Streamable HTTP en `/mcp`.
-- **URL:** `https://koji-ai-mcp.andres-seba-ai.workers.dev/mcp`. Lo despliega el pipeline con cada
+- **URL:** `https://mcp.muzubi.win/mcp`. Lo despliega el pipeline con cada
   push a `main`, junto con la API y la web.
 - **Pide iniciar sesión:** OAuth con Google, las mismas cuentas de la plataforma web (ver
   [Autenticación](#autenticación)).
@@ -24,6 +24,8 @@ contexto del modelo. Nunca salen las `entidades` completas ni el SVG de la compa
 | `read_articulo` | Texto de un artículo | `/versiones/:vid/extraccion` |
 | `comparar_versiones` | Qué cambió entre dos versiones (sin el SVG) | `/documentos/:did/comparar` |
 | `detect_choques` | Choques entre elementos de un plano (ver abajo) | `/versiones/:vid/extraccion` |
+| `read_decisiones` | Decisiones vigentes del coordinador y sus restricciones, por plano, disciplina o handle | D1 `decisiones` |
+| `registrar_decision` | **Escribe.** Guarda una decisión del coordinador (ver abajo) | D1 `decisiones` |
 | `cubicacion` | **Sin implementar.** Cantidades de obra de un plano | Pendiente |
 | `ver_plano` | Maqueta 3D del plano dentro del chat (MCP App, ver abajo) | `/versiones/:vid/extraccion` |
 | `cargar_conocimiento_agente` | Suma archivos locales del profesional (los lee el cliente) al contexto de un agente revisor; queda editable en la web | koji-ai-agentes `/proyectos/:pid/contextos/:rol/conocimiento` |
@@ -53,6 +55,19 @@ un nivel según la disciplina de sus capas (también por nombre, ver `DISCIPLINA
 | grave | Fierro contra tubería; estructura contra sanitaria, eléctrica, clima o gas |
 | medio | Instalaciones entre sí; estructura contra estructura |
 | agudo | Participa arquitectura o una capa sin disciplina reconocida |
+
+## Criterios y decisiones
+
+Contexto de los agentes que resuelven choques:
+
+- **Criterios por disciplina** (cómo revisa cada departamento de la empresa): documentos en
+  [`docs/criterios/`](../../docs/criterios/README.md) que se suben a cada proyecto como norma local
+  `Criterios <Disciplina>`. Los especialistas los buscan con `read_normas` y los citan como artículos.
+- **Decisiones del coordinador:** tabla `decisiones` de D1 (migración `0005_decisiones.sql`). Solo se
+  agregan filas: cambiar de opinión es otra decisión con `reemplaza`, y `read_decisiones` muestra por
+  defecto solo las vigentes. Cada decisión guarda las propuestas consideradas, la elegida, qué
+  disciplina cede, el motivo y, si aplica, una restricción para el resto del proyecto. La firma el
+  correo de la cuenta del token (`local` sin login).
 
 ## Maqueta 3D (`ver_plano`)
 
@@ -140,10 +155,10 @@ login con Google, las cuentas y las páginas son los de la web (`frontend/web/sr
 
 Secrets (los sube `infra/secretos.sh` desde GitHub): `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`
 y `ADMIN_CORREOS`, los mismos de la web. En el cliente de Google, además de la URI de la web,
-va `https://koji-ai-mcp.andres-seba-ai.workers.dev/auth/callback`.
+va `https://mcp.muzubi.win/auth/callback`.
 
 ### Conectarlo en Claude y ChatGPT
 
 - **Claude** (web y escritorio): Configuración → Conectores → Agregar conector personalizado →
-  `https://koji-ai-mcp.andres-seba-ai.workers.dev/mcp`.
+  `https://mcp.muzubi.win/mcp`.
 - **ChatGPT**: Plugins → + → *Add custom MCP server* → la misma URL.

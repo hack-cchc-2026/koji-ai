@@ -170,8 +170,8 @@ Cliente de Google (una vez, a mano):
    consentimiento OAuth**: tipo *Externo*, nombre Koji, y publicarla.
 2. **Credenciales** → **Crear credenciales** → **ID de cliente de OAuth** → *Aplicación web*.
 3. **URIs de redireccionamiento autorizados**, una por Worker:
-   `https://koji-ai-web.<subdominio>.workers.dev/auth/callback` y
-   `https://koji-ai-mcp.<subdominio>.workers.dev/auth/callback`.
+   `https://muzubi.win/auth/callback` y
+   `https://mcp.muzubi.win/auth/callback`.
 4. Guarda el ID y el secreto como secrets del repo `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET`.
    `SESION_CLAVE`: `openssl rand -base64 48`. `ADMIN_CORREOS`: correos separados por coma.
 
@@ -252,11 +252,11 @@ deploy, porque el Worker tiene que existir).
 
 | Worker | URL |
 |---|---|
-| `koji-ai-web` | https://koji-ai-web.andres-seba-ai.workers.dev |
+| `koji-ai-web` | https://muzubi.win |
 | `koji-ai-api` | sin URL pública; se accede por `/api/*` en la URL de la web |
 | `koji-ai-files` | sin URL pública; se accede por `/api/archivos/*` en la URL de la web |
 | `koji-ai-agentes` | sin URL pública; se accede por `/api/agentes/*` en la URL de la web y desde el MCP |
-| `koji-ai-mcp` | https://koji-ai-mcp.andres-seba-ai.workers.dev/mcp (sin autenticación por ahora) |
+| `koji-ai-mcp` | https://mcp.muzubi.win/mcp (sin autenticación por ahora) |
 
 El MCP y sus tools: [backend/mcp/README.md](backend/mcp/README.md).
 
