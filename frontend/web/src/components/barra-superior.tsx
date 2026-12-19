@@ -6,6 +6,7 @@ import { type ReactNode } from "react";
 
 import { type Celda, useCeldas } from "./cajetin";
 import { MenuCuenta } from "./cuenta";
+import { LogoMuzubi } from "./logo-muzubi";
 import { cx } from "./ui";
 
 const SECCIONES = [
@@ -33,8 +34,8 @@ export function BarraSuperior() {
   return (
     <header className="sticky top-0 z-30 border-b border-borde bg-superficie">
       <div className="mx-auto flex h-12 max-w-pagina items-stretch">
-        <Link href="/" className="marca grid place-items-center border-r border-borde px-5 text-cuerpo text-texto hover:bg-superficie-2">
-          MUZUBI
+        <Link href="/" aria-label="Muzubi, inicio" className="grid place-items-center border-r border-borde px-5 text-texto hover:bg-superficie-2">
+          <LogoMuzubi className="h-5 w-auto" />
         </Link>
 
         <nav aria-label="Secciones" className="flex shrink-0 items-stretch">
