@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-import { decidir } from "@/api/agentes";
+import { decidir, NOMBRE } from "@/api/agentes";
 import type { Observacion, Revision, Rol } from "@/api/agentes-tipos";
 import { disciplina } from "@/components/estudios/comun";
 import { boton, campo, cx, MensajeError } from "@/components/ui";
@@ -21,8 +21,16 @@ export function textoDecision(rev: Revision, o: Observacion): string | null {
   return rev.mensajes.findLast((m) => m.tipo === "nota" && m.texto.startsWith(prefijo))?.texto.slice(prefijo.length) ?? null;
 }
 
-/** Sello de una observación: decidida (con su texto) o pendiente de decisión. */
+/** Sello de una observación: decidida (con su texto), con sugerencia del orquestador o pendiente. */
 export function SelloDecision({ rev, o }: { rev: Revision; o: Observacion }) {
+  if (!o.decision && o.sugerencia) {
+    return (
+      <span className="inline-flex max-w-full items-baseline gap-1.5 text-meta text-texto-2">
+        <span className="rotulo shrink-0 border border-borde-fuerte px-1.5 py-px">Sugerida</span>
+        <span className="truncate" title={o.sugerencia.decision}>{o.sugerencia.decision}</span>
+      </span>
+    );
+  }
   if (!o.decision) return <span className="rotulo text-texto-3">Sin decisión</span>;
   return (
     <span className="inline-flex max-w-full items-baseline gap-1.5 text-meta text-texto">
@@ -39,10 +47,12 @@ export function SelloDecision({ rev, o }: { rev: Revision; o: Observacion }) {
  */
 export function FormularioDecision({ rev, o, ejemplo, alDecidir }: { rev: Revision; o: Observacion; ejemplo: boolean; alDecidir: (r: Revision) => void }) {
   const involucradas = [...new Set([o.rol, ...o.respuestas.map((r) => r.rol)])].map((r) => DE_ROL[r]);
+  // Sin decisión previa, el formulario parte con la sugerencia del orquestador: el coordinador la revisa.
+  const s = o.decision ? null : o.sugerencia;
   const [abierto, setAbierto] = useState(false);
-  const [decision, setDecision] = useState("");
-  const [cede, setCede] = useState("");
-  const [motivo, setMotivo] = useState("");
+  const [decision, setDecision] = useState(s?.decision ?? "");
+  const [cede, setCede] = useState(s?.cede ?? "");
+  const [motivo, setMotivo] = useState(s?.motivo ?? "");
   const [restriccion, setRestriccion] = useState("");
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -94,6 +104,28 @@ export function FormularioDecision({ rev, o, ejemplo, alDecidir }: { rev: Revisi
   return (
     <form onSubmit={enviar} onKeyDown={(e) => e.key === "Escape" && setAbierto(false)} className="space-y-3 border-l-2 border-acento bg-fondo p-4">
       <p className="rotulo">{o.decision ? "Nueva decisión (reemplaza a la anterior)" : "Tu decisión"}</p>
+      {s && (
+        <p className="text-meta text-texto-2">
+          Parte con la sugerencia del orquestador. Revísala o cámbiala antes de registrar.
+        </p>
+      )}
+      {o.respuestas.length > 0 && (
+        <div className="space-y-1">
+          <p className="text-meta text-texto-3">Lo que propusieron los especialistas</p>
+          <ul className="space-y-1">
+            {o.respuestas.map((p, i) => (
+              <li key={i} className="flex items-baseline gap-2 text-meta">
+                <span className="shrink-0 text-texto-3">{NOMBRE[p.rol]}</span>
+                <span className="min-w-0 flex-1 text-texto-2">{p.texto}</span>
+                <button type="button" className="shrink-0 text-acento hover:underline" onClick={() => setDecision(p.texto)}
+                  title="Copia esta propuesta en «Qué queda»">
+                  Usar
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <label className="block text-cuerpo">
         <span className="mb-1 block font-medium text-texto">Qué queda</span>
         <input autoFocus className={campo} value={decision} onChange={(e) => setDecision(e.target.value)} placeholder="El tablero se traslada 60 cm hacia el muro norte" />

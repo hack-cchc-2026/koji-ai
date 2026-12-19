@@ -14,6 +14,8 @@ export interface Observacion {
   respuestas: { rol: Rol; postura: Postura; texto: string }[];
   /** Id de la decisión del coordinador sobre esta observación, si ya la hay. */
   decision?: string | null;
+  /** Decisión que propone el orquestador al consolidar; las revisiones anteriores no la traen. */
+  sugerencia?: { decision: string; cede: string | null; motivo: string } | null;
 }
 
 export interface Mensaje {

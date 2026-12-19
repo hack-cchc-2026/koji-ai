@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decisionDesdeObservacion, decisionesMd, type Decision } from "../src/decisiones";
+import { aplicarSugerencias, decisionDesdeObservacion, decisionesMd, type Decision } from "../src/decisiones";
 import { obs } from "./fixtures";
 
 const dec = (d: Partial<Decision> & Pick<Decision, "id">): Decision => ({
@@ -51,5 +51,23 @@ describe("decisionDesdeObservacion", () => {
       { disciplina: "electrica", propuesta: "objeta: Mejor bajar el colector" },
       { disciplina: "sanitaria", propuesta: "de_acuerdo: Insisto" },
     ]);
+  });
+});
+
+describe("aplicarSugerencias", () => {
+  const sug = (observacion: string, cede: string | null = "electrica") => ({ observacion, decision: " Se mueve el enchufe ", cede, motivo: "No topa " });
+
+  it("pone la sugerencia en su observación, limpia", () => {
+    const [o] = aplicarSugerencias([obs({ id: "ele-1", rol: "electrico" })], [sug("ele-1")]);
+    expect(o.sugerencia).toEqual({ decision: "Se mueve el enchufe", cede: "electrica", motivo: "No topa" });
+  });
+
+  it("ignora ids que no existen y observaciones ya decididas", () => {
+    const r = aplicarSugerencias([obs({ id: "ele-1", rol: "electrico", decision: "dec-1" }), obs({ id: "gas-1", rol: "gas" })], [sug("ele-1"), sug("san-9")]);
+    expect(r.map((o) => o.sugerencia)).toEqual([undefined, undefined]);
+  });
+
+  it("una disciplina inventada queda como null", () => {
+    expect(aplicarSugerencias([obs({ id: "ele-1", rol: "electrico" })], [sug("ele-1", "plomería")])[0].sugerencia?.cede).toBeNull();
   });
 });
