@@ -18,6 +18,8 @@ export function PanelRevisiones({ pid, planos }: { pid: string; planos: Document
   const router = useRouter();
   const revisiones = useRevisiones(pid);
   const listos = planos.filter((d) => d.ultima_version.estado === "listo");
+  const [puntos, setPuntos] = useState("");
+  const [otro, setOtro] = useState("");
   const [elegido, setElegido] = useState("");
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -27,7 +29,7 @@ export function PanelRevisiones({ pid, planos }: { pid: string; planos: Document
     setEnviando(true);
     setError(null);
     try {
-      const r = await iniciarRevision(pid, version);
+      const r = await iniciarRevision(pid, version, otro, otro && puntos.trim() ? puntos.trim().split(/\s+/).map(Number) : undefined);
       router.push(`/proyectos/${pid}/revisiones/${r.id}`);
     } catch (e) {
       setError(e);
@@ -54,13 +56,31 @@ export function PanelRevisiones({ pid, planos }: { pid: string; planos: Document
           <p className="text-cuerpo text-texto-2">Sube un plano y espera que esté listo para revisarlo.</p>
         ) : (
           <>
-            <select className={campo} value={version} onChange={(e) => setElegido(e.target.value)} aria-label="Plano a revisar">
+            <select className={campo} value={version} onChange={(e) => { setElegido(e.target.value); setOtro(""); setPuntos(""); }} aria-label="Plano a revisar">
               {listos.map((d) => (
                 <option key={d.id} value={d.ultima_version.id}>
                   {d.nombre} (v{d.ultima_version.numero})
                 </option>
               ))}
             </select>
+            {listos.length > 1 && (
+              <label className="block text-meta text-texto-2">
+                Comparar con otro plano
+                <select className={campo} value={otro} onChange={e => { setOtro(e.target.value); setPuntos(""); }}>
+                  <option value="">Solo el plano principal</option>
+                  {listos.filter(d => d.ultima_version.id !== version).map(d => (
+                    <option key={d.id} value={d.ultima_version.id}>{d.nombre} (v{d.ultima_version.numero})</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {otro && <details className="text-meta text-texto-2">
+              <summary className="cursor-pointer">Alineación manual opcional</summary>
+              <label>Dos puntos comunes, primero en el plano principal y luego en el otro, en el mismo orden. Usa punto decimal y separa los ocho valores con espacios.
+                <input className={campo} placeholder="x1 y1 x2 y2 X1 Y1 X2 Y2" value={puntos} onChange={e=>setPuntos(e.target.value)} />
+              </label>
+            </details>}
+            {otro && <p className="text-meta text-texto-2">Se contrastan niveles y cruces en planta. El IFC y las decisiones usan el plano principal como referencia.</p>}
             <button className={`${boton.primario} w-full`} onClick={iniciar} disabled={enviando || !version}>
               {enviando ? "Iniciando…" : "Iniciar revisión"}
             </button>

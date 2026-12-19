@@ -511,13 +511,14 @@ function resumenPlano(x: PlanoExtraccion, aMetros: number | null, sinGeo: number
   if (x.textos.length) {
     // Primero los textos más grandes (títulos, nombres de recintos), sin repetir.
     const vistos = new Set<string>();
-    const textos = [...x.textos].sort((a, b) => (b.altura ?? 0) - (a.altura ?? 0)).filter((t) => {
+    const prioridad = (s: string) => /piso.*[±+-]\s*\d|\b[il]\s*=/i.test(s) ? 2 : Number(/NPT|[±Ø]|PVC|\d+\s*mm/i.test(s));
+    const textos = [...x.textos].sort((a, b) => prioridad(b.texto) - prioridad(a.texto) || (b.altura ?? 0) - (a.altura ?? 0)).filter((t) => {
       const k = t.texto.replace(/\s+/g, " ");
       if (vistos.has(k)) return false;
       vistos.add(k);
       return true;
     });
-    l.push("", `## Textos (${x.textos.length}; los ${Math.min(40, textos.length)} más grandes)`, "");
+    l.push("", `## Textos (${x.textos.length}; los ${Math.min(40, textos.length)} priorizados)`, "");
     for (const t of textos.slice(0, 40)) l.push(`- "${t.texto.replace(/\s+/g, " ").slice(0, 160)}" (capa ${t.capa}, en ${fmt(t.x)}, ${fmt(t.y)})`);
   }
 

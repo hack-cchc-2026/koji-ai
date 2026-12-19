@@ -15,7 +15,7 @@ import { DUR, EASE, movimientoReducido } from "@/lib/movimiento";
 import { PLANO_EJEMPLO, REVISION_EJEMPLO } from "@/lib/revision-ejemplo";
 import { colorAci, LienzoCad } from "@/components/archivos/lienzo-cad";
 import { Migas } from "@/components/archivos/migas";
-import { unidadesReales } from "@/components/archivos/panel-agente";
+import { MaterialPlano, unidadesReales } from "@/components/archivos/panel-agente";
 import { boton, cx, FilasEsqueleto, MensajeError, Tarjeta } from "@/components/ui";
 import { PildoraRevision, SEVERIDAD } from "./estado";
 import { CapaAgentes, Hilo, LineaTiempo, Mesa, TarjetaContexto, TINTA, useReproduccion } from "./mesa-revision";
@@ -329,6 +329,8 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener }: {
       <p className="text-meta text-texto-3">
         Tiempo comprimido: cada mensaje ocupa lo mismo, en el orden real. Espacio reproduce o pausa · flechas en la línea de tiempo avanzan de mensaje en mensaje · clic en un mensaje para ir a ese momento.
       </p>
+
+      {!ejemplo && !vivo && <MaterialPlano ruta={"/agentes/revisiones/" + rid + "/material"} titulo="Texto del plano preparado para cada especialista en esta revisión" />}
 
       <InformeDetalle ahora={ahora} rev={rev} linea={linea} t={r.t} estados={estados} alVer={verComoLlegaron} pid={pid} abierta={traza} setAbierta={setTraza}
         plano={`${rev.plano}${vPlano ? ` v${vPlano}` : ""}`}

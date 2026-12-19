@@ -18,6 +18,7 @@ import { z } from "zod";
 import { DEF_ROL, LIMITES, nombreEspecialista, ROLES } from "../config";
 import { generarContexto, leerContexto } from "../contextos";
 import { decisionesMd, RegistroDecisiones, type Decision } from "../decisiones";
+import { compararPlanos } from "../coordinacion";
 import { capasDeRol, leerExtraccion, leerVersion, normasParaRol, planoParaRol } from "../expediente";
 import { pedirJson, type Uso } from "../llm";
 import { configLLM } from "../modelos";
@@ -31,6 +32,8 @@ export interface Inicio {
   revision_id: string;
   proyecto_id: string;
   version_id: string;
+  version_ids?: string[];
+  puntos?: number[];
   creado_por: string | null;
 }
 
@@ -75,6 +78,8 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
       id: p.revision_id,
       proyecto_id: p.proyecto_id,
       version_id: p.version_id,
+      version_ids: p.version_ids ?? [p.version_id],
+      puntos: p.puntos,
       creado_por: p.creado_por,
       iniciado_en: ahora.toISOString(),
       vence_en: new Date(ahora.getTime() + LIMITES.plazo_s * 1000).toISOString(),
@@ -83,6 +88,11 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
     await this.schedule(LIMITES.plazo_s, "vencer");
     await this.queue("preparar", {});
     return this.state;
+  }
+
+  async materialPlano() {
+    return this.sql<{ rol: Rol; json: string }>`SELECT rol, json FROM material ORDER BY rol`
+      .map(f => ({ rol: f.rol, texto: (JSON.parse(f.json) as Material).plano_md }));
   }
 
   async ver(): Promise<Revision> {
@@ -117,12 +127,21 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
     try {
       await this.keepAliveWhile(async () => {
         const s = this.state;
-        const version = await leerVersion(this.env.FILES, s.version_id);
+        const ids = s.version_ids ?? [s.version_id];
+        const versiones = await Promise.all(ids.map(id => leerVersion(this.env.FILES, id)));
+        const version = { archivo: versiones.map(v => v.archivo).join(" + "), estado: versiones.every(v => v.estado === "listo") ? "listo" : "error" };
         if (version.estado !== "listo") throw new Error("El plano todavía no está procesado.");
         this.setState({ ...this.state, plano: version.archivo });
         await this.env.DB.prepare(`UPDATE revisiones SET plano = ? WHERE id = ?`).bind(version.archivo, s.id).run();
         this.decir("todos", "nota", `Empiezo la revisión de ${version.archivo} con ${ROLES.length} especialistas, hasta ${LIMITES.max_rondas} rondas.`);
-        const x = await leerExtraccion(this.env.FILES, s.version_id);
+        const planos: { nombre: string; x: Awaited<ReturnType<typeof leerExtraccion>> }[] = [];
+        for (const v of versiones) {
+          const x = await leerExtraccion(this.env.FILES, v.id);
+          if (x.tipo !== "plano") throw new Error("Solo se pueden comparar planos.");
+          planos.push({ nombre: v.archivo, x });
+        }
+        const evidencia = planos.length === 2 ? compararPlanos(planos[0], planos[1], s.puntos) : "";
+        if (evidencia) this.decir("todos", "nota", evidencia);
         const decisiones = await this.decisiones();
         if (decisiones.length) this.decir("todos", "nota", `Hay ${decisiones.length} decisiones vigentes del coordinador en este proyecto: van en el encargo de cada uno.`);
         const uso: Uso = { tokens: 0, llamadas: 0 };
@@ -142,10 +161,12 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
             const normas = await normasParaRol(this.env.FILES, s.proyecto_id, rol);
             return [rol, {
               contexto_md: contexto?.markdown ?? `# ${DEF_ROL[rol].nombre}\nRevisas ${DEF_ROL[rol].foco}.`,
-              plano_md: planoParaRol(x, rol),
+              plano_md: evidencia ? [evidencia, ...planos.map(p =>
+                "# " + p.nombre.slice(0, 100) + "\n" + planoParaRol(p.x, rol, 5750)
+              )].join("\n") : planoParaRol(planos[0].x, rol),
               normas_md: normas.md,
               decisiones_md: decisionesMd(decisiones, rol),
-              con_capas: capasDeRol(x, rol).size > 0,
+              con_capas: planos.some(p => capasDeRol(p.x, rol).size > 0),
             }];
           }),
         );
@@ -296,6 +317,7 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
         const { con_capas: _, decisiones_md, ...m } = materiales.get(rol)!;
         const encargo: Encargo = {
           revision_id: this.state.id,
+          version_ids: this.state.version_ids ?? [this.state.version_id],
           rol,
           ronda,
           ...m,

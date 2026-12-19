@@ -17,12 +17,13 @@
 //      aprueba criterios del estudio y quedan en el contexto de los agentes del proyecto. Única vía de
 //      entrada del conocimiento de la empresa a los agentes; queda registrada con su correo.
 import { getAgentByName } from "agents";
+import { transformar } from "./coordinacion";
 import { LIMITES, ROLES } from "./config";
 import { ErrorAplicacion, guardarAplicacion, listarAplicaciones, planAplicacion } from "./aplicaciones";
 import { generarContexto, guardarContexto, leerContexto, listarContextos } from "./contextos";
 import { DISCIPLINA_DE_ROL, decisionDesdeObservacion, ErrorDecision, RegistroDecisiones, type CuerpoDecision } from "./decisiones";
 import { RegistroEstudios } from "../../mcp/src/estudios";
-import { leerExtraccion, leerProyecto, leerVersion } from "./expediente";
+import { leerExtraccion, leerProyecto, leerVersion, planoParaRol } from "./expediente";
 import { ErrorPlanoIfc, generarIfc } from "./ifc";
 import type { Env, RevisionFila, Rol } from "./tipos";
 
@@ -65,6 +66,12 @@ async function manejar(req: Request, env: Env): Promise<Response> {
   const m = req.method;
   const [a, id, b, c, d] = partes;
 
+  if (a === "versiones" && id && b === "material" && m === "GET") {
+    const x = await leerExtraccion(env.FILES, id);
+    if (x.tipo !== "plano") throw new ErrorHttp(400, "Se requiere un plano");
+    return json(ROLES.map(rol => ({ rol, texto: planoParaRol(x, rol) })));
+  }
+
   if (a === "proyectos" && id && b === "contextos") {
     if (m === "GET" && !c) {
       const hay = await listarContextos(env.DB, id);
@@ -88,9 +95,22 @@ async function manejar(req: Request, env: Env): Promise<Response> {
       return json(results);
     }
     if (m === "POST") {
-      const { version_id } = await cuerpo<{ version_id?: string }>(req);
-      if (!version_id) throw new ErrorHttp(400, "Falta version_id (la versión del plano a revisar)");
-      await leerProyecto(env.FILES, id); // 404 si no existe
+      const datos = await cuerpo<{ version_id?: string; version_ids?: string[]; puntos?: number[] }>(req);
+      const ids = datos.version_ids ?? [datos.version_id];
+      if (datos.puntos !== undefined && (!Array.isArray(datos.puntos) || !transformar(datos.puntos) || ids?.length !== 2)) {
+        throw new ErrorHttp(400, "Se necesitan dos puntos distintos por plano");
+      }
+      if (!Array.isArray(ids) || !ids.length || ids.length > 2 || new Set(ids).size !== ids.length ||
+          !ids.every(v => typeof v === "string" && /^[a-zA-Z0-9_-]+$/.test(v))) {
+        throw new ErrorHttp(400, "Selecciona uno o dos planos distintos");
+      }
+      const proyecto = await leerProyecto(env.FILES, id);
+      const versiones = await Promise.all(ids.map(v => leerVersion(env.FILES, v!)));
+      if (new Set(versiones.map(v => v.documento_id)).size !== ids.length ||
+          versiones.some(v => v.estado !== "listo" || !proyecto.documentos.some(d => d.id === v.documento_id && d.tipo === "plano"))) {
+        throw new ErrorHttp(400, "Se requieren planos listos y distintos de este proyecto");
+      }
+      const version_id = versiones[0].id;
       const enCurso = await env.DB.prepare(
         `SELECT id FROM revisiones WHERE proyecto_id = ? AND estado IN ('preparando', 'en_curso', 'consolidando') AND creado_en > ?`,
       )
@@ -104,7 +124,7 @@ async function manejar(req: Request, env: Env): Promise<Response> {
       )
         .bind(rid, id, version_id, usuario, creado_en)
         .run();
-      const rev = await (await orquestador(env, rid)).iniciar({ revision_id: rid, proyecto_id: id, version_id, creado_por: usuario });
+      const rev = await (await orquestador(env, rid)).iniciar({ revision_id: rid, proyecto_id: id, version_id, version_ids: versiones.map(v => v.id), puntos: datos.puntos, creado_por: usuario });
       return json(rev, 201);
     }
   }
@@ -149,6 +169,7 @@ async function manejar(req: Request, env: Env): Promise<Response> {
   if (a === "revisiones" && id) {
     await revisionFila(env, id);
     const orq = await orquestador(env, id);
+    if (m === "GET" && b === "material") return json(await orq.materialPlano());
     if (m === "GET" && !b) return json(await orq.ver());
     if (m === "POST" && b === "detener") return json(await orq.detener());
     if (m === "POST" && b === "decisiones") {
