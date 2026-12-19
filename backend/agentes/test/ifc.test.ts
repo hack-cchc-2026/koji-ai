@@ -19,6 +19,46 @@ describe("texto", () => {
 });
 
 describe("generarIfc", () => {
+  const electrico = { ...revision([obs({ id: "e1", rol: "electrico" })]), plano: "ELECTRICO Canalizacion Dpto.dwg" };
+  function exportar(capa: string, etiqueta: string | null, unidades = "mm") {
+    return generarIfc(electrico, {
+      ...plano, unidades,
+      recintos: [{ ...plano.recintos[0], capa, etiqueta }],
+      entidades: [{ ...plano.entidades[0], c: capa }],
+    }, "Prueba");
+  }
+
+  it.each(["ENCHUFE DOBLE 10/16A SINTHESI S17", "REQUIEREN CERTIFICACION PARA SU USO,"])(
+    "descarta la nota de Revit %s incluso en capa de recintos", (nota) => {
+      expect(exportar("A-RECINTOS", nota)).not.toContain("IFCSPACE(");
+    });
+
+  it.each(["0", "COTAS", "Simbología", "VIÑETA", "FORMATO", "CAJETÍN", "LEYENDA", "E-ENCHUFES"])(
+    "no interpreta la capa %s como habitación de planta eléctrica", (capa) => {
+      expect(exportar(capa, "COCINA")).not.toContain("IFCSPACE(");
+    });
+
+  it("conserva los trazos eléctricos y las observaciones sin fabricar habitaciones ni ductos", () => {
+    const s = exportar("01.- Canalizacion Deptos", null);
+    expect(s).not.toContain("IFCSPACE(");
+    expect(s).not.toContain("IFCCABLECARRIERSEGMENT(");
+    expect(s).toContain("'Annotation','Curve3D'");
+    expect(s).toContain("IfcCableCarrierSegment");
+    expect(s).toContain("Koji_Observacion");
+    expect(s).toContain("'CandidatosOmitidos',$,IFCINTEGER(1)");
+    expect(exportar("Simbología Enchufes", null)).not.toContain("Curve3D");
+  });
+
+  it("no supone metros ni exporta recintos de área diminuta o sin contorno", () => {
+    expect(() => exportar("A-RECINTOS", null, "sin unidad")).toThrow(/unidades/);
+    expect(exportar("A-RECINTOS", null, " MM ")).toContain("IFCAREAMEASURE(6.)");
+    const diminuto = { ...plano.recintos[0], area: 0.005, centro: [0.025, 0.05] as [number, number] };
+    expect(generarIfc(electrico, { ...plano, recintos: [diminuto],
+      entidades: [{ ...plano.entidades[0], geo: { k: "p", cerrada: true, p: [0,0,0.05,0,0.05,0.1,0,0.1] } }],
+    }, "Prueba")).not.toContain("IFCSPACE(");
+    expect(generarIfc(electrico, { ...plano, entidades: [] }, "Prueba")).not.toContain("IFCSPACE(");
+  });
+
   const ifc = generarIfc(
     revision([
       obs({ id: "ele-1", rol: "electrico", titulo: "Enchufe sin diferencial", ubicacion: { recinto: "BAÑO", x: null, y: null } }),

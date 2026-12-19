@@ -3,7 +3,7 @@
 //
 // Contenido:
 // - IfcProject > IfcSite > IfcBuilding > IfcBuildingStorey.
-// - Un IfcSpace por recinto del plano, extruido 2,5 m desde su contorno (polilínea cerrada).
+// - Solo recintos arquitectónicos plausibles. Altura de referencia, no medida.
 // - Una IfcAnnotation por observación, ubicada en su recinto o coordenadas, con el Pset
 //   "Koji_Observacion" (disciplina, severidad, norma, respuestas de los demás).
 // - Un IfcGroup por disciplina con sus observaciones (para filtrar en el visor).
@@ -13,6 +13,36 @@ import { aMetros } from "./expediente";
 import type { Observacion, PlanoExtraccion, Revision } from "./tipos";
 
 const ALTURA_PISO = 2.5;
+export class ErrorPlanoIfc extends Error {}
+
+const normalizar = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+  .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const grafica = /simbolog|simbolo|leyenda|cajetin|vineta|formato|rotulo|anotacion|texto|cota|cuadro|detalle|mobiliario|certificacion|\b(dim|text|notes|titleblock)\b/;
+const instalacion = /canaliz|enchufe|interruptor|luminaria|alumbrado|empalme|tablero|cable|tuberia|ducto|\b(electrico|electrica|elec|sanitaria|gas|hvac|tel)\b/;
+const capaRecinto = /\b(recintos?|habitaciones?|habitacion|rooms?|spaces?|ambientes?|espacios?)\b/;
+const nombreRecinto = /^(cocina|bano|dormitorio|living|comedor|estar|pasillo|hall|oficina|sala|bodega|lavadero|logia|terraza|vestidor|recepcion|local|closet|wc|vestibulo|patio|estacionamiento)\b/;
+
+// Solo una referencia de planta. La capa no proporciona dimensiones ni cota de montaje.
+function categoriaElectrica(capa: string) {
+  const c = normalizar(capa);
+  if (grafica.test(c)) return null;
+  if (/enchufe|tomacorriente/.test(c)) return "IfcOutlet";
+  if (/interruptor/.test(c)) return "IfcSwitchingDevice";
+  if (/luminaria/.test(c)) return "IfcLightFixture";
+  if (/tablero/.test(c)) return "IfcElectricDistributionBoard";
+  if (/canaliz|bandeja electr/.test(c)) return "IfcCableCarrierSegment";
+  return null;
+}
+
+function candidato(x: PlanoExtraccion, r: PlanoExtraccion["recintos"][number], tecnico: boolean) {
+  const capa = normalizar(r.capa);
+  const nombre = normalizar(r.etiqueta ?? "");
+  if (grafica.test(capa) || grafica.test(nombre) || instalacion.test(capa) || instalacion.test(nombre)) return false;
+  const rol = x.ia?.capas.find(c => c.capa === r.capa)?.disciplina;
+  if (rol && rol !== "arquitecto" && rol !== "otra") return false;
+  const arquitectura = rol === "arquitecto" || /\b(arq|arquitectura|muros?|walls?)\b/.test(capa);
+  return capaRecinto.test(capa) || (nombreRecinto.test(nombre) && (!tecnico || arquitectura));
+}
 
 /** GlobalId de IFC: 128 bits en 22 caracteres. Determinista a partir de una semilla. */
 export function guidIfc(semilla: string): string {
@@ -59,8 +89,16 @@ class Escritor {
 function contornoDe(x: PlanoExtraccion, r: PlanoExtraccion["recintos"][number]): [number, number][] | null {
   for (const e of x.entidades) {
     if (e.c !== r.capa || e.geo?.k !== "p" || !e.geo.cerrada || e.geo.p.length < 6) continue;
+    if (e.geo.p.length % 2 || !e.geo.p.every(Number.isFinite)) continue;
     const pts: [number, number][] = [];
-    for (let i = 0; i + 1 < e.geo.p.length; i += 2) pts.push([e.geo.p[i], e.geo.p[i + 1]]);
+    for (let i = 0; i < e.geo.p.length; i += 2) {
+      const [px, py] = [e.geo.p[i], e.geo.p[i + 1]];
+      const anterior = pts[pts.length - 1];
+      if (!anterior || anterior[0] !== px || anterior[1] !== py) pts.push([px, py]);
+    }
+    const ultimo = pts[pts.length - 1];
+    if (ultimo[0] === pts[0][0] && ultimo[1] === pts[0][1]) pts.pop();
+    if (pts.length < 3) continue;
     let a = 0, cx = 0, cy = 0;
     for (let i = 0; i < pts.length; i++) {
       const [x0, y0] = pts[i], [x1, y1] = pts[(i + 1) % pts.length];
@@ -76,7 +114,10 @@ function contornoDe(x: PlanoExtraccion, r: PlanoExtraccion["recintos"][number]):
 }
 
 export function generarIfc(rev: Revision, x: PlanoExtraccion, proyecto: string): string {
-  const f = aMetros(x.unidades) ?? 1;
+  const f = aMetros(x.unidades.trim().toLowerCase());
+  if (typeof f !== "number" || !Number.isFinite(f) || f <= 0)
+    throw new ErrorPlanoIfc("Confirma las unidades del dibujo y reprocesa el plano antes de exportar IFC.");
+  if (x.limites && !x.limites.every(Number.isFinite)) throw new ErrorPlanoIfc("Límites de plano inválidos.");
   const [ox, oy] = x.limites ? [x.limites[0], x.limites[1]] : [0, 0];
   const m = (px: number, py: number): [number, number] => [(px - ox) * f, (py - oy) * f];
   const w = new Escritor();
@@ -123,33 +164,85 @@ export function generarIfc(rev: Revision, x: PlanoExtraccion, proyecto: string):
 
   // Recintos
   const espacios: string[] = [];
+  const tecnico = instalacion.test(normalizar(rev.plano || ""));
+  const aceptados: PlanoExtraccion["recintos"] = [];
   x.recintos.forEach((r, i) => {
+    // Filtros conservadores de exportación, no mínimos normativos.
+    const area = r.area * f * f;
+    if (!candidato(x, r, tecnico) || !Number.isFinite(area) || area < 0.25 || !r.centro.every(Number.isFinite)) return;
     const nombre = r.etiqueta ?? `Recinto ${i + 1}`;
     const uso = x.ia?.recintos.find((u) => u.etiqueta === r.etiqueta)?.uso ?? null;
     const pts = contornoDe(x, r);
-    let rep = "$";
-    if (pts) {
-      const ptsIfc = pts.map(([px, py]) => w.agregar(`IFCCARTESIANPOINT((${num(m(px, py)[0])},${num(m(px, py)[1])}))`));
-      const poli = w.agregar(`IFCPOLYLINE((${[...ptsIfc, ptsIfc[0]].join(",")}))`);
-      const perfil = w.agregar(`IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,${texto(nombre)},${poli})`);
-      const solido = w.agregar(`IFCEXTRUDEDAREASOLID(${perfil},${ubicacionBase},${ejeZ},${num(ALTURA_PISO)})`);
-      const forma = w.agregar(`IFCSHAPEREPRESENTATION(${cuerpo},'Body','SweptSolid',(${solido}))`);
-      rep = w.agregar(`IFCPRODUCTDEFINITIONSHAPE($,$,(${forma}))`);
+    if (!pts) return;
+    let xmin = Infinity, ymin = Infinity, xmax = -Infinity, ymax = -Infinity;
+    for (const [px, py] of pts) {
+      xmin = Math.min(xmin, px); xmax = Math.max(xmax, px);
+      ymin = Math.min(ymin, py); ymax = Math.max(ymax, py);
     }
+    if (Math.min(xmax - xmin, ymax - ymin) * f < 0.2) return;
+    aceptados.push(r);
+    const ptsIfc = pts.map(([px, py]) => w.agregar(`IFCCARTESIANPOINT((${num(m(px, py)[0])},${num(m(px, py)[1])}))`));
+    const poli = w.agregar(`IFCPOLYLINE((${[...ptsIfc, ptsIfc[0]].join(",")}))`);
+    const perfil = w.agregar(`IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,${texto(nombre)},${poli})`);
+    const solido = w.agregar(`IFCEXTRUDEDAREASOLID(${perfil},${ubicacionBase},${ejeZ},${num(ALTURA_PISO)})`);
+    const forma = w.agregar(`IFCSHAPEREPRESENTATION(${cuerpo},'Body','SweptSolid',(${solido}))`);
+    const rep = w.agregar(`IFCPRODUCTDEFINITIONSHAPE($,$,(${forma}))`);
     const esp = w.agregar(`IFCSPACE(${g(`esp-${i}`)},$,${texto(nombre)},${texto(uso)},$,${colocar(lPiso)},${rep},${texto(nombre)},.ELEMENT.,.INTERNAL.,$)`);
     espacios.push(esp);
     pset(`esp-${i}`, "Koji_Recinto", [esp], [
-      ["Area", `IFCAREAMEASURE(${num(r.area * f * f)})`],
+      ["Area", `IFCAREAMEASURE(${num(area)})`],
+      ["AlturaDeReferencia", `IFCLENGTHMEASURE(${num(ALTURA_PISO)})`],
       ["Capa", etiqueta(r.capa)],
       ...(uso ? ([["Uso", etiqueta(uso)]] as [string, string][]) : []),
     ]);
   });
   if (espacios.length) w.agregar(`IFCRELAGGREGATES(${g("r-espacios")},$,$,$,${piso},(${espacios.join(",")}))`);
 
+  // Preservar trazos CAD eléctricos como referencias, sin inventar sólidos.
+  const referencias: string[] = [];
+  const capas = new Map<string, string[]>();
+  let vertices = 0;
+  for (const e of x.entidades) {
+    if (!categoriaElectrica(e.c)) continue;
+    const geos = e.t === "INSERT" ? e.partes ?? [] : e.geo ? [e.geo] : [];
+    for (const geo of geos) {
+      if (geo.k !== "l" && geo.k !== "p") continue;
+      if (geo.p.length < 4 || geo.p.length % 2 || !geo.p.every(Number.isFinite)) continue;
+      vertices += geo.p.length / 2;
+      if (vertices > 100_000) throw new ErrorPlanoIfc("Demasiados vértices eléctricos para un IFC. Divide el plano por sectores.");
+      const puntos: string[] = [];
+      for (let i = 0; i < geo.p.length; i += 2) {
+        const punto = m(geo.p[i], geo.p[i + 1]).map(num).join(",");
+        if (puntos[puntos.length - 1] !== punto) puntos.push(punto);
+      }
+      if (puntos.length < 2) continue;
+      const ids = puntos.map(p => w.agregar(`IFCCARTESIANPOINT((${p},0.))`));
+      if (geo.k === "p" && geo.cerrada && puntos[0] !== puntos[puntos.length - 1]) ids.push(ids[0]);
+      const curvas = capas.get(e.c) ?? [];
+      curvas.push(w.agregar(`IFCPOLYLINE((${ids.join(",")}))`));
+      capas.set(e.c, curvas);
+    }
+  }
+  for (const [capa, curvas] of capas) {
+    const forma = w.agregar(`IFCSHAPEREPRESENTATION(${contexto},'Annotation','Curve3D',(${curvas.join(",")}))`);
+    const rep = w.agregar(`IFCPRODUCTDEFINITIONSHAPE($,$,(${forma}))`);
+    const clave = "cad-" + capa;
+    const ref = w.agregar(`IFCANNOTATION(${g(clave)},$,${texto(capa)},'Referencia CAD 2D, sin altura verificada',$,${colocar(lPiso)},${rep})`);
+    referencias.push(ref);
+    pset(clave, "Koji_ReferenciaCAD", [ref], [["ClaseSugerida", etiqueta(categoriaElectrica(capa)!)]]);
+  }
+  if (referencias.length) w.agregar(`IFCRELCONTAINEDINSPATIALSTRUCTURE(${g("r-cad")},$,$,$,(${referencias.join(",")}),${piso})`);
+
   // Observaciones
+  pset("control", "Koji_ControlIFC", [proy], [
+    ["UnidadOriginal", etiqueta(x.unidades)],
+    ["RecintosExportados", `IFCINTEGER(${espacios.length})`],
+    ["CandidatosOmitidos", `IFCINTEGER(${x.recintos.length - espacios.length})`],
+  ]);
+  const filtrado = { ...x, recintos: aceptados };
   const anotaciones = new Map<string, string>();
   rev.observaciones.forEach((o) => {
-    const [px, py] = posicion(o, x);
+    const [px, py] = posicion(o, filtrado);
     const an = w.agregar(
       `IFCANNOTATION(${g(`obs-${o.id}`)},$,${texto(`${o.id} ${o.titulo}`)},${texto(o.detalle)},${texto(`Observación ${DEF_ROL[o.rol].nombre}`)},${colocar(lPiso, ...m(px, py), ALTURA_PISO)},$)`,
     );
