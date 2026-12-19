@@ -67,6 +67,11 @@ interface Props {
   compacto?: boolean;
   /** El mapa del plano parte abierto (por defecto) o cerrado. */
   mapaAbierto?: boolean;
+  /**
+   * Zona del lienzo tapada por un panel fijo (en píxeles, medida desde la esquina inferior izquierda).
+   * Al encuadrar, el dibujo se ajusta al espacio libre: el panel no se mueve, el plano le deja lugar.
+   */
+  reserva?: { izquierda: number; abajo: number; ancho: number; alto: number };
 }
 
 // ---------- Colores ACI (AutoCAD Color Index) ----------
@@ -272,7 +277,7 @@ function PanelChoques({
   alElegir: (i: number) => void;
 }) {
   if (!choques) {
-    return <p className="px-3 py-4 text-meta text-texto-2">{cargando ? "Buscando choques en el plano…" : "No se pudieron calcular los choques."}</p>;
+    return <p className="px-3 py-4 text-meta text-texto-2">{cargando ? "Buscando interferencias en el plano…" : "No se pudieron calcular las interferencias."}</p>;
   }
   const cuenta = (n: NivelChoque) => porNivel?.[n] ?? choques.filter((g) => g.nivel === n).length;
   const recortado = total != null && total > choques.length;
@@ -281,7 +286,7 @@ function PanelChoques({
   const ir = (d: number) => lista.length && alElegir(lista[(pos + d + lista.length) % lista.length].i);
   return (
     <>
-      <div className="flex gap-1 border-b border-borde px-2 py-2" role="group" aria-label="Niveles de choque visibles">
+      <div className="flex gap-1 border-b border-borde px-2 py-2" role="group" aria-label="Niveles de interferencia visibles">
         {(["grave", "medio", "agudo"] as const).map((n) => {
           const on = !nivelesOff.has(n);
           return (
@@ -304,7 +309,7 @@ function PanelChoques({
         </p>
       )}
       {lista.length === 0 ? (
-        <p className="px-3 py-4 text-meta text-texto-2">{choques.length ? "Ningún choque con los niveles elegidos." : "No se encontraron choques en este plano."}</p>
+        <p className="px-3 py-4 text-meta text-texto-2">{choques.length ? "Ninguna interferencia con los niveles elegidos." : "No se encontraron interferencias en este plano."}</p>
       ) : (
         <ol className="flex-1 divide-y divide-borde overflow-auto">
           {lista.slice(0, 200).map(({ g, i }) => (
@@ -328,7 +333,7 @@ function PanelChoques({
         </ol>
       )}
       <div className="flex items-center justify-between border-t border-borde px-1 py-1">
-        <button type="button" className="px-2 py-1 text-meta text-texto-2 hover:text-texto" onClick={() => ir(-1)} title="Choque anterior (K)">← Anterior</button>
+        <button type="button" className="px-2 py-1 text-meta text-texto-2 hover:text-texto" onClick={() => ir(-1)} title="Interferencia anterior (K)">← Anterior</button>
         <span className="font-mono text-rotulo text-texto-3">{pos < 0 ? "—" : pos + 1} de {lista.length}</span>
         <button type="button" className="px-2 py-1 text-meta text-texto-2 hover:text-texto" onClick={() => ir(1)}>Siguiente →</button>
       </div>
@@ -395,7 +400,7 @@ const SOBRE_LIENZO = "[data-sobre-lienzo], button, a, input";
 const esInterfaz = (t: EventTarget | null) => t instanceof Element && !!t.closest(SOBRE_LIENZO);
 
 export function LienzoCad({
-  entidades, capas, estiloDe, estilosOcultos = [], recintos = [], unidades, titulo, zonas = [], elegida = null, alElegir, alto = "h-[72vh] min-h-[480px]", capasAbiertas = true, choques, cargandoChoques = false, totalChoques, choquesPorNivel, capa, compacto = false, mapaAbierto = true,
+  entidades, capas, estiloDe, estilosOcultos = [], recintos = [], unidades, titulo, zonas = [], elegida = null, alElegir, alto = "h-[72vh] min-h-[480px]", capasAbiertas = true, choques, cargandoChoques = false, totalChoques, choquesPorNivel, capa, compacto = false, mapaAbierto = true, reserva,
 }: Props) {
   const marco = useRef<HTMLDivElement>(null);
   const lienzo = useRef<HTMLCanvasElement>(null);
@@ -480,9 +485,24 @@ export function LienzoCad({
       const ext = Math.max(caja[2] - caja[0], caja[3] - caja[1]);
       const w = Math.max(c[2] - c[0], ext * 0.03);
       const h = Math.max(c[3] - c[1], ext * 0.03);
-      return { cx: (c[0] + c[2]) / 2, cy: (c[1] + c[3]) / 2, s: Math.min(tam.w / (w * aire), tam.h / (h * aire)) };
+      const centro = { cx: (c[0] + c[2]) / 2, cy: (c[1] + c[3]) / 2 };
+      if (!reserva) return { ...centro, s: Math.min(tam.w / (w * aire), tam.h / (h * aire)) };
+      // Dos espacios libres posibles: a la derecha del panel o encima de él. Se usa el que deja el dibujo más grande.
+      const separacion = 8; // px entre el panel y el dibujo
+      const minimo = 80; // px: un espacio más angosto no sirve para mostrar el plano
+      const libres = [
+        { x0: reserva.izquierda + reserva.ancho + separacion, y0: 0, x1: tam.w, y1: tam.h },
+        { x0: 0, y0: 0, x1: tam.w, y1: tam.h - (reserva.abajo + reserva.alto + separacion) },
+      ].filter((l) => l.x1 - l.x0 > minimo && l.y1 - l.y0 > minimo);
+      if (!libres.length) return { ...centro, s: Math.min(tam.w / (w * aire), tam.h / (h * aire)) };
+      const mejor = libres
+        .map((l) => ({ l, s: Math.min((l.x1 - l.x0) / (w * aire), (l.y1 - l.y0) / (h * aire)) }))
+        .reduce((a, b) => (b.s > a.s ? b : a));
+      const { l, s: esc } = mejor;
+      // Centrar el dibujo en el espacio libre, no en el lienzo completo.
+      return { cx: centro.cx - ((l.x0 + l.x1) / 2 - tam.w / 2) / esc, cy: centro.cy + ((l.y0 + l.y1) / 2 - tam.h / 2) / esc, s: esc };
     },
-    [caja, tam],
+    [caja, tam, reserva],
   );
   const sTodo = caja && tam.w ? Math.min(tam.w / (caja[2] - caja[0]), tam.h / (caja[3] - caja[1])) / 1.04 : 1;
 
@@ -800,7 +820,7 @@ export function LienzoCad({
         <button type="button" className={herr(verMapa)} onClick={() => setVerMapa((m) => !m)} aria-pressed={verMapa} data-tip="Mapa del plano" aria-label="Mapa del plano">
           <svg viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden><path d="M1.5 3.5h13v9h-13zM8.5 7.5h4v3h-4z" /></svg>
         </button>
-        <button type="button" className={herr(panelCapas)} onClick={() => setPanelCapas((p) => !p)} aria-pressed={panelCapas} data-tip={conZonas ? "Panel de zonas, choques y capas" : "Panel de capas"} aria-label="Panel lateral">
+        <button type="button" className={herr(panelCapas)} onClick={() => setPanelCapas((p) => !p)} aria-pressed={panelCapas} data-tip={conZonas ? "Panel de zonas, interferencias y capas" : "Panel de capas"} aria-label="Panel lateral">
           <svg viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden><path d="m8 1.5 6.5 3.2L8 8 1.5 4.7zM1.5 8 8 11.3 14.5 8M1.5 11.3 8 14.5l6.5-3.2" /></svg>
         </button>
       </div>}
@@ -975,7 +995,7 @@ export function LienzoCad({
                   <span className={cx("font-mono text-rotulo font-bold uppercase tracking-wide", TEXTO_NIVEL[g.nivel])}>
                     Choque {NOMBRE_NIVEL[g.nivel]}
                   </span>
-                  <button type="button" className="grid size-6 place-items-center text-texto-3 hover:text-texto" onClick={() => setChoqueSel(null)} aria-label="Cerrar choque">✕</button>
+                  <button type="button" className="grid size-6 place-items-center text-texto-3 hover:text-texto" onClick={() => setChoqueSel(null)} aria-label="Cerrar interferencia">✕</button>
                 </div>
                 <div className="space-y-2 px-3 py-2">
                   {[g.a, g.b].map((l, k) => (
@@ -1045,19 +1065,19 @@ export function LienzoCad({
           <span>Zoom <span className="text-texto-2">{numero(vista ? Math.round((vista.s / sTodo) * 100) : 100)} %</span></span>
           <span>Entidades <span className="text-texto-2">{numero(entidades.length)}</span></span>
           <span>Capas <span className="text-texto-2">{capas.length - apagadas.size}/{capas.length}</span></span>
-          {choques && <span>Choques <span className="text-texto-2">{numero(totalChoques ?? choques.length)}</span></span>}
+          {choques && <span>Interferencias <span className="text-texto-2">{numero(totalChoques ?? choques.length)}</span></span>}
           <span className={herramienta === "medir" ? "text-aviso" : ""}>Imán <span className={herramienta === "medir" ? "" : "text-texto-2"}>{herramienta === "medir" ? "activo" : "—"}</span></span>
           <span className="ml-auto hidden lg:inline">
             {herramienta === "medir"
               ? medida?.b ? "Clic para medir otra · Esc para salir" : medida ? "Clic en el segundo punto · Shift para medir recto" : "Clic en el primer punto · se pega a extremos, medios y centros"
-              : `V seleccionar · H mover · M medir · F ver todo${zonas.length ? " · N zonas" : ""}${visiblesChoque.length ? " · J/K choques" : ""} · rueda para acercar`}
+              : `V seleccionar · H mover · M medir · F ver todo${zonas.length ? " · N zonas" : ""}${visiblesChoque.length ? " · J/K interferencias" : ""} · rueda para acercar`}
           </span>
         </div>}
       </div>
 
       {/* Panel derecho: capas y choques */}
       {panelCapas && !compacto && (
-        <aside className="flex min-h-0 w-64 shrink-0 flex-col border-l border-borde" aria-label="Zonas, choques y capas del plano">
+        <aside className="flex min-h-0 w-64 shrink-0 flex-col border-l border-borde" aria-label="Zonas, interferencias y capas del plano">
           {(conChoques || conZonas) && (
             <div className="flex border-b border-borde" role="tablist" aria-label="Contenido del panel">
               {([...(conZonas ? ["zonas"] : []), ...(conChoques ? ["choques"] : []), "capas"] as Pestana[]).map((t) => (
@@ -1069,7 +1089,7 @@ export function LienzoCad({
                   onClick={() => setPestana(t)}
                   className={cx("flex-1 whitespace-nowrap border-b-2 px-2 py-2 text-left rotulo", pestana === t ? "border-acento text-texto" : "border-transparent text-texto-3 hover:text-texto-2")}
                 >
-                  {t === "zonas" ? `Zonas · ${zonas.length}` : t === "choques" ? `Choques · ${choques ? numero(totalChoques ?? choques.length) : "…"}` : `Capas · ${capas.length}`}
+                  {t === "zonas" ? `Zonas · ${zonas.length}` : t === "choques" ? `Interferencias · ${choques ? numero(totalChoques ?? choques.length) : "…"}` : `Capas · ${capas.length}`}
                 </button>
               ))}
             </div>
