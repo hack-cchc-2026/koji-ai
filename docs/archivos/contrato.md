@@ -197,6 +197,7 @@ export interface ComparacionPlano {
   svg: string;         // ambas versiones superpuestas: gris sin cambio, verde agregado, rojo eliminado, ámbar modificado
   metodo: "handle" | "huella"; // por handle; si casi ningún handle coincide, por huella de geometría
   zonas: ZonaCambio[]; // cambios agrupados por cercanía, en orden de lectura (arriba-izquierda primero)
+  cambios: { agregadas: string[]; eliminadas: string[]; modificadas: string[] }; // handles: agregadas y modificadas de B, eliminadas de A
 }
 export interface ComparacionNorma {
   tipo: "norma"; a: Version; b: Version;

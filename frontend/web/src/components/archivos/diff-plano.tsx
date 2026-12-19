@@ -1,10 +1,40 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 
-import type { ComparacionPlano } from "@/api/archivos-tipos";
-import { boton, cx, EstadoVacio, Tarjeta } from "@/components/ui";
-import { VisorPlano } from "./visor-plano";
+import type { ComparacionPlano, EntidadPlano } from "@/api/archivos-tipos";
+import { useExtraccion } from "@/hooks/use-archivos";
+import { boton, cx, EstadoVacio, MensajeError, Tarjeta } from "@/components/ui";
+import { colorAci, type Estilo, LienzoCad } from "./lienzo-cad";
+import { unidadesReales } from "./panel-agente";
+
+// Mismos colores que backend/files/src/comparar.ts. El lienzo es oscuro en ambos temas.
+const ESTILOS: Record<string, Estilo> = {
+  "sin-cambio": { id: "sin-cambio", color: "#5c636c" },
+  eliminado: { id: "eliminado", color: "#e69f00", ancho: 2, guion: true },
+  modificado: { id: "modificado", color: "#cc79a7", ancho: 2 },
+  agregado: { id: "agregado", color: "#56b4e9", ancho: 2 },
+};
+
+/** Superposición de A y B en el lienzo: B completo, más lo que se eliminó de A. */
+function useSuperposicion(comp: ComparacionPlano) {
+  const { data: exA, error: eA } = useExtraccion(comp.a.id, comp.a.procesado_en);
+  const { data: exB, error: eB } = useExtraccion(comp.b.id, comp.b.procesado_en);
+  return useMemo(() => {
+    if (eA || eB) return { error: (eA ?? eB) as Error, datos: null };
+    if (exA?.tipo !== "plano" || exB?.tipo !== "plano") return null;
+    const elim = new Set(comp.cambios.eliminadas);
+    const eliminadas = exA.entidades.filter((e) => elim.has(e.h));
+    const deA = new WeakSet<EntidadPlano>(eliminadas);
+    const agr = new Set(comp.cambios.agregadas);
+    const mod = new Set(comp.cambios.modificadas);
+    const capas = new Map<string, { nombre: string; color: string; entidades: number }>();
+    for (const c of [...exB.capas, ...exA.capas]) if (!capas.has(c.nombre)) capas.set(c.nombre, { nombre: c.nombre, color: colorAci(c.color), entidades: c.entidades });
+    const estiloDe = (e: EntidadPlano) =>
+      deA.has(e) ? ESTILOS.eliminado : agr.has(e.h) ? ESTILOS.agregado : mod.has(e.h) ? ESTILOS.modificado : ESTILOS["sin-cambio"];
+    return { error: null, datos: { entidades: [...exB.entidades, ...eliminadas], capas: [...capas.values()], estiloDe, unidades: unidadesReales(exB) } };
+  }, [exA, exB, eA, eB, comp.cambios]);
+}
 
 const CAMBIO = {
   agregado: { texto: "Agregado", clase: "text-diff-agregado" },
@@ -26,6 +56,9 @@ export function DiffPlano({ comp }: { comp: ComparacionPlano }) {
   const zonas = comp.zonas ?? [];
   const th = "px-3 py-1.5 text-left text-rotulo font-medium uppercase tracking-wide text-texto-2";
   const ir = (i: number) => setElegida((i + zonas.length) % zonas.length);
+  const sup = useSuperposicion(comp);
+  const fn = sup?.datos?.estiloDe ?? null;
+  const estiloDe = useCallback((e: EntidadPlano) => (fn ? fn(e) : ESTILOS["sin-cambio"]), [fn]);
 
   return (
     <div className="space-y-5">
@@ -55,17 +88,27 @@ export function DiffPlano({ comp }: { comp: ComparacionPlano }) {
         </span>
       </div>
 
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
-        <VisorPlano
-          svg={comp.svg}
-          titulo={`Superposición v${comp.a.numero} + v${comp.b.numero}`}
-          ocultas={ocultas}
-          zonas={zonas}
-          elegida={elegida}
-          alElegir={setElegida}
-        />
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_300px]">
+        {!sup ? (
+          <div className="lienzo h-[72vh] min-h-[480px] animate-pulse border border-borde" aria-label="Cargando el plano" />
+        ) : !sup.datos ? (
+          <MensajeError error={sup.error ?? new Error("No se pudo cargar el plano.")} />
+        ) : (
+          <LienzoCad
+            entidades={sup.datos.entidades}
+            capas={sup.datos.capas}
+            estiloDe={estiloDe}
+            estilosOcultos={ocultas}
+            unidades={sup.datos.unidades}
+            titulo={`Superposición v${comp.a.numero} + v${comp.b.numero}`}
+            zonas={zonas}
+            elegida={elegida}
+            alElegir={setElegida}
+            capasAbiertas={false}
+          />
+        )}
 
-        <section className="flex max-h-[calc(62vh+40px)] min-h-[420px] flex-col border border-borde bg-superficie" aria-label="Zonas con cambios">
+        <section className="flex h-[72vh] min-h-[480px] flex-col border border-borde bg-superficie" aria-label="Zonas con cambios">
           <header className="flex items-center justify-between border-b border-borde px-4 py-2">
             <h2 className="rotulo">Zonas con cambios · {zonas.length}</h2>
           </header>

@@ -99,6 +99,11 @@ export function compararPlanos(a: EntidadPlano[], b: EntidadPlano[]): Omit<Compa
     svg,
     metodo: d.metodo,
     zonas: zonasDeCambio(d, cajaDeEntidades(a, b)),
+    cambios: {
+      agregadas: d.agregadas.map((e) => e.h),
+      eliminadas: d.eliminadas.map((e) => e.h),
+      modificadas: d.modificadas.map((m) => m.despues.h),
+    },
   };
 }
 

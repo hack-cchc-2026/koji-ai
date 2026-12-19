@@ -113,6 +113,7 @@ export interface ComparacionPlano {
   svg: string;
   metodo: "handle" | "huella";
   zonas: ZonaCambio[]; // cambios agrupados por cercanía, en orden de lectura (arriba-izquierda primero)
+  cambios: { agregadas: string[]; eliminadas: string[]; modificadas: string[] }; // handles: agregadas y modificadas de B, eliminadas de A
 }
 export interface ComparacionNorma {
   tipo: "norma"; a: Version; b: Version;

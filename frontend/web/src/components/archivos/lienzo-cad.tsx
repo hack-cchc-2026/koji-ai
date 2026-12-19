@@ -1,0 +1,838 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import type { EntidadPlano, Geo, PlanoExtraccion, ZonaCambio } from "@/api/archivos-tipos";
+import { cx } from "@/components/ui";
+import { numero } from "@/lib/formato";
+
+/**
+ * Lienzo CAD: dibuja las entidades del plano en un <canvas>, desde la extracción (no desde una
+ * imagen). Así las líneas quedan nítidas a cualquier zoom, cada capa lleva su color del DWG y se
+ * puede prender o apagar, los textos aparecen cuando el zoom los hace legibles, y se puede
+ * seleccionar una entidad, ver sus propiedades y medir con imanes a extremos, medios y centros.
+ *
+ * Coordenadas: "mundo" = las del dibujo (y hacia arriba). La vista guarda el centro en mundo y
+ * `s` = píxeles CSS por unidad de dibujo.
+ */
+
+type Caja = [number, number, number, number];
+type Vista = { cx: number; cy: number; s: number };
+type Punto = [number, number];
+
+/** Cómo se pinta un grupo de entidades. En un plano hay uno por capa; en la comparación, uno por tipo de cambio. */
+export interface Estilo {
+  id: string;
+  color: string;
+  ancho?: number; // múltiplo de 1 px
+  guion?: boolean;
+}
+
+export interface CapaLienzo {
+  nombre: string;
+  color: string;
+  entidades: number;
+}
+
+interface Props {
+  entidades: EntidadPlano[];
+  capas: CapaLienzo[];
+  /** Estilo de cada entidad. Por defecto, el de su capa. */
+  estiloDe?: (e: EntidadPlano) => Estilo;
+  estilosOcultos?: string[];
+  recintos?: PlanoExtraccion["recintos"];
+  unidades: string;
+  titulo: string;
+  zonas?: ZonaCambio[];
+  elegida?: number | null;
+  alElegir?: (i: number) => void;
+  alto?: string;
+  /** El panel de capas parte abierto (plano) o cerrado (comparación, que ya tiene su lista). */
+  capasAbiertas?: boolean;
+}
+
+// ---------- Colores ACI (AutoCAD Color Index) ----------
+const ACI_BASE: Record<number, string> = {
+  1: "#ff3b30", 2: "#ffe600", 3: "#2bd94a", 4: "#00e5ff", 5: "#4d6bff", 6: "#ff3df2", 7: "#e8e8e8", 8: "#8a8a8a", 9: "#c0c0c0",
+};
+export function colorAci(i: number | null | undefined): string {
+  if (i == null || i <= 0 || i === 7 || i === 256) return ACI_BASE[7];
+  if (ACI_BASE[i]) return ACI_BASE[i];
+  if (i >= 250) return `hsl(0 0% ${[20, 36, 52, 68, 84, 100][i - 250]}%)`;
+  const h = (Math.floor(i / 10) - 1) * 15;
+  const d = i % 10;
+  const v = [100, 100, 80, 80, 60, 60, 50, 50, 30, 30][d];
+  const sat = d % 2 ? 50 : 100;
+  // HSV → HSL
+  const l = (v * (1 - sat / 200)) / 100;
+  const sl = l === 0 || l === 1 ? 0 : (v / 100 - l) / Math.min(l, 1 - l);
+  return `hsl(${h} ${Math.round(sl * 100)}% ${Math.max(Math.round(l * 100), 42)}%)`;
+}
+
+// ---------- Geometría ----------
+function cajaRobusta(es: EntidadPlano[]): Caja | null {
+  const cs = es.map((e) => e.b).filter((b): b is Caja => !!b);
+  if (!cs.length) return null;
+  const rango = (v: number[]): [number, number] => {
+    v.sort((a, b) => a - b);
+    const lo = v[Math.floor(v.length * 0.02)];
+    const hi = v[Math.max(0, Math.ceil(v.length * 0.98) - 1)];
+    const extra = Math.max(hi - lo, 1e-9) * 0.5;
+    return [lo - extra, hi + extra];
+  };
+  const [x0, x1] = rango(cs.map((b) => (b[0] + b[2]) / 2));
+  const [y0, y1] = rango(cs.map((b) => (b[1] + b[3]) / 2));
+  let c: Caja | null = null;
+  for (const b of cs) {
+    const mx = (b[0] + b[2]) / 2;
+    const my = (b[1] + b[3]) / 2;
+    if (mx < x0 || mx > x1 || my < y0 || my > y1) continue;
+    c = c ? [Math.min(c[0], b[0]), Math.min(c[1], b[1]), Math.max(c[2], b[2]), Math.max(c[3], b[3])] : [...b];
+  }
+  return c;
+}
+
+const geos = (e: EntidadPlano): Geo[] => e.partes ?? (e.geo ? [e.geo] : []);
+
+function trazar(p: Path2D, g: Geo) {
+  switch (g.k) {
+    case "l":
+      p.moveTo(g.p[0], g.p[1]);
+      p.lineTo(g.p[2], g.p[3]);
+      break;
+    case "p":
+      if (g.p.length < 4) break;
+      p.moveTo(g.p[0], g.p[1]);
+      for (let i = 2; i < g.p.length; i += 2) p.lineTo(g.p[i], g.p[i + 1]);
+      if (g.cerrada) p.closePath();
+      break;
+    case "c":
+      p.moveTo(g.c[0] + g.r, g.c[1]);
+      p.arc(g.c[0], g.c[1], g.r, 0, Math.PI * 2);
+      break;
+    case "a": {
+      const a1 = g.a1 > g.a0 ? g.a1 : g.a1 + Math.PI * 2;
+      p.moveTo(g.c[0] + g.r * Math.cos(g.a0), g.c[1] + g.r * Math.sin(g.a0));
+      p.arc(g.c[0], g.c[1], g.r, g.a0, a1);
+      break;
+    }
+  }
+}
+
+function distSeg(px: number, py: number, ax: number, ay: number, bx: number, by: number) {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const t = dx || dy ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy))) : 0;
+  return Math.hypot(px - ax - t * dx, py - ay - t * dy);
+}
+
+function distancia(g: Geo, x: number, y: number): number {
+  switch (g.k) {
+    case "l":
+      return distSeg(x, y, g.p[0], g.p[1], g.p[2], g.p[3]);
+    case "p": {
+      let d = Infinity;
+      const n = g.p.length;
+      for (let i = 0; i + 3 < n; i += 2) d = Math.min(d, distSeg(x, y, g.p[i], g.p[i + 1], g.p[i + 2], g.p[i + 3]));
+      if (g.cerrada && n >= 4) d = Math.min(d, distSeg(x, y, g.p[n - 2], g.p[n - 1], g.p[0], g.p[1]));
+      return d;
+    }
+    case "c":
+    case "a":
+      return Math.abs(Math.hypot(x - g.c[0], y - g.c[1]) - g.r);
+    case "t":
+      return Math.hypot(x - g.p[0], y - g.p[1]);
+  }
+}
+
+type Iman = { p: Punto; tipo: "extremo" | "medio" | "centro" | "insercion" };
+function imanes(g: Geo): Iman[] {
+  switch (g.k) {
+    case "l":
+      return [
+        { p: [g.p[0], g.p[1]], tipo: "extremo" },
+        { p: [g.p[2], g.p[3]], tipo: "extremo" },
+        { p: [(g.p[0] + g.p[2]) / 2, (g.p[1] + g.p[3]) / 2], tipo: "medio" },
+      ];
+    case "p": {
+      const r: Iman[] = [];
+      for (let i = 0; i + 1 < g.p.length; i += 2) {
+        r.push({ p: [g.p[i], g.p[i + 1]], tipo: "extremo" });
+        if (i + 3 < g.p.length) r.push({ p: [(g.p[i] + g.p[i + 2]) / 2, (g.p[i + 1] + g.p[i + 3]) / 2], tipo: "medio" });
+      }
+      return r;
+    }
+    case "c":
+      return [{ p: g.c, tipo: "centro" }];
+    case "a":
+      return [
+        { p: g.c, tipo: "centro" },
+        { p: [g.c[0] + g.r * Math.cos(g.a0), g.c[1] + g.r * Math.sin(g.a0)], tipo: "extremo" },
+        { p: [g.c[0] + g.r * Math.cos(g.a1), g.c[1] + g.r * Math.sin(g.a1)], tipo: "extremo" },
+      ];
+    case "t":
+      return [{ p: g.p, tipo: "insercion" }];
+  }
+}
+
+function largo(g: Geo): number | null {
+  if (g.k === "l") return Math.hypot(g.p[2] - g.p[0], g.p[3] - g.p[1]);
+  if (g.k === "p") {
+    let L = 0;
+    for (let i = 0; i + 3 < g.p.length; i += 2) L += Math.hypot(g.p[i + 2] - g.p[i], g.p[i + 3] - g.p[i + 1]);
+    if (g.cerrada && g.p.length >= 4) L += Math.hypot(g.p[0] - g.p[g.p.length - 2], g.p[1] - g.p[g.p.length - 1]);
+    return L;
+  }
+  if (g.k === "c") return 2 * Math.PI * g.r;
+  return null;
+}
+function area(g: Geo): number | null {
+  if (g.k === "c") return Math.PI * g.r * g.r;
+  if (g.k !== "p" || !g.cerrada) return null;
+  let a = 0;
+  const n = g.p.length;
+  for (let i = 0; i < n; i += 2) a += g.p[i] * g.p[(i + 3) % n] - g.p[(i + 2) % n] * g.p[i + 1];
+  return Math.abs(a / 2);
+}
+
+const NOMBRE_TIPO: Record<string, string> = {
+  LINE: "Línea", LWPOLYLINE: "Polilínea", POLYLINE2D: "Polilínea", POLYLINE3D: "Polilínea 3D", CIRCLE: "Círculo", ARC: "Arco",
+  TEXT: "Texto", MTEXT: "Texto", INSERT: "Bloque", DIMENSION: "Cota", HATCH: "Achurado", SPLINE: "Curva", ELLIPSE: "Elipse",
+};
+
+// ---------- Índice espacial ----------
+const CELDAS = 96;
+function indice(es: EntidadPlano[], c: Caja) {
+  const w = (c[2] - c[0]) / CELDAS || 1;
+  const h = (c[3] - c[1]) / CELDAS || 1;
+  const celdas = new Map<number, number[]>();
+  es.forEach((e, i) => {
+    if (!e.b || !(e.geo || e.partes)) return;
+    const i0 = Math.max(0, Math.floor((e.b[0] - c[0]) / w));
+    const i1 = Math.min(CELDAS - 1, Math.floor((e.b[2] - c[0]) / w));
+    const j0 = Math.max(0, Math.floor((e.b[1] - c[1]) / h));
+    const j1 = Math.min(CELDAS - 1, Math.floor((e.b[3] - c[1]) / h));
+    if (i1 < 0 || j1 < 0 || i0 >= CELDAS || j0 >= CELDAS) return;
+    // entidades enormes (marcos, ejes largos) se buscan aparte para no llenar todas las celdas
+    if ((i1 - i0 + 1) * (j1 - j0 + 1) > 400) return void (celdas.get(-1) ?? celdas.set(-1, []).get(-1)!).push(i);
+    for (let a = i0; a <= i1; a++) for (let b = j0; b <= j1; b++) (celdas.get(a * CELDAS + b) ?? celdas.set(a * CELDAS + b, []).get(a * CELDAS + b)!).push(i);
+  });
+  return (x: number, y: number, r: number): number[] => {
+    const out = new Set<number>(celdas.get(-1) ?? []);
+    const i0 = Math.floor((x - r - c[0]) / w), i1 = Math.floor((x + r - c[0]) / w);
+    const j0 = Math.floor((y - r - c[1]) / h), j1 = Math.floor((y + r - c[1]) / h);
+    for (let a = Math.max(0, i0); a <= Math.min(CELDAS - 1, i1); a++)
+      for (let b = Math.max(0, j0); b <= Math.min(CELDAS - 1, j1); b++) celdas.get(a * CELDAS + b)?.forEach((k) => out.add(k));
+    return [...out];
+  };
+}
+
+const TONO_ZONA = (z: ZonaCambio) =>
+  z.modificadas >= z.agregadas && z.modificadas >= z.eliminadas ? "bg-diff-modificado" : z.eliminadas >= z.agregadas ? "bg-diff-eliminado" : "bg-diff-agregado";
+
+type Herramienta = "mover" | "seleccionar" | "medir";
+
+export function LienzoCad({
+  entidades, capas, estiloDe, estilosOcultos = [], recintos = [], unidades, titulo, zonas = [], elegida = null, alElegir, alto = "h-[72vh] min-h-[480px]", capasAbiertas = true,
+}: Props) {
+  const marco = useRef<HTMLDivElement>(null);
+  const lienzo = useRef<HTMLCanvasElement>(null);
+  const [tam, setTam] = useState({ w: 0, h: 0 });
+  const [vistaUsuario, setVista] = useState<Vista | null>(null);
+  const [herramienta, setHerramienta] = useState<Herramienta>("seleccionar");
+  const [apagadas, setApagadas] = useState<Set<string>>(new Set());
+  const [textos, setTextos] = useState(true);
+  const [verRecintos, setVerRecintos] = useState(false);
+  const [panelCapas, setPanelCapas] = useState(capasAbiertas);
+  const [filtroCapa, setFiltroCapa] = useState("");
+  const [cursor, setCursor] = useState<Punto | null>(null);
+  const [sobre, setSobre] = useState<number | null>(null);
+  const [elegidaEnt, setElegidaEnt] = useState<number | null>(null);
+  const [iman, setIman] = useState<Iman | null>(null);
+  const [medida, setMedida] = useState<{ a: Punto; b: Punto | null } | null>(null);
+  const arrastre = useRef<{ x: number; y: number; v: Vista; movio: boolean } | null>(null);
+
+  // ---- preparación (una vez por plano) ----
+  const caja = useMemo(() => cajaRobusta(entidades), [entidades]);
+  const colorCapa = useMemo(() => new Map(capas.map((c) => [c.nombre, c.color])), [capas]);
+  const estilo = useCallback(
+    (e: EntidadPlano): Estilo => estiloDe?.(e) ?? { id: e.c, color: colorCapa.get(e.c) ?? ACI_BASE[7] },
+    [estiloDe, colorCapa],
+  );
+  const lotes = useMemo(() => {
+    // Un Path2D por (estilo, capa): pocas llamadas a stroke() aunque haya decenas de miles de entidades.
+    const m = new Map<string, { capa: string; est: Estilo; path: Path2D; textos: { x: number; y: number; h: number; s: string }[] }>();
+    for (const e of entidades) {
+      const est = estilo(e);
+      const k = `${est.id}\u0000${e.c}`;
+      let l = m.get(k);
+      if (!l) m.set(k, (l = { capa: e.c, est, path: new Path2D(), textos: [] }));
+      for (const g of geos(e)) {
+        if (g.k === "t") {
+          if (g.s) l.textos.push({ x: g.p[0], y: g.p[1], h: g.h || 0, s: g.s });
+        } else trazar(l.path, g);
+      }
+    }
+    return [...m.values()];
+  }, [entidades, estilo]);
+  const buscar = useMemo(() => (caja ? indice(entidades, caja) : null), [entidades, caja]);
+
+  useEffect(() => {
+    const el = marco.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setTam({ w: e.contentRect.width, h: e.contentRect.height }));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const encuadrar = useCallback(
+    (c: Caja, aire = 1.1): Vista | null => {
+      if (!caja || !tam.w) return null;
+      const ext = Math.max(caja[2] - caja[0], caja[3] - caja[1]);
+      const w = Math.max(c[2] - c[0], ext * 0.03);
+      const h = Math.max(c[3] - c[1], ext * 0.03);
+      return { cx: (c[0] + c[2]) / 2, cy: (c[1] + c[3]) / 2, s: Math.min(tam.w / (w * aire), tam.h / (h * aire)) };
+    },
+    [caja, tam],
+  );
+  const sTodo = caja && tam.w ? Math.min(tam.w / (caja[2] - caja[0]), tam.h / (caja[3] - caja[1])) / 1.04 : 1;
+
+  const inicial = useMemo(() => {
+    if (!caja || !tam.w) return null;
+    if (zonas.length) {
+      const u = zonas.map((z) => z.caja).reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]);
+      if (((u[2] - u[0]) * (u[3] - u[1])) / ((caja[2] - caja[0]) * (caja[3] - caja[1])) < 0.33) return encuadrar(u, 1.6);
+    }
+    return encuadrar(caja, 1.04);
+  }, [caja, tam.w, zonas, encuadrar]);
+  const vista = vistaUsuario ?? inicial;
+
+  const [elegidaPrevia, setElegidaPrevia] = useState(elegida);
+  if (elegida !== elegidaPrevia) {
+    setElegidaPrevia(elegida);
+    if (elegida != null && zonas[elegida]) setVista(encuadrar(zonas[elegida].caja, 2.4));
+  }
+
+  const aMundo = useCallback((px: number, py: number, v: Vista): Punto => [(px - tam.w / 2) / v.s + v.cx, -((py - tam.h / 2) / v.s) + v.cy], [tam]);
+  const aPantalla = useCallback((x: number, y: number, v: Vista): Punto => [(x - v.cx) * v.s + tam.w / 2, -(y - v.cy) * v.s + tam.h / 2], [tam]);
+
+  const zoomEn = useCallback(
+    (f: number, px = tam.w / 2, py = tam.h / 2) =>
+      setVista((prev) => {
+        const v = prev ?? inicial;
+        if (!v) return prev;
+        const s = Math.min(sTodo * 400, Math.max(sTodo * 0.4, v.s * f));
+        const [wx, wy] = [(px - tam.w / 2) / v.s + v.cx, -((py - tam.h / 2) / v.s) + v.cy];
+        return { s, cx: wx - (px - tam.w / 2) / s, cy: wy + (py - tam.h / 2) / s };
+      }),
+    [tam, inicial, sTodo],
+  );
+  const verTodo = useCallback(() => caja && setVista(encuadrar(caja, 1.04)), [caja, encuadrar]);
+
+  useEffect(() => {
+    const el = marco.current;
+    if (!el) return;
+    const rueda = (e: WheelEvent) => {
+      e.preventDefault();
+      const r = el.getBoundingClientRect();
+      zoomEn(Math.exp(-e.deltaY * 0.0018), e.clientX - r.left, e.clientY - r.top);
+    };
+    el.addEventListener("wheel", rueda, { passive: false });
+    return () => el.removeEventListener("wheel", rueda);
+  }, [zoomEn]);
+
+  // ---- dibujo ----
+  const ocultosEst = useMemo(() => new Set(estilosOcultos), [estilosOcultos]);
+  useEffect(() => {
+    const cv = lienzo.current;
+    if (!cv || !vista || !tam.w) return;
+    const dpr = window.devicePixelRatio || 1;
+    cv.width = Math.round(tam.w * dpr);
+    cv.height = Math.round(tam.h * dpr);
+    const ctx = cv.getContext("2d")!;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    const tx = dpr * (tam.w / 2 - vista.cx * vista.s);
+    const ty = dpr * (tam.h / 2 + vista.cy * vista.s);
+    const mundo = () => ctx.setTransform(dpr * vista.s, 0, 0, -dpr * vista.s, tx, ty);
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+
+    for (const l of lotes) {
+      if (apagadas.has(l.capa) || ocultosEst.has(l.est.id)) continue;
+      mundo();
+      ctx.strokeStyle = l.est.color;
+      ctx.lineWidth = (l.est.ancho ?? 1) / vista.s;
+      ctx.setLineDash(l.est.guion ? [6 / vista.s, 4 / vista.s] : []);
+      ctx.stroke(l.path);
+    }
+    ctx.setLineDash([]);
+
+    // Textos: solo los que se leen (≥ 5 px), como hace CAD al alejarse.
+    if (textos) {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.textBaseline = "alphabetic";
+      for (const l of lotes) {
+        if (apagadas.has(l.capa) || ocultosEst.has(l.est.id) || !l.textos.length) continue;
+        ctx.fillStyle = l.est.color;
+        for (const t of l.textos) {
+          const px = t.h * vista.s;
+          if (px < 5) continue;
+          const [x, y] = [(t.x - vista.cx) * vista.s + tam.w / 2, -(t.y - vista.cy) * vista.s + tam.h / 2];
+          if (x < -400 || x > tam.w + 50 || y < -50 || y > tam.h + px) continue;
+          ctx.font = `${px}px var(--font-mono, ui-monospace), monospace`;
+          const lineas = t.s.split("\n");
+          lineas.forEach((ln, i) => ctx.fillText(ln, x, y + i * px * 1.25));
+        }
+      }
+    }
+
+    // Resaltes: entidad bajo el cursor y la elegida.
+    const resaltar = (i: number | null, color: string, ancho: number) => {
+      if (i == null) return;
+      const p = new Path2D();
+      geos(entidades[i]).forEach((g) => (g.k === "t" ? p.rect(g.p[0], g.p[1], (g.h || 1) * g.s.length * 0.6, g.h || 1) : trazar(p, g)));
+      mundo();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = ancho / vista.s;
+      ctx.stroke(p);
+    };
+    const acento = getComputedStyle(cv).getPropertyValue("--color-acento").trim() || "#8fe3c8";
+    resaltar(sobre, acento, 2);
+    resaltar(elegidaEnt, acento, 3);
+
+    // Recintos: etiqueta y área en su centro.
+    if (verRecintos) {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.textAlign = "center";
+      for (const r of recintos) {
+        const lado = Math.sqrt(r.area) * vista.s;
+        if (lado < 46) continue;
+        const [x, y] = [(r.centro[0] - vista.cx) * vista.s + tam.w / 2, -(r.centro[1] - vista.cy) * vista.s + tam.h / 2];
+        if (x < 0 || y < 0 || x > tam.w || y > tam.h) continue;
+        ctx.fillStyle = "rgba(143,227,200,.14)";
+        ctx.fillRect(x - 44, y - 18, 88, 34);
+        ctx.fillStyle = acento;
+        ctx.font = "600 12px var(--font-sans, system-ui)";
+        ctx.fillText(r.etiqueta ?? "Recinto", x, y - 3);
+        ctx.font = "11px var(--font-mono, ui-monospace)";
+        ctx.fillText(`${numero(r.area, 2)} ${unidades}²`, x, y + 11);
+      }
+      ctx.textAlign = "start";
+    }
+  }, [lotes, vista, tam, apagadas, ocultosEst, textos, sobre, elegidaEnt, verRecintos, recintos, entidades, unidades]);
+
+  // ---- interacción ----
+  const cercana = useCallback(
+    (x: number, y: number, v: Vista): number | null => {
+      if (!buscar) return null;
+      const r = 7 / v.s;
+      let mejor: number | null = null;
+      let dmin = r;
+      for (const i of buscar(x, y, r)) {
+        const e = entidades[i];
+        if (apagadas.has(e.c) || ocultosEst.has(estilo(e).id)) continue;
+        for (const g of geos(e)) {
+          const d = g.k === "t" ? (e.b && x >= e.b[0] && x <= e.b[2] && y >= e.b[1] && y <= e.b[3] ? 0 : Infinity) : distancia(g, x, y);
+          if (d < dmin) {
+            dmin = d;
+            mejor = i;
+          }
+        }
+      }
+      return mejor;
+    },
+    [buscar, entidades, apagadas, ocultosEst, estilo],
+  );
+  const imanCerca = useCallback(
+    (x: number, y: number, v: Vista): Iman | null => {
+      if (!buscar) return null;
+      const r = 12 / v.s;
+      let mejor: Iman | null = null;
+      let dmin = r;
+      for (const i of buscar(x, y, r)) {
+        const e = entidades[i];
+        if (apagadas.has(e.c)) continue;
+        for (const g of geos(e))
+          for (const m of imanes(g)) {
+            const d = Math.hypot(m.p[0] - x, m.p[1] - y);
+            if (d < dmin) {
+              dmin = d;
+              mejor = m;
+            }
+          }
+      }
+      return mejor;
+    },
+    [buscar, entidades, apagadas],
+  );
+
+  useEffect(() => {
+    const tecla = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement).closest("input, textarea")) return;
+      if (e.key === "Escape") {
+        setMedida(null);
+        setElegidaEnt(null);
+      } else if (e.key === "f" || e.key === "F") verTodo();
+      else if (e.key === "m" || e.key === "M") setHerramienta("medir");
+      else if (e.key === "v" || e.key === "V") setHerramienta("seleccionar");
+      else if (e.key === "h" || e.key === "H") setHerramienta("mover");
+    };
+    window.addEventListener("keydown", tecla);
+    return () => window.removeEventListener("keydown", tecla);
+  }, [verTodo]);
+
+  // Marcas de zonas (comparación): tamaño fijo, agrupadas si quedan a menos de 30 px.
+  const marcas = useMemo(() => {
+    if (!vista) return [];
+    const gs: { x: number; y: number; idx: number[] }[] = [];
+    zonas.forEach((z, i) => {
+      const [x0, y0] = aPantalla(z.caja[2], z.caja[3], vista);
+      const [x, y] = [x0 + 14, y0 - 14];
+      const g = gs.find((g) => Math.hypot(g.x - x, g.y - y) < 30);
+      if (g) g.idx.push(i);
+      else gs.push({ x, y, idx: [i] });
+    });
+    return gs;
+  }, [zonas, vista, aPantalla]);
+
+  const ent = elegidaEnt != null ? entidades[elegidaEnt] : null;
+  const capasFiltradas = capas.filter((c) => c.nombre.toLowerCase().includes(filtroCapa.toLowerCase()));
+  const pinta = (p: Punto) => (vista ? aPantalla(p[0], p[1], vista) : [0, 0]);
+  const herr = (activo: boolean) =>
+    cx("grid size-8 place-items-center text-meta", activo ? "bg-acento-fondo text-acento" : "text-texto-2 hover:bg-superficie-2 hover:text-texto");
+  const u = unidades;
+
+  if (!caja) return <p className="border border-borde p-4 text-cuerpo text-texto-2">El plano no tiene geometría para dibujar.</p>;
+
+  return (
+    <div className={cx("flex border border-borde bg-superficie", alto)}>
+      {/* Herramientas */}
+      <div className="flex w-10 shrink-0 flex-col items-center gap-1 border-r border-borde py-2" role="toolbar" aria-label="Herramientas del plano">
+        <button type="button" className={herr(herramienta === "seleccionar")} onClick={() => setHerramienta("seleccionar")} title="Seleccionar (V)" aria-label="Seleccionar" aria-pressed={herramienta === "seleccionar"}>
+          <svg viewBox="0 0 16 16" className="size-4" fill="currentColor" aria-hidden><path d="M3 1.5v12l3.2-3 2.2 4.8 1.8-.8-2.2-4.7H12z" /></svg>
+        </button>
+        <button type="button" className={herr(herramienta === "mover")} onClick={() => setHerramienta("mover")} title="Mover (H)" aria-label="Mover" aria-pressed={herramienta === "mover"}>
+          <svg viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden><path d="M8 1v14M1 8h14M8 1 6 3m2-2 2 2M8 15l-2-2m2 2 2-2M1 8l2-2M1 8l2 2m12-2-2-2m2 2-2 2" /></svg>
+        </button>
+        <button type="button" className={herr(herramienta === "medir")} onClick={() => setHerramienta("medir")} title="Medir distancia (M)" aria-label="Medir" aria-pressed={herramienta === "medir"}>
+          <svg viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden><path d="m1.5 11 9.5-9.5 3.5 3.5L5 14.5zM4 8.5l1.5 1.5M6.5 6l1.5 1.5M9 3.5 10.5 5" /></svg>
+        </button>
+        <span className="my-1 h-px w-6 bg-borde" aria-hidden />
+        <button type="button" className={herr(false)} onClick={() => zoomEn(1.6)} title="Acercar" aria-label="Acercar">＋</button>
+        <button type="button" className={herr(false)} onClick={() => zoomEn(1 / 1.6)} title="Alejar" aria-label="Alejar">−</button>
+        <button type="button" className={herr(false)} onClick={verTodo} title="Ver todo el plano (F)" aria-label="Ver todo el plano">
+          <svg viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden><path d="M1 5V1h4M11 1h4v4M15 11v4h-4M5 15H1v-4" /></svg>
+        </button>
+        <span className="my-1 h-px w-6 bg-borde" aria-hidden />
+        <button type="button" className={cx(herr(textos), "font-semibold")} onClick={() => setTextos((t) => !t)} aria-pressed={textos} title="Textos del plano">Aa</button>
+        {recintos.length > 0 && (
+          <button type="button" className={herr(verRecintos)} onClick={() => setVerRecintos((r) => !r)} aria-pressed={verRecintos} title="Recintos que leyó el agente">
+            <svg viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden><path d="M1.5 1.5h13v13h-13zM1.5 8h6v6.5M7.5 1.5V5" /></svg>
+          </button>
+        )}
+        <button type="button" className={herr(panelCapas)} onClick={() => setPanelCapas((p) => !p)} aria-pressed={panelCapas} title="Panel de capas">
+          <svg viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden><path d="m8 1.5 6.5 3.2L8 8 1.5 4.7zM1.5 8 8 11.3 14.5 8M1.5 11.3 8 14.5l6.5-3.2" /></svg>
+        </button>
+      </div>
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div
+          ref={marco}
+          className={cx(
+            "lienzo relative min-h-0 flex-1 touch-none select-none overflow-hidden",
+            herramienta === "mover" ? "cursor-grab active:cursor-grabbing" : "cursor-none",
+          )}
+          onPointerDown={(e) => {
+            if ((e.target as HTMLElement).closest("button")) return;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            if (vista) arrastre.current = { x: e.clientX, y: e.clientY, v: vista, movio: false };
+          }}
+          onPointerMove={(e) => {
+            if (!vista) return;
+            const r = e.currentTarget.getBoundingClientRect();
+            const [px, py] = [e.clientX - r.left, e.clientY - r.top];
+            const a = arrastre.current;
+            if (a && (a.movio || Math.hypot(e.clientX - a.x, e.clientY - a.y) > 3)) {
+              a.movio = true;
+              setVista({ ...a.v, cx: a.v.cx - (e.clientX - a.x) / a.v.s, cy: a.v.cy + (e.clientY - a.y) / a.v.s });
+              return;
+            }
+            const w = aMundo(px, py, vista);
+            setCursor(w);
+            if (herramienta === "medir") setIman(imanCerca(w[0], w[1], vista));
+            else setSobre(herramienta === "seleccionar" ? cercana(w[0], w[1], vista) : null);
+            if (medida && !medida.b) setMedida({ ...medida });
+          }}
+          onPointerUp={(e) => {
+            const a = arrastre.current;
+            arrastre.current = null;
+            if (!vista || (a && a.movio)) return;
+            const r = e.currentTarget.getBoundingClientRect();
+            const w = aMundo(e.clientX - r.left, e.clientY - r.top, vista);
+            if (herramienta === "seleccionar") setElegidaEnt(cercana(w[0], w[1], vista));
+            if (herramienta === "medir") {
+              const p = imanCerca(w[0], w[1], vista)?.p ?? w;
+              setMedida((m) => (!m || m.b ? { a: p, b: null } : { ...m, b: p }));
+            }
+          }}
+          onPointerLeave={() => {
+            setCursor(null);
+            setSobre(null);
+            setIman(null);
+          }}
+          onDoubleClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            zoomEn(2, e.clientX - r.left, e.clientY - r.top);
+          }}
+        >
+          <canvas ref={lienzo} className="absolute inset-0 h-full w-full" aria-label={titulo} role="img" />
+
+          {/* Cruz del cursor, como en CAD */}
+          {cursor && vista && herramienta !== "mover" && (() => {
+            const [x, y] = iman ? pinta(iman.p) : aPantalla(cursor[0], cursor[1], vista);
+            return (
+              <>
+                <span className="pointer-events-none absolute inset-x-0 h-px bg-texto/35" style={{ top: y }} />
+                <span className="pointer-events-none absolute inset-y-0 w-px bg-texto/35" style={{ left: x }} />
+                <span className="pointer-events-none absolute size-2.5 -translate-x-1/2 -translate-y-1/2 border border-texto" style={{ left: x, top: y }} />
+              </>
+            );
+          })()}
+
+          {/* Imán activo */}
+          {iman && vista && (() => {
+            const [x, y] = pinta(iman.p);
+            return (
+              <span className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2" style={{ left: x, top: y }}>
+                <span className={cx("block size-4 border-2 border-aviso", iman.tipo === "centro" && "rounded-full", iman.tipo === "medio" && "rotate-45")} />
+                <span className="absolute left-5 top-0 whitespace-nowrap bg-superficie px-1.5 font-mono text-rotulo uppercase text-aviso">{iman.tipo}</span>
+              </span>
+            );
+          })()}
+
+          {/* Medida */}
+          {medida && vista && (() => {
+            const b = medida.b ?? (iman?.p ?? cursor);
+            if (!b) return null;
+            const [x1, y1] = pinta(medida.a);
+            const [x2, y2] = pinta(b);
+            const d = Math.hypot(b[0] - medida.a[0], b[1] - medida.a[1]);
+            return (
+              <>
+                <svg className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden>
+                  <line x1={x1} y1={y1} x2={x2} y2={y2} className="stroke-aviso" strokeWidth={1.5} strokeDasharray={medida.b ? undefined : "5 4"} />
+                  <circle cx={x1} cy={y1} r={3.5} className="fill-aviso" />
+                  {medida.b && <circle cx={x2} cy={y2} r={3.5} className="fill-aviso" />}
+                </svg>
+                <span
+                  className="pointer-events-none absolute -translate-x-1/2 -translate-y-[130%] border border-aviso-borde bg-superficie px-2 py-0.5 font-mono text-meta text-texto"
+                  style={{ left: (x1 + x2) / 2, top: (y1 + y2) / 2 }}
+                >
+                  {numero(d, 3)} {u}
+                  <span className="ml-2 text-texto-3">
+                    Δx {numero(Math.abs(b[0] - medida.a[0]), 2)} · Δy {numero(Math.abs(b[1] - medida.a[1]), 2)}
+                  </span>
+                </span>
+              </>
+            );
+          })()}
+
+          {/* Zonas de cambio */}
+          {marcas.map((g) => {
+            const una = g.idx.length === 1;
+            const activa = una && g.idx[0] === elegida;
+            return (
+              <button
+                key={g.idx.join("-")}
+                type="button"
+                className={cx(
+                  "absolute grid -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full font-mono text-meta font-semibold text-sobre-claro ring-2",
+                  una ? cx("size-7", TONO_ZONA(zonas[g.idx[0]])) : "size-9 bg-texto",
+                  activa ? "ring-acento ring-offset-2 ring-offset-lienzo" : "ring-lienzo",
+                )}
+                style={{ left: g.x, top: g.y }}
+                onClick={() => {
+                  if (una) alElegir?.(g.idx[0]);
+                  else {
+                    const cs = g.idx.map((i) => zonas[i].caja);
+                    setVista(encuadrar([Math.min(...cs.map((c) => c[0])), Math.min(...cs.map((c) => c[1])), Math.max(...cs.map((c) => c[2])), Math.max(...cs.map((c) => c[3]))], 1.6));
+                  }
+                }}
+                aria-label={una ? `Ir al cambio ${g.idx[0] + 1}` : `Acercar ${g.idx.length} zonas con cambios`}
+              >
+                {una ? g.idx[0] + 1 : `+${g.idx.length}`}
+              </button>
+            );
+          })}
+
+          <p className="pointer-events-none absolute left-3 top-2 bg-superficie/90 px-2 py-0.5 font-mono text-rotulo uppercase tracking-wide text-texto-2">{titulo}</p>
+          <button type="button" onClick={verTodo} className="absolute right-3 top-2 border border-borde bg-superficie px-2.5 py-1 text-meta font-medium text-acento hover:bg-superficie-2">
+            Ver todo el plano
+          </button>
+
+          {/* Propiedades de la entidad elegida */}
+          {ent && (
+            <div className="absolute left-3 top-10 w-64 border border-borde bg-superficie text-meta">
+              <div className="flex items-center justify-between border-b border-borde px-3 py-1.5">
+                <span className="rotulo">Propiedades</span>
+                <button type="button" className="text-texto-3 hover:text-texto" onClick={() => setElegidaEnt(null)} aria-label="Cerrar propiedades">✕</button>
+              </div>
+              <dl className="grid grid-cols-[88px_1fr] gap-x-2 gap-y-1 px-3 py-2">
+                <dt className="text-texto-3">Tipo</dt>
+                <dd className="text-texto">{NOMBRE_TIPO[ent.t] ?? ent.t}</dd>
+                <dt className="text-texto-3">Capa</dt>
+                <dd className="flex items-center gap-1.5 truncate font-mono text-texto">
+                  <span className="size-2.5 shrink-0" style={{ background: colorCapa.get(ent.c) }} />
+                  {ent.c}
+                </dd>
+                <dt className="text-texto-3">Identificador</dt>
+                <dd className="font-mono text-texto-2">{ent.h}</dd>
+                {(() => {
+                  const g = geos(ent);
+                  const L = g.map(largo).filter((v): v is number => v != null);
+                  const A = g.map(area).filter((v): v is number => v != null);
+                  const t = ent.geo?.k === "t" ? ent.geo : null;
+                  return (
+                    <>
+                      {t && (<><dt className="text-texto-3">Texto</dt><dd className="break-words text-texto">{t.s}</dd><dt className="text-texto-3">Altura</dt><dd className="font-mono text-texto">{numero(t.h, 3)} {u}</dd></>)}
+                      {ent.geo?.k === "c" || ent.geo?.k === "a" ? (<><dt className="text-texto-3">Radio</dt><dd className="font-mono text-texto">{numero(ent.geo.r, 3)} {u}</dd></>) : null}
+                      {L.length > 0 && !t && (<><dt className="text-texto-3">Largo</dt><dd className="font-mono text-texto">{numero(L.reduce((a, b) => a + b, 0), 3)} {u}</dd></>)}
+                      {A.length > 0 && (<><dt className="text-texto-3">Área</dt><dd className="font-mono text-texto">{numero(A.reduce((a, b) => a + b, 0), 3)} {u}²</dd></>)}
+                      {ent.partes && (<><dt className="text-texto-3">Partes</dt><dd className="font-mono text-texto">{ent.partes.length}</dd></>)}
+                    </>
+                  );
+                })()}
+              </dl>
+            </div>
+          )}
+
+          {/* Mapa del plano */}
+          <MapaPlano lotes={lotes} caja={caja} vista={vista} tam={tam} apagadas={apagadas} alIr={(x, y) => vista && setVista({ ...vista, cx: x, cy: y })} />
+        </div>
+
+        {/* Barra de estado */}
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-borde px-3 py-1.5 font-mono text-rotulo text-texto-3">
+          <span>
+            X <span className="text-texto-2">{cursor ? numero(cursor[0], 3) : "—"}</span> Y{" "}
+            <span className="text-texto-2">{cursor ? numero(cursor[1], 3) : "—"}</span> {u}
+          </span>
+          <span>Zoom <span className="text-texto-2">{vista ? Math.round((vista.s / sTodo) * 100) : 100} %</span></span>
+          <span>Entidades <span className="text-texto-2">{numero(entidades.length)}</span></span>
+          <span>Capas <span className="text-texto-2">{capas.length - apagadas.size}/{capas.length}</span></span>
+          <span className={herramienta === "medir" ? "text-aviso" : ""}>IMÁN {herramienta === "medir" ? "ACTIVO" : "—"}</span>
+          <span className="ml-auto hidden lg:inline">
+            {herramienta === "medir"
+              ? medida?.b ? "Clic para medir otra · Esc para salir" : medida ? "Clic en el segundo punto" : "Clic en el primer punto · se pega a extremos, medios y centros"
+              : "V seleccionar · H mover · M medir · F ver todo · rueda para acercar"}
+          </span>
+        </div>
+      </div>
+
+      {/* Capas */}
+      {panelCapas && (
+        <aside className="flex min-h-0 w-60 shrink-0 flex-col border-l border-borde" aria-label="Capas del plano">
+          <div className="flex items-center justify-between border-b border-borde px-3 py-2">
+            <span className="rotulo">Capas · {capas.length}</span>
+            <button type="button" className="text-meta text-acento hover:underline" onClick={() => setApagadas(new Set())}>Todas</button>
+          </div>
+          <input
+            value={filtroCapa}
+            onChange={(e) => setFiltroCapa(e.target.value)}
+            placeholder="Buscar capa"
+            aria-label="Buscar capa"
+            className="mx-2 my-2 border border-borde-fuerte bg-fondo px-2 py-1 font-mono text-meta text-texto placeholder:text-texto-3 focus:border-acento focus:outline-none"
+          />
+          <ul className="flex-1 overflow-auto pb-2">
+            {capasFiltradas.map((c) => {
+              const visible = !apagadas.has(c.nombre);
+              return (
+                <li key={c.nombre} className="group flex items-center gap-2 px-3 py-1 hover:bg-superficie-2">
+                  <button
+                    type="button"
+                    onClick={() => setApagadas((a) => { const n = new Set(a); if (visible) n.add(c.nombre); else n.delete(c.nombre); return n; })}
+                    aria-pressed={visible}
+                    aria-label={`${visible ? "Apagar" : "Prender"} capa ${c.nombre}`}
+                    className={cx("grid size-4 shrink-0 place-items-center border", visible ? "border-transparent" : "border-borde-fuerte")}
+                    style={visible ? { background: c.color } : undefined}
+                  />
+                  <button
+                    type="button"
+                    className={cx("min-w-0 flex-1 truncate text-left font-mono text-rotulo", visible ? "text-texto" : "text-texto-3 line-through")}
+                    title="Clic: ver solo esta capa"
+                    onClick={() => setApagadas(new Set(capas.map((x) => x.nombre).filter((n) => n !== c.nombre)))}
+                  >
+                    {c.nombre}
+                  </button>
+                  <span className="font-mono text-rotulo text-texto-3">{numero(c.entidades)}</span>
+                </li>
+              );
+            })}
+          </ul>
+        </aside>
+      )}
+    </div>
+  );
+}
+
+/** Mapa del plano completo, dibujado una vez en chico; el rectángulo es lo que se ve. */
+function MapaPlano({
+  lotes, caja, vista, tam, apagadas, alIr,
+}: {
+  lotes: { capa: string; est: Estilo; path: Path2D }[];
+  caja: Caja;
+  vista: Vista | null;
+  tam: { w: number; h: number };
+  apagadas: Set<string>;
+  alIr: (x: number, y: number) => void;
+}) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const W = 176;
+  const H = Math.max(60, Math.min(150, (W * (caja[3] - caja[1])) / (caja[2] - caja[0])));
+  const s = Math.min(W / (caja[2] - caja[0]), H / (caja[3] - caja[1]));
+  useEffect(() => {
+    const cv = ref.current;
+    if (!cv) return;
+    const dpr = window.devicePixelRatio || 1;
+    cv.width = W * dpr;
+    cv.height = H * dpr;
+    const ctx = cv.getContext("2d")!;
+    ctx.setTransform(dpr * s, 0, 0, -dpr * s, dpr * (W / 2 - ((caja[0] + caja[2]) / 2) * s), dpr * (H / 2 + ((caja[1] + caja[3]) / 2) * s));
+    ctx.lineWidth = 1 / s;
+    ctx.globalAlpha = 0.75;
+    for (const l of lotes) {
+      if (apagadas.has(l.capa)) continue;
+      ctx.strokeStyle = l.est.color;
+      ctx.stroke(l.path);
+    }
+  }, [lotes, caja, s, H, apagadas]);
+  const rect =
+    vista &&
+    (() => {
+      const x0 = W / 2 + (vista.cx - tam.w / 2 / vista.s - (caja[0] + caja[2]) / 2) * s;
+      const y0 = H / 2 - (vista.cy + tam.h / 2 / vista.s - (caja[1] + caja[3]) / 2) * s;
+      const w = (tam.w / vista.s) * s;
+      const h = (tam.h / vista.s) * s;
+      const cl = (v: number, m: number) => Math.min(m, Math.max(0, v));
+      return { left: cl(x0, W), top: cl(y0, H), width: cl(x0 + w, W) - cl(x0, W), height: cl(y0 + h, H) - cl(y0, H) };
+    })();
+  return (
+    <button
+      type="button"
+      className="absolute bottom-3 right-3 border border-borde bg-superficie p-1.5"
+      aria-label="Mapa del plano: toca para ir a esa parte"
+      onClick={(e) => {
+        const r = e.currentTarget.querySelector("canvas")!.getBoundingClientRect();
+        const px = e.clientX - r.left;
+        const py = e.clientY - r.top;
+        alIr((caja[0] + caja[2]) / 2 + (px - W / 2) / s, (caja[1] + caja[3]) / 2 - (py - H / 2) / s);
+      }}
+    >
+      <span className="mb-1 block text-left font-mono text-rotulo uppercase tracking-wide text-texto-3">Mapa del plano</span>
+      <span className="lienzo relative block" style={{ width: W, height: H }}>
+        <canvas ref={ref} style={{ width: W, height: H }} className="absolute inset-0" />
+        {rect && <span className="absolute border border-acento bg-acento/15" style={rect} />}
+      </span>
+    </button>
+  );
+}

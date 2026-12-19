@@ -20,6 +20,7 @@ describe("diff de planos", () => {
     expect(r.svg).toContain("stroke-dasharray");
     expect(r.svg).toContain('data-capa="eliminado"');
     expect(r.zonas.length).toBe(1);
+    expect(r.cambios).toEqual({ agregadas: ["5"], eliminadas: ["3"], modificadas: ["2", "4"] });
     expect(r.zonas[0]).toMatchObject({ agregadas: 1, eliminadas: 1, modificadas: 2 });
   });
 

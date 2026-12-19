@@ -3,12 +3,11 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-import { urlVista } from "@/api/archivos";
 import type { NormaExtraccion, PlanoExtraccion, Version } from "@/api/archivos-tipos";
 import { useComparacion, useExtraccion } from "@/hooks/use-archivos";
 import { numero } from "@/lib/formato";
 import { cx, EstadoVacio, FilasEsqueleto, MensajeError } from "@/components/ui";
-import { VisorPlanoUrl } from "./visor-plano";
+import { colorAci, LienzoCad } from "./lienzo-cad";
 
 /** Lo que el agente leerá de una versión: la extracción, una vez procesada. */
 export function PanelAgente({ version, pid }: { version: Version; pid: string }) {
@@ -64,6 +63,14 @@ function Avisos({ avisos }: { avisos: string[] }) {
       </ul>
     </details>
   );
+}
+
+/** Unidades con que está dibujado de verdad: muchos archivos dicen "mm" pero están en metros. */
+export function unidadesReales(ex: PlanoExtraccion): string {
+  const f = A_METROS[ex.unidades.toLowerCase()];
+  if (!ex.limites || !f) return ex.unidades;
+  const lado = Math.max(ex.limites[2] - ex.limites[0], ex.limites[3] - ex.limites[1]);
+  return lado * f < 1 ? "m" : ex.unidades;
 }
 
 const A_METROS: Record<string, number> = { mm: 0.001, cm: 0.01, m: 1, km: 1000, in: 0.0254, ft: 0.3048 };
@@ -157,7 +164,13 @@ function ExtraccionPlano({ version, ex }: { version: Version; ex: PlanoExtraccio
         )}
       </dl>
 
-      <VisorPlanoUrl url={urlVista(version.id, version.procesado_en)} titulo={`Plano v${version.numero}`} unidades={ex.unidades} />
+      <LienzoCad
+        entidades={ex.entidades}
+        capas={ex.capas.map((c) => ({ nombre: c.nombre, color: colorAci(c.color), entidades: c.entidades }))}
+        recintos={ex.recintos}
+        unidades={unidadesReales(ex)}
+        titulo={`Plano v${version.numero} · espacio modelo`}
+      />
 
       <div className="grid gap-5 xl:grid-cols-2">
         <Seccion titulo="Capas" extra={ex.capas.length}>
