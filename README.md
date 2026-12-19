@@ -233,6 +233,14 @@ gas y arquitecto. Cada uno es un Durable Object (`OrquestadorAgent` por revisió
    muestra en 3D (`frontend/web/src/components/agentes/visor-ifc.tsx`, con web-ifc y three):
    clic en un punto = su observación. `public/web-ifc/web-ifc.wasm` se copia de
    `node_modules/web-ifc` al actualizar la dependencia; un test avisa si no coinciden.
+6. **Decisiones del coordinador** (tabla `decisiones`, la misma de las tools `registrar_decision` y
+   `read_decisiones` del MCP): al preparar, las vigentes del proyecto van en el encargo de cada
+   especialista (las de su disciplina y todas las restricciones), con la regla de no reabrirlas, y
+   el resumen dice qué observaciones ya están resueltas o las contradicen. El coordinador decide
+   sobre una observación con `POST /api/agentes/revisiones/<rid>/decisiones`
+   (`{observacion, decision, motivo, cede?, restriccion?, reemplaza?}`): queda registrada y marcada
+   en la observación (`decision`). El registro vive en `backend/mcp/src/decisiones.ts` y agentes lo
+   importa.
 
 Límites (`src/config.ts`): 2 rondas, 400.000 tokens por revisión, 90.000 por especialista, 2
 llamadas por ronda y un plazo de 10 minutos. Al vencer o agotarse, la revisión se cierra con lo
@@ -242,6 +250,13 @@ Modelos (OpenCode Zen, endpoint OpenAI-compatible; `vars` en su `wrangler.jsonc`
 con `deepseek-v4.1-flash`, orquestador con `kimi-k3.1-pro` y lo que espera una tool del MCP con
 `glm-5.3-flash`. En local corre en el puerto 8789 y comparte la D1 local de `koji-ai-files`
 (`--persist-to`).
+
+## Estudio de proyectos de una empresa
+
+El agente revisa las carpetas de proyectos de una persona (desde Claude Code en su computador, con
+el conector MCP de Koji y la rutina `estudiar_proyectos`), evalúa la calidad de los datos y concluye
+con evidencia cómo revisa cada disciplina y cómo decide el coordinador. Cada paso se ve en vivo en
+`/estudios/<id>`. Detalle y pasos en [backend/mcp/README.md](backend/mcp/README.md#estudio-de-proyectos-de-una-empresa).
 
 ## Base de datos (D1)
 

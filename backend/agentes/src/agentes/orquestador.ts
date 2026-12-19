@@ -6,6 +6,10 @@
 // 3. Ronda 2: cada uno lee lo que dijeron los demás y responde (de acuerdo, objeta, interferencia).
 // 4. consolidar: el LLM del orquestador escribe el resumen. La salida descargable es el IFC.
 //
+// Decisiones del coordinador (tabla decisiones): las vigentes van en el encargo de cada especialista
+// y en el resumen, para no reabrir lo decidido. El coordinador decide sobre una observación con
+// POST /revisiones/:rid/decisiones, y marcarDecision la anota en la revisión.
+//
 // Límites (config.LIMITES): rondas, tokens de la revisión y por agente, y un plazo. Al vencer el
 // plazo (schedule) o agotar los tokens se cierra con lo entregado y se detiene a los especialistas:
 // ningún Durable Object queda trabajando.
@@ -13,6 +17,7 @@ import { Agent, getAgentByName } from "agents";
 import { z } from "zod";
 import { DEF_ROL, LIMITES, nombreEspecialista, ROLES } from "../config";
 import { generarContexto, leerContexto } from "../contextos";
+import { decisionesMd, RegistroDecisiones, type Decision } from "../decisiones";
 import { capasDeRol, leerExtraccion, leerVersion, normasParaRol, planoParaRol } from "../expediente";
 import { pedirJson, type Uso } from "../llm";
 import { configLLM } from "../modelos";
@@ -34,6 +39,8 @@ interface Material {
   contexto_md: string;
   plano_md: string;
   normas_md: string;
+  /** Decisiones vigentes para el rol. Opcional: las revisiones anteriores a las decisiones no lo traen. */
+  decisiones_md?: string;
   /** El plano trae capas de su disciplina. Si no, no abre la ronda 1 (modo demo: ahorra tokens). */
   con_capas?: boolean;
 }
@@ -88,6 +95,16 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
     this.agregarMensajes([{ de, para, tipo, texto, ref }]);
   }
 
+  /** El coordinador decidió sobre una observación: queda marcada y anotada en la conversación. */
+  async marcarDecision(observacion: string, decision: string, texto: string): Promise<Revision> {
+    this.setState({
+      ...this.state,
+      observaciones: this.state.observaciones.map((o) => (o.id === observacion ? { ...o, decision } : o)),
+    });
+    this.agregarMensajes([{ de: "orquestador", para: "todos", tipo: "nota", texto: `Decisión ${decision} sobre ${observacion}: ${texto}`, ref: observacion }]);
+    return this.state;
+  }
+
   async detener(motivo = "Detenida por el usuario"): Promise<Revision> {
     if (!TERMINALES.has(this.state.estado)) await this.cerrar("detenida", motivo);
     return this.state;
@@ -106,6 +123,8 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
         await this.env.DB.prepare(`UPDATE revisiones SET plano = ? WHERE id = ?`).bind(version.archivo, s.id).run();
         this.decir("todos", "nota", `Empiezo la revisión de ${version.archivo} con ${ROLES.length} especialistas, hasta ${LIMITES.max_rondas} rondas.`);
         const x = await leerExtraccion(this.env.FILES, s.version_id);
+        const decisiones = await this.decisiones();
+        if (decisiones.length) this.decir("todos", "nota", `Hay ${decisiones.length} decisiones vigentes del coordinador en este proyecto: van en el encargo de cada uno.`);
         const uso: Uso = { tokens: 0, llamadas: 0 };
 
         // Los cuatro en paralelo: generar un contexto con el LLM toma cerca de un minuto.
@@ -125,6 +144,7 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
               contexto_md: contexto?.markdown ?? `# ${DEF_ROL[rol].nombre}\nRevisas ${DEF_ROL[rol].foco}.`,
               plano_md: planoParaRol(x, rol),
               normas_md: normas.md,
+              decisiones_md: decisionesMd(decisiones, rol),
               con_capas: capasDeRol(x, rol).size > 0,
             }];
           }),
@@ -206,6 +226,9 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
     this.decir("todos", "nota", "Consolido las observaciones de todos.");
     let resumen = resumenSinLLM(this.state.observaciones);
     if (this.state.tokens < this.state.max_tokens && this.state.observaciones.length) {
+      // Se leen de nuevo: pudo haber decisiones durante la revisión.
+      const md = decisionesMd(await this.decisiones());
+      const decisionesCoordinador = md ? `\n\n# Decisiones del coordinador\n\n${md}` : "";
       const uso: Uso = { tokens: 0, llamadas: 0 };
       try {
         const r = await this.keepAliveWhile(() =>
@@ -216,8 +239,10 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
                 `Eres el coordinador de una revisión de un proyecto de construcción en Chile. Con las observaciones ` +
                 `de los especialistas y sus respuestas, escribe un resumen ejecutivo en Markdown (español): ` +
                 `"## Prioridades" (lo que hay que corregir primero, citando los ids), "## Interferencias entre ` +
-                `especialidades" y "## Puntos en discusión" (donde hubo objeciones). No inventes nada que no esté en las observaciones.`,
-              usuario: this.state.observaciones.map(lineaConRespuestas).join("\n"),
+                `especialidades" y "## Puntos en discusión" (donde hubo objeciones). Si te paso decisiones del ` +
+                `coordinador, agrega "## Relación con decisiones anteriores": qué observaciones ya están resueltas por ` +
+                `una decisión o la contradicen (con sus ids). No inventes nada que no esté en las observaciones.`,
+              usuario: this.state.observaciones.map(lineaConRespuestas).join("\n") + decisionesCoordinador,
               esquema: z.object({ markdown: z.string().min(20) }),
               max_llamadas: 2,
             },
@@ -268,12 +293,13 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
     if (ronda === 1) await this.env.DB.prepare(`UPDATE revisiones SET estado = 'en_curso' WHERE id = ?`).bind(this.state.id).run();
     await Promise.all(
       activos.map(async (rol) => {
-        const { con_capas: _, ...m } = materiales.get(rol)!;
+        const { con_capas: _, decisiones_md, ...m } = materiales.get(rol)!;
         const encargo: Encargo = {
           revision_id: this.state.id,
           rol,
           ronda,
           ...m,
+          decisiones_md: decisiones_md ?? "",
           otras: ronda === 1 ? [] : this.state.observaciones.filter((o) => o.rol !== rol),
         };
         const stub = await getAgentByName(this.env.EspecialistaAgent, nombreEspecialista(this.state.id, rol));
@@ -302,6 +328,16 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
     )
       .bind(estado, terminado_en, s.observaciones.length, s.tokens, s.plano, s.id)
       .run();
+  }
+
+  /** Decisiones vigentes del proyecto. Si no se pueden leer, la revisión sigue sin ellas. */
+  private async decisiones(): Promise<Decision[]> {
+    try {
+      return (await new RegistroDecisiones(this.env.DB).listar({ proyecto: this.state.proyecto_id })) as unknown as Decision[];
+    } catch (e) {
+      this.decir("todos", "error", `No pude leer las decisiones del coordinador (${mensajeDe(e)}); sigo sin ellas.`);
+      return [];
+    }
   }
 
   private sumarTokens(n: number): void {

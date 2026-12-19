@@ -26,6 +26,7 @@ contexto del modelo. Nunca salen las `entidades` completas ni el SVG de la compa
 | `detect_choques` | Choques entre elementos de un plano (ver abajo) | `/versiones/:vid/extraccion` |
 | `read_decisiones` | Decisiones vigentes del coordinador y sus restricciones, por plano, disciplina o handle | D1 `decisiones` |
 | `registrar_decision` | **Escribe.** Guarda una decisión del coordinador (ver abajo) | D1 `decisiones` |
+| `estudio_iniciar`, `estudio_avance`, `estudio_registrar_proyecto`, `estudio_registrar_casos`, `estudio_concluir` | **Escriben.** Estudio de los proyectos de una empresa (ver abajo) | D1 `estudios`, `estudio_eventos`, `estudio_casos` |
 | `cubicacion` | **Sin implementar.** Cantidades de obra de un plano | Pendiente |
 | `ver_plano` | Maqueta 3D del plano dentro del chat (MCP App, ver abajo) | `/versiones/:vid/extraccion` |
 | `cargar_conocimiento_agente` | Suma archivos locales del profesional (los lee el cliente) al contexto de un agente revisor; queda editable en la web | koji-ai-agentes `/proyectos/:pid/contextos/:rol/conocimiento` |
@@ -68,6 +69,35 @@ Contexto de los agentes que resuelven choques:
   defecto solo las vigentes. Cada decisión guarda las propuestas consideradas, la elegida, qué
   disciplina cede, el motivo y, si aplica, una restricción para el resto del proyecto. La firma el
   correo de la cuenta del token (`local` sin login).
+
+## Estudio de proyectos de una empresa
+
+Para aprender, desde las carpetas de proyectos de una persona, cómo revisa cada disciplina, cómo
+decide el coordinador y cómo se resuelven las interferencias. El servidor no ve el disco: el cliente
+(Claude Code en el computador de la persona) recorre y lee las carpetas, y deja cada paso en Koji.
+
+- **Rutina:** el prompt MCP `estudiar_proyectos` (`src/prompts/estudiar_proyectos.ts`). Cinco fases:
+  inventario, calidad de los datos (rúbrica de 0 a 3 en versiones, actas, EETT y trazabilidad),
+  evidencia (casos de interferencias resueltas con fuente y cita), síntesis y resultado.
+- **Registro:** las tools `estudio_*` (`src/estudios.ts`, migración `0006_estudios.sql`). La
+  confianza de cada criterio la calcula Koji desde los casos que cita (alta: 3 o más casos en 2 o
+  más proyectos; media: 2; baja: 1 o solo documentos) y descarta ids de casos que no existen.
+- **Vista:** `/estudios/<id>` en la web, en vivo: fases, métricas, calidad por proyecto, casos,
+  quién cede ante quién, conclusiones por disciplina y la bitácora del agente. La sirve
+  `koji-ai-agentes` (`GET /api/agentes/estudios/:id`). `estudio_iniciar` da el enlace (`WEB_URL`).
+- **Qué sube a Koji:** conteos, calificaciones, conclusiones y citas de hasta 400 caracteres. No
+  sube archivos.
+
+Cómo correrlo en el computador de la persona, con Claude Code (su cuenta de Koji tiene que estar
+habilitada por un admin):
+
+```bash
+claude mcp add --transport http koji https://mcp.muzubi.win/mcp
+```
+
+Dentro de `claude`, abrir la carpeta de proyectos (o agregarla con `/add-dir`), conectar con `/mcp`
+(abre el login de Google) y escribir `/mcp__koji__estudiar_proyectos`. La rutina pide confirmar la
+carpeta, da el enlace de la página y pide permiso antes de cargar criterios a los agentes.
 
 ## Maqueta 3D (`ver_plano`)
 

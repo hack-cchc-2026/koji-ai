@@ -100,10 +100,20 @@ const reglas =
   `dilo como observación de severidad "baja". Ubica cada observación con la etiqueta del recinto o las coordenadas ` +
   `x,y del plano cuando se pueda. Sé concreto y breve. Escribe en español.`;
 
+/** Decisiones del coordinador: van al final del sistema, con la regla de no reabrirlas. */
+function conDecisiones(sistema: string, e: Encargo): string {
+  if (!e.decisiones_md) return sistema;
+  return (
+    `${sistema}\n\n# Decisiones del coordinador en este proyecto\n\n${e.decisiones_md}\n\n` +
+    `Respeta las restricciones vigentes. No vuelvas a plantear lo ya decidido como si no lo estuviera: si una ` +
+    `observación tuya la contradice, cita el id de la decisión (dec-...) y explica qué cambió en el plano.`
+  );
+}
+
 function promptRonda1(e: Encargo) {
   const def = DEF_ROL[e.rol];
   return {
-    sistema: `${e.contexto_md}\n\nEres ${def.nombre} en una revisión coordinada con otros especialistas. Revisas ${def.foco}.\n${reglas}`,
+    sistema: conDecisiones(`${e.contexto_md}\n\nEres ${def.nombre} en una revisión coordinada con otros especialistas. Revisas ${def.foco}.\n${reglas}`, e),
     usuario:
       `# Plano\n\n${e.plano_md}\n\n# Normas del proyecto para tu disciplina\n\n${e.normas_md}\n\n` +
       `Entrega hasta ${LIMITES.max_observaciones} observaciones, las más importantes primero.`,
@@ -114,11 +124,13 @@ function promptRonda2(e: Encargo) {
   const def = DEF_ROL[e.rol];
   const otras = e.otras.map(lineaObservacion).join("\n");
   return {
-    sistema:
+    sistema: conDecisiones(
       `${e.contexto_md}\n\nEres ${def.nombre}. Ahora lees lo que observaron los otros especialistas.\n` +
-      `Responde solo donde tu disciplina tenga algo que decir: "de_acuerdo" (lo respaldas, agrega por qué), ` +
-      `"objeta" (crees que está mal, explica) o "interferencia" (afecta a tu instalación: distancias, pasadas, ` +
-      `recintos compartidos). Si de esa lectura sale un problema nuevo de tu disciplina, agrégalo en "observaciones".\n${reglas}`,
+        `Responde solo donde tu disciplina tenga algo que decir: "de_acuerdo" (lo respaldas, agrega por qué), ` +
+        `"objeta" (crees que está mal, explica) o "interferencia" (afecta a tu instalación: distancias, pasadas, ` +
+        `recintos compartidos). Si de esa lectura sale un problema nuevo de tu disciplina, agrégalo en "observaciones".\n${reglas}`,
+      e,
+    ),
     usuario: `# Plano\n\n${e.plano_md}\n\n# Observaciones de los demás\n\n${otras}\n\nUsa el id exacto de la observación en "observacion".`,
   };
 }

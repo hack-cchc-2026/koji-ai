@@ -13,6 +13,11 @@ const TOOLS = [
   "comparar_versiones",
   "cubicacion",
   "detect_choques",
+  "estudio_avance",
+  "estudio_concluir",
+  "estudio_iniciar",
+  "estudio_registrar_casos",
+  "estudio_registrar_proyecto",
   "geometria_plano",
   "read_articulo",
   "read_decisiones",
@@ -22,7 +27,7 @@ const TOOLS = [
   "registrar_decision",
   "ver_plano",
 ];
-const ESCRIBEN = ["cargar_conocimiento_agente", "registrar_decision"];
+const ESCRIBEN = ["cargar_conocimiento_agente", "registrar_decision", "estudio_iniciar", "estudio_avance", "estudio_registrar_proyecto", "estudio_registrar_casos", "estudio_concluir"];
 
 const usuario = { id: "u-nicolas", nombre: "Nicolás", rol: "Diseño" };
 const version = (id: string, documento_id: string, numero: number, estado: Version["estado"] = "listo"): Version => ({
@@ -124,7 +129,7 @@ describe("catálogo", () => {
     for (const t of tools) expect(t.name).toMatch(/^[a-zA-Z0-9_-]{1,64}$/);
   });
 
-  test("solo cargar_conocimiento_agente y registrar_decision escriben, sin borrar nada, y todas tienen descripción", async () => {
+  test("solo las tools de conocimiento, decisiones y estudios escriben, sin borrar nada, y todas tienen descripción", async () => {
     const { tools } = await (await conectar()).listTools();
     for (const t of tools) {
       expect(t.annotations?.readOnlyHint).toBe(!ESCRIBEN.includes(t.name));
@@ -332,6 +337,76 @@ describe("decisiones", () => {
     const r3 = await llamar("read_decisiones", { proyecto: "p1" });
     expect(r3.error).toBe(true);
     expect(r3.texto).toContain("falta el binding DB");
+  });
+});
+
+describe("estudio de proyectos", () => {
+  const proyecto = (nombre: string, apto = true) => ({
+    nombre, archivos: { planos: 10, pdf: 20, word: 5, planillas: 2, otros: 1 },
+    documentos: { versiones_planos: 4, actas: 6, rdis: 3, especificaciones: 2, memorias: 1 },
+    disciplinas: ["sanitaria", "electrica", "estructura"],
+    calidad: { versiones: 2, actas: 3, especificaciones: 2, trazabilidad: 2 }, apto, nota: "Actas con acuerdos",
+  });
+  const caso = (p: string) => ({
+    proyecto: p, interferencia: "Colector cruza canalización", disciplinas: ["sanitaria", "electrica"], cede: "electrica",
+    como: "Desvío de la canalización", motivo: "El colector va por gravedad", fuente: "Actas/acta-03.pdf p. 2", confianza: "alta",
+  });
+
+  test("la rutina está como prompt y nombra las tools", async () => {
+    const cliente = await conectar();
+    const { prompts } = await cliente.listPrompts();
+    expect(prompts.map((p) => p.name)).toEqual(["estudiar_proyectos"]);
+    const r = await cliente.getPrompt({ name: "estudiar_proyectos", arguments: { carpeta: "~/Proyectos" } });
+    const texto = (r.messages[0].content as { text: string }).text;
+    expect(texto).toContain('propuesta: "~/Proyectos"');
+    for (const t of ["estudio_iniciar", "estudio_avance", "estudio_registrar_proyecto", "estudio_registrar_casos", "estudio_concluir"]) expect(texto).toContain(t);
+  });
+
+  test("de principio a fin: métricas, soporte calculado y evidencia inventada descartada", async () => {
+    const cliente = await conectar({ FILES, DB: d1Falsa(), WEB_URL: "https://koji.test" }, "clau@empresa.cl");
+    const llamarE = async (name: string, args: Record<string, unknown>) => {
+      const r = await cliente.callTool({ name, arguments: args });
+      if (r.isError) throw new Error(JSON.stringify(r.content));
+      return r.structuredContent as any;
+    };
+    const ini = await llamarE("estudio_iniciar", { nombre: "Empresa", carpeta: "~/Proyectos" });
+    expect(ini.pagina).toBe(`https://koji.test/estudios/${ini.estudio}`);
+    const id = ini.estudio;
+
+    await llamarE("estudio_avance", { estudio: id, fase: "inventario", mensaje: "3 proyectos", archivos_leidos: 0 });
+    await llamarE("estudio_registrar_proyecto", { estudio: id, ...proyecto("Edificio A") });
+    await llamarE("estudio_registrar_proyecto", { estudio: id, ...proyecto("Edificio B") });
+    await llamarE("estudio_registrar_proyecto", { estudio: id, ...proyecto("Casa C", false), calidad: { versiones: 3, actas: 0, especificaciones: 0, trazabilidad: 0 } });
+    await llamarE("estudio_avance", { estudio: id, fase: "evidencia", mensaje: "Leí las actas", archivos_leidos: 7 });
+
+    const sinProyecto = await cliente.callTool({ name: "estudio_registrar_casos", arguments: { estudio: id, casos: [caso("Otro")] } });
+    expect(sinProyecto.isError).toBe(true);
+    const { casos } = await llamarE("estudio_registrar_casos", { estudio: id, casos: [caso("Edificio A"), caso("Edificio A"), caso("Edificio B")] });
+    expect(casos).toHaveLength(3);
+
+    const fin = await llamarE("estudio_concluir", {
+      estudio: id,
+      calidad_global: { nivel: "media", explicacion: "Dos proyectos con actas" },
+      perfiles: [{ disciplina: "sanitaria", resumen: "Defiende la pendiente", criterios: [
+        { enunciado: "El colector no cambia de cota", tipo: "prioridad", evidencia: casos.map((c: any) => c.id) },
+        { enunciado: "Solo en un caso", tipo: "otro", evidencia: [casos[0].id, "caso-inventado"] },
+      ] }],
+      coordinador: { resumen: "Cede lo flexible", criterios: [{ enunciado: "Cede eléctrica", tipo: "prioridad", fuentes: ["EETT.pdf"] }] },
+      patrones: [{ interferencia: "AS contra eléctrica", resolucion: "Se desvía la eléctrica", casos: [casos[0].id] }],
+      limitaciones: ["Sin casos de gas"],
+    });
+    expect(fin.criterios.map((c: any) => [c.confianza, c.soporte_casos, c.proyectos])).toEqual([["alta", 3, 2], ["baja", 1, 1], ["baja", 0, 0]]);
+    expect(fin.evidencia_descartada).toEqual(["caso-inventado"]);
+    expect(fin.metricas).toMatchObject({
+      proyectos: 3, aptos: 2, archivos: 114, archivos_leidos: 7, casos: 3, criterios: 3,
+      casos_por_disciplina: { sanitaria: 3, electrica: 3 },
+      cesiones: [{ cede: "electrica", ante: "sanitaria", veces: 3 }],
+      criterios_por_confianza: { alta: 1, media: 0, baja: 2 },
+    });
+    expect(fin.metricas.calidad_promedio).toEqual({ versiones: 2.3, actas: 2, especificaciones: 1.3, trazabilidad: 1.3 });
+
+    const cerrado = await cliente.callTool({ name: "estudio_avance", arguments: { estudio: id, fase: "resultado", mensaje: "x" } });
+    expect((cerrado.content as { text: string }[])[0].text).toContain("ya terminó");
   });
 });
 

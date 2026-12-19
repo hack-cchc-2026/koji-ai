@@ -1,0 +1,55 @@
+import { describe, expect, it } from "vitest";
+import { decisionDesdeObservacion, decisionesMd, type Decision } from "../src/decisiones";
+import { obs } from "./fixtures";
+
+const dec = (d: Partial<Decision> & Pick<Decision, "id">): Decision => ({
+  asunto: "Asunto", decision: "Se desvía", motivo: "Va por gravedad", disciplinas: [], ...d,
+});
+
+describe("decisionesMd", () => {
+  const decisiones = [
+    dec({ id: "dec-1", disciplinas: ["sanitaria", "electrica"], cede: "electrica", asunto: "Colector cruza canalización" }),
+    dec({ id: "dec-2", disciplinas: ["gas"], restriccion: "La viga V-12 no se perfora" }),
+  ];
+
+  it("sin decisiones, vacío", () => {
+    expect(decisionesMd([], "gas")).toBe("");
+  });
+
+  it("al especialista: todas las restricciones y solo las decisiones de su disciplina", () => {
+    const md = decisionesMd(decisiones, "electrico");
+    expect(md).toContain("- La viga V-12 no se perfora (dec-2)");
+    expect(md).toContain("- dec-1: Colector cruza canalización → Se desvía (cede electrica). Motivo: Va por gravedad");
+    expect(md).not.toContain("- dec-2:");
+    expect(decisionesMd(decisiones, "arquitecto")).not.toContain("Decisiones que involucran");
+  });
+
+  it("al coordinador: todas", () => {
+    const md = decisionesMd(decisiones);
+    expect(md).toContain("## Decisiones vigentes");
+    expect(md).toContain("- dec-1:");
+    expect(md).toContain("- dec-2:");
+  });
+});
+
+describe("decisionDesdeObservacion", () => {
+  it("toma el asunto, las disciplinas y las propuestas de la observación y sus respuestas", () => {
+    const o = obs({
+      id: "san-1", rol: "sanitario", titulo: "Ducto eléctrico bajo colector", detalle: "Mover el ducto",
+      respuestas: [
+        { rol: "electrico", postura: "objeta", texto: "Mejor bajar el colector" },
+        { rol: "sanitario", postura: "de_acuerdo", texto: "Insisto" },
+      ],
+    });
+    const n = decisionDesdeObservacion({ proyecto_id: "p1" }, o, { observacion: "san-1", decision: "Se mueve el ducto", motivo: "El colector va por gravedad", cede: "electrica" }, { documento_id: "d1", numero: 3 });
+    expect(n).toMatchObject({
+      proyecto: "p1", documento: "d1", version: 3, asunto: "Ducto eléctrico bajo colector (san-1)",
+      disciplinas: ["sanitaria", "electrica"], decision: "Se mueve el ducto", cede: "electrica",
+    });
+    expect(n.propuestas).toEqual([
+      { disciplina: "sanitaria", propuesta: "Mover el ducto" },
+      { disciplina: "electrica", propuesta: "objeta: Mejor bajar el colector" },
+      { disciplina: "sanitaria", propuesta: "de_acuerdo: Insisto" },
+    ]);
+  });
+});
