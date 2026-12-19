@@ -61,6 +61,7 @@ mostrando a estos usuarios simulados.
 | `GET /versiones/:vid` | Una versión | `Version` |
 | `GET /versiones/:vid/descargar` | El archivo original | bytes |
 | `GET /versiones/:vid/extraccion` | Lo que leerá el agente | `PlanoExtraccion` o `NormaExtraccion` |
+| `GET /versiones/:vid/choques` | Choques del plano agrupados por evento, con nivel (misma lógica que la herramienta del MCP). Se guarda en R2 la primera vez | `ChoquesPlano` |
 | `GET /versiones/:vid/vista.svg` | Vista del plano (solo planos listos) | SVG |
 | `POST /versiones/:vid/reprocesar` | Vuelve a procesar una versión `listo` o `error` (el original no cambia; extracción, vista y fragmentos se reemplazan). 409 si ya está en cola o procesando | `Version` (202) |
 | `GET /cola` | Últimos 50 trabajos, con posición en la fila | `Trabajo[]` |

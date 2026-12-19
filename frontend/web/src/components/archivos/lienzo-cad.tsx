@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import type { EntidadPlano, Geo, PlanoExtraccion, ZonaCambio } from "@/api/archivos-tipos";
+import type { EntidadPlano, Geo, GrupoChoque, NivelChoque, PlanoExtraccion, ZonaCambio } from "@/api/archivos-tipos";
 import { cx } from "@/components/ui";
 import { numero } from "@/lib/formato";
 
@@ -49,6 +49,12 @@ interface Props {
   alto?: string;
   /** El panel de capas parte abierto (plano) o cerrado (comparación, que ya tiene su lista). */
   capasAbiertas?: boolean;
+  /** Choques del plano (de la API de archivos). Se dibujan como miras con su nivel. */
+  choques?: GrupoChoque[];
+  /** Mientras se calculan los choques. */
+  cargandoChoques?: boolean;
+  /** Total de choques si `choques` viene recortado (la API manda hasta 200, graves primero). */
+  totalChoques?: number;
 }
 
 // ---------- Colores ACI (AutoCAD Color Index) ----------
@@ -227,13 +233,87 @@ function indice(es: EntidadPlano[], c: Caja) {
   };
 }
 
+const COLOR_NIVEL: Record<NivelChoque, string> = { grave: "#f2777a", medio: "#e8e8e8", agudo: "#8a9099" };
+const ORDEN: Record<NivelChoque, number> = { grave: 0, medio: 1, agudo: 2 };
+const DISCIPLINA: Record<string, string> = {
+  estructura: "Estructura", sanitaria: "Sanitaria", electrica: "Eléctrica", clima: "Clima", gas: "Gas", arquitectura: "Arquitectura", otra: "Sin disciplina",
+};
+
+function PanelChoques({
+  choques, cargando, nivelesOff, alCambiarNivel, elegido, alElegir,
+}: {
+  choques?: GrupoChoque[];
+  cargando: boolean;
+  nivelesOff: Set<NivelChoque>;
+  alCambiarNivel: (n: NivelChoque) => void;
+  elegido: number | null;
+  alElegir: (i: number) => void;
+}) {
+  if (!choques) {
+    return <p className="px-3 py-4 text-meta text-texto-2">{cargando ? "Buscando choques en el plano…" : "No se pudieron calcular los choques."}</p>;
+  }
+  const cuenta = (n: NivelChoque) => choques.filter((g) => g.nivel === n).length;
+  const lista = choques.map((g, i) => ({ g, i })).filter(({ g }) => !nivelesOff.has(g.nivel));
+  const pos = elegido == null ? -1 : lista.findIndex((x) => x.i === elegido);
+  const ir = (d: number) => lista.length && alElegir(lista[(pos + d + lista.length) % lista.length].i);
+  return (
+    <>
+      <div className="flex gap-1 border-b border-borde px-2 py-2" role="group" aria-label="Niveles de choque visibles">
+        {(["grave", "medio", "agudo"] as const).map((n) => {
+          const on = !nivelesOff.has(n);
+          return (
+            <button
+              key={n}
+              type="button"
+              aria-pressed={on}
+              onClick={() => alCambiarNivel(n)}
+              className={cx("flex flex-1 items-center justify-center gap-1.5 border px-1.5 py-1 font-mono text-rotulo uppercase", on ? "border-borde-fuerte text-texto" : "border-borde text-texto-3 line-through")}
+            >
+              <span className="size-2 rounded-full" style={{ background: on ? COLOR_NIVEL[n] : "transparent", outline: `1px solid ${COLOR_NIVEL[n]}` }} aria-hidden />
+              {n} {cuenta(n)}
+            </button>
+          );
+        })}
+      </div>
+      {lista.length === 0 ? (
+        <p className="px-3 py-4 text-meta text-texto-2">{choques.length ? "Ningún choque con los niveles elegidos." : "No se encontraron choques en este plano."}</p>
+      ) : (
+        <ol className="flex-1 divide-y divide-borde overflow-auto">
+          {lista.slice(0, 200).map(({ g, i }) => (
+            <li key={i}>
+              <button
+                type="button"
+                onClick={() => alElegir(i)}
+                aria-current={elegido === i}
+                className={cx("block w-full px-3 py-2 text-left hover:bg-superficie-2", elegido === i && "bg-superficie-2 shadow-[inset_2px_0_0_var(--color-acento)]")}
+              >
+                <span className="flex items-center gap-1.5 font-mono text-rotulo font-bold uppercase" style={{ color: COLOR_NIVEL[g.nivel] }}>
+                  {g.nivel}
+                  {g.choques > 1 && <span className="font-normal text-texto-3">· {g.choques} piezas</span>}
+                </span>
+                <span className="block truncate font-mono text-rotulo text-texto">{g.a.capa}</span>
+                <span className="block truncate font-mono text-rotulo text-texto-2">× {g.b.capa}</span>
+              </button>
+            </li>
+          ))}
+        </ol>
+      )}
+      <div className="flex items-center justify-between border-t border-borde px-1 py-1">
+        <button type="button" className="px-2 py-1 text-meta text-texto-2 hover:text-texto" onClick={() => ir(-1)}>← Anterior</button>
+        <span className="font-mono text-rotulo text-texto-3">{pos < 0 ? "—" : pos + 1} de {lista.length}</span>
+        <button type="button" className="px-2 py-1 text-meta text-texto-2 hover:text-texto" onClick={() => ir(1)}>Siguiente →</button>
+      </div>
+    </>
+  );
+}
+
 const TONO_ZONA = (z: ZonaCambio) =>
   z.modificadas >= z.agregadas && z.modificadas >= z.eliminadas ? "bg-diff-modificado" : z.eliminadas >= z.agregadas ? "bg-diff-eliminado" : "bg-diff-agregado";
 
 type Herramienta = "mover" | "seleccionar" | "medir";
 
 export function LienzoCad({
-  entidades, capas, estiloDe, estilosOcultos = [], recintos = [], unidades, titulo, zonas = [], elegida = null, alElegir, alto = "h-[72vh] min-h-[480px]", capasAbiertas = true,
+  entidades, capas, estiloDe, estilosOcultos = [], recintos = [], unidades, titulo, zonas = [], elegida = null, alElegir, alto = "h-[72vh] min-h-[480px]", capasAbiertas = true, choques, cargandoChoques = false, totalChoques,
 }: Props) {
   const marco = useRef<HTMLDivElement>(null);
   const lienzo = useRef<HTMLCanvasElement>(null);
@@ -243,7 +323,10 @@ export function LienzoCad({
   const [apagadas, setApagadas] = useState<Set<string>>(new Set());
   const [textos, setTextos] = useState(true);
   const [verRecintos, setVerRecintos] = useState(false);
-  const [panelCapas, setPanelCapas] = useState(capasAbiertas);
+  const [panelCapas, setPanelCapas] = useState(capasAbiertas || choques !== undefined || cargandoChoques);
+  const [pestana, setPestana] = useState<"capas" | "choques">(choques !== undefined || cargandoChoques ? "choques" : "capas");
+  const [nivelesOff, setNivelesOff] = useState<Set<NivelChoque>>(new Set());
+  const [choqueSel, setChoqueSel] = useState<number | null>(null);
   const [filtroCapa, setFiltroCapa] = useState("");
   const [cursor, setCursor] = useState<Punto | null>(null);
   const [sobre, setSobre] = useState<number | null>(null);
@@ -276,6 +359,15 @@ export function LienzoCad({
     return [...m.values()];
   }, [entidades, estilo]);
   const buscar = useMemo(() => (caja ? indice(entidades, caja) : null), [entidades, caja]);
+  const porHandle = useMemo(() => {
+    const m = new Map<string, number>();
+    entidades.forEach((e, i) => m.set(e.h, i));
+    return m;
+  }, [entidades]);
+  const visiblesChoque = useMemo(
+    () => (choques ?? []).map((g, i) => ({ g, i })).filter(({ g }) => !nivelesOff.has(g.nivel)),
+    [choques, nivelesOff],
+  );
 
   useEffect(() => {
     const el = marco.current;
@@ -400,6 +492,41 @@ export function LienzoCad({
     const acento = getComputedStyle(cv).getPropertyValue("--color-acento").trim() || "#8fe3c8";
     resaltar(sobre, acento, 2);
     resaltar(elegidaEnt, acento, 3);
+    const sel = choqueSel != null ? choques?.[choqueSel] : null;
+    if (sel) for (const h of [...sel.a.handles, ...sel.b.handles]) resaltar(porHandle.get(h) ?? null, COLOR_NIVEL[sel.nivel], 3);
+
+    // Miras de choques: tamaño fijo en pantalla; etiqueta solo si no hay demasiadas a la vista.
+    if (visiblesChoque.length) {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const enVista = visiblesChoque
+        .map(({ g, i }) => ({ g, i, x: (g.punto[0] - vista.cx) * vista.s + tam.w / 2, y: -(g.punto[1] - vista.cy) * vista.s + tam.h / 2 }))
+        .filter((m) => m.x > -20 && m.y > -20 && m.x < tam.w + 20 && m.y < tam.h + 20);
+      const etiquetas = enVista.length <= 40;
+      // agudos primero: los graves quedan encima
+      enVista.sort((a, b) => ORDEN[b.g.nivel] - ORDEN[a.g.nivel]);
+      for (const { g, i, x, y } of enVista) {
+        const c = COLOR_NIVEL[g.nivel];
+        const r = g.nivel === "agudo" ? 5 : 8;
+        ctx.strokeStyle = c;
+        ctx.lineWidth = i === choqueSel ? 2.5 : 1.5;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.moveTo(x - r - 5, y);
+        ctx.lineTo(x - r + 3, y);
+        ctx.moveTo(x + r - 3, y);
+        ctx.lineTo(x + r + 5, y);
+        ctx.moveTo(x, y - r - 5);
+        ctx.lineTo(x, y - r + 3);
+        ctx.moveTo(x, y + r - 3);
+        ctx.lineTo(x, y + r + 5);
+        ctx.stroke();
+        if (etiquetas && g.nivel !== "agudo") {
+          ctx.font = "700 11px var(--font-mono, ui-monospace), monospace";
+          ctx.fillStyle = c;
+          ctx.fillText(g.nivel.toUpperCase(), x + r + 7, y - r - 1);
+        }
+      }
+    }
 
     // Recintos: etiqueta y área en su centro.
     if (verRecintos) {
@@ -420,7 +547,7 @@ export function LienzoCad({
       }
       ctx.textAlign = "start";
     }
-  }, [lotes, vista, tam, apagadas, ocultosEst, textos, sobre, elegidaEnt, verRecintos, recintos, entidades, unidades]);
+  }, [lotes, vista, tam, apagadas, ocultosEst, textos, sobre, elegidaEnt, verRecintos, recintos, entidades, unidades, visiblesChoque, choqueSel, choques, porHandle]);
 
   // ---- interacción ----
   const cercana = useCallback(
@@ -473,6 +600,7 @@ export function LienzoCad({
       if (e.key === "Escape") {
         setMedida(null);
         setElegidaEnt(null);
+        setChoqueSel(null);
       } else if (e.key === "f" || e.key === "F") verTodo();
       else if (e.key === "m" || e.key === "M") setHerramienta("medir");
       else if (e.key === "v" || e.key === "V") setHerramienta("seleccionar");
@@ -570,7 +698,18 @@ export function LienzoCad({
             if (!vista || (a && a.movio)) return;
             const r = e.currentTarget.getBoundingClientRect();
             const w = aMundo(e.clientX - r.left, e.clientY - r.top, vista);
-            if (herramienta === "seleccionar") setElegidaEnt(cercana(w[0], w[1], vista));
+            if (herramienta === "seleccionar") {
+              const px = e.clientX - r.left;
+              const py = e.clientY - r.top;
+              const mira = visiblesChoque.find(({ g }) => Math.hypot((g.punto[0] - vista.cx) * vista.s + tam.w / 2 - px, -(g.punto[1] - vista.cy) * vista.s + tam.h / 2 - py) < 11);
+              if (mira) {
+                setChoqueSel(mira.i);
+                setElegidaEnt(null);
+              } else {
+                setChoqueSel(null);
+                setElegidaEnt(cercana(w[0], w[1], vista));
+              }
+            }
             if (herramienta === "medir") {
               const p = imanCerca(w[0], w[1], vista)?.p ?? w;
               setMedida((m) => (!m || m.b ? { a: p, b: null } : { ...m, b: p }));
@@ -671,6 +810,34 @@ export function LienzoCad({
             Ver todo el plano
           </button>
 
+          {/* Choque elegido */}
+          {choqueSel != null && choques?.[choqueSel] && (() => {
+            const g = choques[choqueSel];
+            return (
+              <div className="absolute left-3 top-10 w-72 border border-borde bg-superficie text-meta">
+                <div className="flex items-center justify-between border-b border-borde px-3 py-1.5">
+                  <span className="font-mono text-rotulo font-bold uppercase tracking-wide" style={{ color: COLOR_NIVEL[g.nivel] }}>
+                    Choque {g.nivel}
+                  </span>
+                  <button type="button" className="text-texto-3 hover:text-texto" onClick={() => setChoqueSel(null)} aria-label="Cerrar choque">✕</button>
+                </div>
+                <div className="space-y-2 px-3 py-2">
+                  {[g.a, g.b].map((l, k) => (
+                    <p key={k} className="flex items-baseline justify-between gap-2">
+                      <span className="truncate font-mono text-texto">{l.capa}</span>
+                      <span className="shrink-0 text-texto-3">{DISCIPLINA[l.disciplina] ?? l.disciplina} · {l.elementos}</span>
+                    </p>
+                  ))}
+                  <p className="border-t border-borde pt-2 text-texto-2">
+                    {g.regla === "fierro_tuberia" ? "Un fierro cruza o entra en una tubería." : "Los dos elementos comparten área en planta."}
+                    {g.area != null && <> Superposición <span className="font-mono text-texto">{numero(g.area, 3)} {unidades}²</span>.</>}
+                  </p>
+                  <p className="text-rotulo text-texto-3">Plano 2D: si chocan en altura lo confirma el especialista.</p>
+                </div>
+              </div>
+            );
+          })()}
+
           {/* Propiedades de la entidad elegida */}
           {ent && (
             <div className="absolute left-3 top-10 w-64 border border-borde bg-superficie text-meta">
@@ -720,6 +887,7 @@ export function LienzoCad({
           <span>Zoom <span className="text-texto-2">{vista ? Math.round((vista.s / sTodo) * 100) : 100} %</span></span>
           <span>Entidades <span className="text-texto-2">{numero(entidades.length)}</span></span>
           <span>Capas <span className="text-texto-2">{capas.length - apagadas.size}/{capas.length}</span></span>
+          {choques && <span>Choques <span className="text-texto-2">{numero(totalChoques ?? choques.length)}</span></span>}
           <span className={herramienta === "medir" ? "text-aviso" : ""}>IMÁN {herramienta === "medir" ? "ACTIVO" : "—"}</span>
           <span className="ml-auto hidden lg:inline">
             {herramienta === "medir"
@@ -729,46 +897,81 @@ export function LienzoCad({
         </div>
       </div>
 
-      {/* Capas */}
+      {/* Panel derecho: capas y choques */}
       {panelCapas && (
-        <aside className="flex min-h-0 w-60 shrink-0 flex-col border-l border-borde" aria-label="Capas del plano">
+        <aside className="flex min-h-0 w-64 shrink-0 flex-col border-l border-borde" aria-label="Capas y choques del plano">
+          {(choques !== undefined || cargandoChoques) && (
+            <div className="flex border-b border-borde" role="tablist">
+              {(["choques", "capas"] as const).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  role="tab"
+                  aria-selected={pestana === t}
+                  onClick={() => setPestana(t)}
+                  className={cx("flex-1 px-3 py-2 text-left rotulo", pestana === t ? "text-texto shadow-[inset_0_-2px_0_var(--color-acento)]" : "text-texto-3 hover:text-texto-2")}
+                >
+                  {t === "choques" ? `Choques · ${choques ? numero(totalChoques ?? choques.length) : "…"}` : `Capas · ${capas.length}`}
+                </button>
+              ))}
+            </div>
+          )}
+          {pestana === "choques" && (choques !== undefined || cargandoChoques) ? (
+            <PanelChoques
+              choques={choques}
+              cargando={cargandoChoques}
+              nivelesOff={nivelesOff}
+              alCambiarNivel={(n) => setNivelesOff((o) => { const x = new Set(o); if (x.has(n)) x.delete(n); else x.add(n); return x; })}
+              elegido={choqueSel}
+              alElegir={(i) => {
+                const g = choques![i];
+                setChoqueSel(i);
+                setElegidaEnt(null);
+                const ext = caja ? Math.max(caja[2] - caja[0], caja[3] - caja[1]) * 0.02 : 1;
+                setVista(encuadrar([g.punto[0] - ext, g.punto[1] - ext, g.punto[0] + ext, g.punto[1] + ext], 1));
+              }}
+            />
+          ) : (
+            <>
           <div className="flex items-center justify-between border-b border-borde px-3 py-2">
-            <span className="rotulo">Capas · {capas.length}</span>
-            <button type="button" className="text-meta text-acento hover:underline" onClick={() => setApagadas(new Set())}>Todas</button>
-          </div>
-          <input
-            value={filtroCapa}
-            onChange={(e) => setFiltroCapa(e.target.value)}
-            placeholder="Buscar capa"
-            aria-label="Buscar capa"
-            className="mx-2 my-2 border border-borde-fuerte bg-fondo px-2 py-1 font-mono text-meta text-texto placeholder:text-texto-3 focus:border-acento focus:outline-none"
-          />
-          <ul className="flex-1 overflow-auto pb-2">
-            {capasFiltradas.map((c) => {
-              const visible = !apagadas.has(c.nombre);
-              return (
-                <li key={c.nombre} className="group flex items-center gap-2 px-3 py-1 hover:bg-superficie-2">
-                  <button
-                    type="button"
-                    onClick={() => setApagadas((a) => { const n = new Set(a); if (visible) n.add(c.nombre); else n.delete(c.nombre); return n; })}
-                    aria-pressed={visible}
-                    aria-label={`${visible ? "Apagar" : "Prender"} capa ${c.nombre}`}
-                    className={cx("grid size-4 shrink-0 place-items-center border", visible ? "border-transparent" : "border-borde-fuerte")}
-                    style={visible ? { background: c.color } : undefined}
-                  />
-                  <button
-                    type="button"
-                    className={cx("min-w-0 flex-1 truncate text-left font-mono text-rotulo", visible ? "text-texto" : "text-texto-3 line-through")}
-                    title="Clic: ver solo esta capa"
-                    onClick={() => setApagadas(new Set(capas.map((x) => x.nombre).filter((n) => n !== c.nombre)))}
-                  >
-                    {c.nombre}
-                  </button>
-                  <span className="font-mono text-rotulo text-texto-3">{numero(c.entidades)}</span>
-                </li>
-              );
-            })}
-          </ul>
+              <span className="rotulo">Capas · {capas.length}</span>
+              <button type="button" className="text-meta text-acento hover:underline" onClick={() => setApagadas(new Set())}>Todas</button>
+            </div>
+            <input
+              value={filtroCapa}
+              onChange={(e) => setFiltroCapa(e.target.value)}
+              placeholder="Buscar capa"
+              aria-label="Buscar capa"
+              className="mx-2 my-2 border border-borde-fuerte bg-fondo px-2 py-1 font-mono text-meta text-texto placeholder:text-texto-3 focus:border-acento focus:outline-none"
+            />
+            <ul className="flex-1 overflow-auto pb-2">
+              {capasFiltradas.map((c) => {
+                const visible = !apagadas.has(c.nombre);
+                return (
+                  <li key={c.nombre} className="group flex items-center gap-2 px-3 py-1 hover:bg-superficie-2">
+                    <button
+                      type="button"
+                      onClick={() => setApagadas((a) => { const n = new Set(a); if (visible) n.add(c.nombre); else n.delete(c.nombre); return n; })}
+                      aria-pressed={visible}
+                      aria-label={`${visible ? "Apagar" : "Prender"} capa ${c.nombre}`}
+                      className={cx("grid size-4 shrink-0 place-items-center border", visible ? "border-transparent" : "border-borde-fuerte")}
+                      style={visible ? { background: c.color } : undefined}
+                    />
+                    <button
+                      type="button"
+                      className={cx("min-w-0 flex-1 truncate text-left font-mono text-rotulo", visible ? "text-texto" : "text-texto-3 line-through")}
+                      title="Clic: ver solo esta capa"
+                      onClick={() => setApagadas(new Set(capas.map((x) => x.nombre).filter((n) => n !== c.nombre)))}
+                    >
+                      {c.nombre}
+                    </button>
+                    <span className="font-mono text-rotulo text-texto-3">{numero(c.entidades)}</span>
+                  </li>
+                );
+              })}
+            </ul>
+            </>
+          )}
         </aside>
       )}
     </div>

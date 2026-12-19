@@ -3,7 +3,7 @@
 import Link from "next/link";
 
 import type { Comparacion, Documento } from "@/api/archivos-tipos";
-import { useComparacion } from "@/hooks/use-archivos";
+import { useChoques, useComparacion } from "@/hooks/use-archivos";
 import { hace } from "@/lib/formato";
 import { cx, Esqueleto, IconoTipo, Tarjeta } from "@/components/ui";
 
@@ -37,6 +37,8 @@ function FilaCambio({ pid, doc }: { pid: string; doc: Documento }) {
   const a = v.numero - 1;
   const b = v.numero;
   const { data, error, isLoading } = useComparacion(doc.id, a, b);
+  const { data: choques } = useChoques(doc.tipo === "plano" ? v.id : null, v.procesado_en);
+  const graves = choques?.por_nivel.grave ?? 0;
   const hrefDoc = `/proyectos/${pid}/documentos/${doc.id}`;
 
   return (
@@ -64,6 +66,15 @@ function FilaCambio({ pid, doc }: { pid: string; doc: Documento }) {
           <span className="text-meta text-texto-3">No se pudo comparar</span>
         ) : (
           <Conteos comp={data} />
+        )}
+        {graves > 0 && (
+          <Link
+            href={hrefDoc}
+            className="inline-flex items-center gap-1.5 border border-peligro-borde px-2 py-0.5 text-meta font-medium text-peligro hover:bg-peligro-fondo"
+          >
+            <span className="size-2 rounded-full bg-peligro" aria-hidden />
+            {graves} {graves === 1 ? "choque grave" : "choques graves"}
+          </Link>
         )}
         <Link
           href={`${hrefDoc}/comparar?a=${a}&b=${b}`}

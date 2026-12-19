@@ -4,7 +4,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import type { NormaExtraccion, PlanoExtraccion, Version } from "@/api/archivos-tipos";
-import { useComparacion, useExtraccion } from "@/hooks/use-archivos";
+import { useChoques, useComparacion, useExtraccion } from "@/hooks/use-archivos";
 import { numero } from "@/lib/formato";
 import { cx, EstadoVacio, FilasEsqueleto, MensajeError } from "@/components/ui";
 import { colorAci, LienzoCad } from "./lienzo-cad";
@@ -127,6 +127,7 @@ export function Cifras({ items }: { items: [string, ReactNode][] }) {
 }
 
 function ExtraccionPlano({ version, ex }: { version: Version; ex: PlanoExtraccion }) {
+  const { data: choques, isLoading: cargandoChoques } = useChoques(version.id, version.procesado_en);
   const r = version.resumen?.tipo === "plano" ? version.resumen : null;
   return (
     <>
@@ -170,6 +171,9 @@ function ExtraccionPlano({ version, ex }: { version: Version; ex: PlanoExtraccio
         recintos={ex.recintos}
         unidades={unidadesReales(ex)}
         titulo={`Plano v${version.numero} · espacio modelo`}
+        choques={choques?.grupos}
+        totalChoques={choques?.total}
+        cargandoChoques={cargandoChoques}
       />
 
       <div className="grid gap-5 xl:grid-cols-2">

@@ -127,3 +127,18 @@ export interface Env {
   DB: D1Database;
   BUCKET: R2Bucket;
 }
+
+// ---- Choques (misma lógica que el MCP: backend/files/src/choques.ts) ----
+export type NivelChoque = "grave" | "medio" | "agudo";
+export interface LadoChoque { capa: string; disciplina: string; elementos: number; handles: string[] }
+export interface GrupoChoque {
+  nivel: NivelChoque; regla: "superposicion" | "fierro_tuberia";
+  a: LadoChoque; b: LadoChoque; choques: number; area?: number;
+  punto: [number, number]; // en coordenadas del dibujo
+}
+export interface ChoquesPlano {
+  grupos: GrupoChoque[]; // grave primero; hasta 200
+  total: number; por_nivel: Record<NivelChoque, number>;
+  revisados: { cuerpos: number; fierros: number; tuberias: number };
+  advertencias: string[];
+}
