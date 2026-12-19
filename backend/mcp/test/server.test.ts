@@ -1,6 +1,9 @@
 // Un cliente MCP real contra el servidor, en memoria. koji-ai-files se reemplaza por un FILES falso
 // que responde como su API (docs/archivos/contrato.md). `bun test`.
+import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import type { EntidadPlano, NormaExtraccion, PlanoExtraccion, Version } from "../src/archivos";
 import { crearServidor } from "../src/server";
@@ -12,11 +15,14 @@ const TOOLS = [
   "detect_choques",
   "geometria_plano",
   "read_articulo",
+  "read_decisiones",
   "read_entidades",
   "read_files",
   "read_normas",
+  "registrar_decision",
   "ver_plano",
 ];
+const ESCRIBEN = ["cargar_conocimiento_agente", "registrar_decision"];
 
 const usuario = { id: "u-nicolas", nombre: "Nicolás", rol: "Diseño" };
 const version = (id: string, documento_id: string, numero: number, estado: Version["estado"] = "listo"): Version => ({
@@ -76,7 +82,29 @@ const FILES = {
   },
 } as unknown as Fetcher;
 
-async function conectar(env: { FILES?: Fetcher; AGENTES?: Fetcher } = { FILES }, correo: string | null = null) {
+/** D1 falsa: SQLite en memoria con las migraciones reales y la forma mínima de D1 (prepare/bind/first/all/run). */
+function d1Falsa() {
+  const sqlite = new Database(":memory:");
+  const dir = join(import.meta.dir, "../../orchestrator/migrations");
+  for (const f of readdirSync(dir).sort()) sqlite.exec(readFileSync(join(dir, f), "utf8"));
+  sqlite.exec("INSERT INTO proyectos (id, nombre, creado_en, creado_por) VALUES ('p1', 'Edificio A', 'x', 'u-nicolas')");
+  sqlite.exec("INSERT INTO documentos (id, proyecto_id, tipo, nombre, creado_en) VALUES ('d-plano', 'p1', 'plano', 'Planta', 'x')");
+  return {
+    prepare: (sql: string) => ({
+      bind: (...v: unknown[]) => {
+        const q = sqlite.query(sql);
+        const valores = v as never[];
+        return {
+          first: async <T>() => (q.get(...valores) as T) ?? null,
+          all: async <T>() => ({ results: q.all(...valores) as T[] }),
+          run: async () => q.run(...valores),
+        };
+      },
+    }),
+  };
+}
+
+async function conectar(env: Record<string, unknown> = { FILES }, correo: string | null = null) {
   const [lado_cliente, lado_servidor] = InMemoryTransport.createLinkedPair();
   await crearServidor(env, correo).connect(lado_servidor);
   const cliente = new Client({ name: "test", version: "0" });
@@ -96,10 +124,11 @@ describe("catálogo", () => {
     for (const t of tools) expect(t.name).toMatch(/^[a-zA-Z0-9_-]{1,64}$/);
   });
 
-  test("todas tienen descripción y solo cargar_conocimiento_agente escribe", async () => {
+  test("solo cargar_conocimiento_agente y registrar_decision escriben, sin borrar nada, y todas tienen descripción", async () => {
     const { tools } = await (await conectar()).listTools();
     for (const t of tools) {
-      expect(t.annotations?.readOnlyHint).toBe(t.name !== "cargar_conocimiento_agente");
+      expect(t.annotations?.readOnlyHint).toBe(!ESCRIBEN.includes(t.name));
+      expect(t.annotations?.destructiveHint ?? false).toBe(false);
       expect(t.description?.length).toBeGreaterThan(0);
     }
   });
@@ -251,6 +280,58 @@ describe("ver_plano", () => {
     const r = await llamar("ver_plano", { documento: "d-norma" });
     expect(r.error).toBe(true);
     expect(r.texto).toContain("norma");
+  });
+});
+
+describe("decisiones", () => {
+  const base = { proyecto: "p1", asunto: "Colector cruza viga V-12", decision: "Se desvía la canalización eléctrica", motivo: "El colector va por gravedad" };
+
+  test("se registran firmadas y se leen con sus restricciones", async () => {
+    const cliente = await conectar({ FILES, DB: d1Falsa() }, "coordinador@koji.cl");
+    const r = await cliente.callTool({
+      name: "registrar_decision",
+      arguments: { ...base, documento: "d-plano", version: 2, handles: ["h1", "h2"], disciplinas: ["sanitaria", "electrica"],
+        cede: "electrica", restriccion: "La viga V-12 no se perfora",
+        propuestas: [{ disciplina: "sanitaria", propuesta: "Mover la eléctrica" }, { disciplina: "electrica", propuesta: "Perforar la viga" }] },
+    });
+    const d = (r.structuredContent as any).decision;
+    expect(d).toMatchObject({ decidido_por: "coordinador@koji.cl", cede: "electrica", handles: ["h1", "h2"], version: 2 });
+    expect(d.id).toMatch(/^dec-/);
+
+    const l = (await cliente.callTool({ name: "read_decisiones", arguments: { proyecto: "p1", handle: "h2" } })).structuredContent as any;
+    expect(l.restricciones).toEqual([{ decision: d.id, restriccion: "La viga V-12 no se perfora" }]);
+    expect(l.decisiones.items.map((x: any) => x.id)).toEqual([d.id]);
+    const otra = (await cliente.callTool({ name: "read_decisiones", arguments: { proyecto: "p1", disciplina: "gas" } })).structuredContent as any;
+    expect(otra.decisiones.total).toBe(0);
+  });
+
+  test("reemplazar deja vigente solo la nueva y conserva el historial", async () => {
+    const cliente = await conectar({ FILES, DB: d1Falsa() });
+    const llamarD = async (name: string, args: Record<string, unknown>) => (await cliente.callTool({ name, arguments: args }));
+    const a = ((await llamarD("registrar_decision", { ...base, restriccion: "No perforar V-12" })).structuredContent as any).decision;
+    const b = ((await llamarD("registrar_decision", { ...base, decision: "Pasada con camisa en V-12", reemplaza: a.id })).structuredContent as any).decision;
+    expect(b.decidido_por).toBe("local");
+
+    const vigentes = (await llamarD("read_decisiones", { proyecto: "p1" })).structuredContent as any;
+    expect(vigentes.decisiones.items.map((x: any) => x.id)).toEqual([b.id]);
+    expect(vigentes.restricciones).toEqual([]); // la restricción era de la reemplazada
+    const todas = (await llamarD("read_decisiones", { proyecto: "p1", incluir_reemplazadas: true })).structuredContent as any;
+    expect(todas.decisiones.items.find((x: any) => x.id === a.id).reemplazada_por).toBe(b.id);
+
+    const otraVez = await llamarD("registrar_decision", { ...base, reemplaza: a.id });
+    expect(otraVez.isError).toBe(true);
+    expect((otraVez.content as { text: string }[])[0].text).toContain(`reemplazada por "${b.id}"`);
+  });
+
+  test("un proyecto o documento ajeno, o sin DB, se explican al modelo", async () => {
+    const cliente = await conectar({ FILES, DB: d1Falsa() });
+    const r1 = await cliente.callTool({ name: "registrar_decision", arguments: { ...base, proyecto: "p9" } });
+    expect(JSON.stringify(r1.content)).toContain("No existe el proyecto");
+    const r2 = await cliente.callTool({ name: "registrar_decision", arguments: { ...base, documento: "d-otro" } });
+    expect(JSON.stringify(r2.content)).toContain("no es de este proyecto");
+    const r3 = await llamar("read_decisiones", { proyecto: "p1" });
+    expect(r3.error).toBe(true);
+    expect(r3.texto).toContain("falta el binding DB");
   });
 });
 

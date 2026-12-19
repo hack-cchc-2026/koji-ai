@@ -1,14 +1,17 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { ClienteArchivos } from "./archivos";
 import { registrarCargarConocimientoAgente } from "./tools/cargar_conocimiento_agente";
+import { RegistroDecisiones } from "./decisiones";
 import type { Env } from "./tools/comun";
 import { registrarCompararVersiones } from "./tools/comparar_versiones";
 import { registrarCubicacion } from "./tools/cubicacion";
 import { registrarDetectChoques } from "./tools/detect_choques";
+import { registrarReadDecisiones } from "./tools/read_decisiones";
 import { registrarReadArticulo } from "./tools/read_articulo";
 import { registrarReadEntidades } from "./tools/read_entidades";
 import { registrarReadFiles } from "./tools/read_files";
 import { registrarReadNormas } from "./tools/read_normas";
+import { registrarRegistrarDecision } from "./tools/registrar_decision";
 import { registrarVerPlano } from "./tools/ver_plano";
 
 export type { Env } from "./tools/comun";
@@ -25,6 +28,11 @@ const INSTRUCCIONES = `koji-ai: herramientas sobre los planos y normas de proyec
 - cargar_conocimiento_agente: lleva archivos locales del profesional (los lees tú) al contexto de un
   agente revisor (eléctrico, sanitario, gas, arquitecto). Úsala cuando pidan enseñarle o pasarle sus
   criterios o documentos a los agentes.
+- Criterios de la empresa: los de cada disciplina (docs/criterios) se cargan al agente con
+  cargar_conocimiento_agente o se suben como norma local "Criterios <Disciplina>". Al proponer cómo
+  resolver un choque como especialista, búscalos con read_normas y cita el criterio.
+- Decisiones: antes de proponer o decidir sobre un choque, lee read_decisiones del proyecto y respeta
+  sus restricciones. Cuando el coordinador confirme qué queda, guárdalo con registrar_decision.
 Si una tool responde que no está implementada, dilo y no inventes el resultado.`;
 
 /**
@@ -43,5 +51,8 @@ export function crearServidor(env: Env, correo: string | null = null): McpServer
   registrarCubicacion(server, archivos);
   registrarVerPlano(server, archivos);
   registrarCargarConocimientoAgente(server, env.AGENTES, correo);
+  const decisiones = new RegistroDecisiones(env.DB);
+  registrarReadDecisiones(server, decisiones);
+  registrarRegistrarDecision(server, decisiones, correo ?? "local");
   return server;
 }

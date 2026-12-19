@@ -1,4 +1,5 @@
 // Lo que comparten todas las tools: el Env del Worker, cómo responder y cómo fallar.
+import type { BaseUsuarios } from "../../../../frontend/web/src/auth/usuarios";
 
 /** Bindings y variables del Worker. Agrega aquí los que declares en wrangler.jsonc. */
 export interface Env {
@@ -6,6 +7,8 @@ export interface Env {
   FILES?: Fetcher;
   /** koji-ai-agentes por service binding: contextos de los agentes revisores. Opcional en tests. */
   AGENTES?: Fetcher;
+  /** D1 koji-ai-db (usuarios y decisiones). Basta la forma mínima de D1 que usa el login. Opcional en tests. */
+  DB?: BaseUsuarios;
 }
 
 /** Anotación para tools que solo leen (no cambian nada). Los clientes MCP la usan para no pedir confirmación. */
