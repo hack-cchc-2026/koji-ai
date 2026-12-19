@@ -4,6 +4,8 @@
 export interface Env {
   /** koji-ai-files por service binding: planos, normas y su extracción. Opcional en tests. */
   FILES?: Fetcher;
+  /** koji-ai-agentes por service binding: contextos de los agentes revisores. Opcional en tests. */
+  AGENTES?: Fetcher;
 }
 
 /** Anotación para tools que solo leen (no cambian nada). Los clientes MCP la usan para no pedir confirmación. */

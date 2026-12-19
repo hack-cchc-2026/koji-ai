@@ -1,0 +1,105 @@
+// Lo que lee cada agente: el plano y las normas del proyecto, vía koji-ai-files (service binding
+// FILES, rutas de docs/archivos/contrato.md). A cada especialista le llega lo de su disciplina.
+import { DEF_ROL, LIMITES } from "./config";
+import type { PlanoExtraccion, ResultadoBusqueda, Rol } from "./tipos";
+
+const BASE = "https://files/api/archivos";
+
+async function leer<T>(files: Fetcher, ruta: string): Promise<T> {
+  const r = await files.fetch(`${BASE}${ruta}`);
+  if (!r.ok) {
+    const cuerpo = (await r.json().catch(() => null)) as { error?: string } | null;
+    throw new Error(cuerpo?.error ?? `koji-ai-files respondió ${r.status} en ${ruta}`);
+  }
+  return r.json() as Promise<T>;
+}
+
+export interface VersionPlano {
+  id: string;
+  archivo: string;
+  estado: string;
+  documento_id: string;
+}
+
+export const leerVersion = (files: Fetcher, vid: string) => leer<VersionPlano>(files, `/versiones/${vid}`);
+export const leerExtraccion = (files: Fetcher, vid: string) => leer<PlanoExtraccion>(files, `/versiones/${vid}/extraccion`);
+export const leerProyecto = (files: Fetcher, pid: string) =>
+  leer<{ id: string; nombre: string; descripcion: string; documentos: { tipo: string; nombre: string }[] }>(files, `/proyectos/${pid}`);
+const buscar = (files: Fetcher, pid: string, q: string) =>
+  leer<ResultadoBusqueda[]>(files, `/proyectos/${pid}/normas/buscar?q=${encodeURIComponent(q)}`);
+
+/** Factor de unidades de dibujo a metros (mismas unidades que informa koji-ai-files). */
+export function aMetros(unidades: string): number | null {
+  return ({ mm: 0.001, cm: 0.01, dm: 0.1, m: 1, km: 1000, pulgadas: 0.0254, pies: 0.3048 } as Record<string, number>)[unidades] ?? null;
+}
+
+const recortar = (s: string, n: number) => (s.length > n ? s.slice(0, n) + "\n… (recortado)" : s);
+
+/** Capas que son de la disciplina: según la lectura de la IA si existe; si no, por el nombre. */
+export function capasDeRol(x: PlanoExtraccion, rol: Rol): Set<string> {
+  const ia = x.ia?.capas.filter((c) => c.disciplina === rol).map((c) => c.capa) ?? [];
+  if (ia.length) return new Set(ia);
+  return new Set(x.capas.map((c) => c.nombre).filter((n) => DEF_ROL[rol].capas.test(n)));
+}
+
+/** Plano en Markdown para un especialista: resumen general, recintos y lo de sus capas. */
+export function planoParaRol(x: PlanoExtraccion, rol: Rol): string {
+  const f = aMetros(x.unidades);
+  const l: string[] = [x.resumen_md.trim()];
+
+  if (x.ia) {
+    l.push("", "## Lectura del plano por IA (preprocesamiento)", x.ia.resumen);
+    if (x.ia.recintos.length) l.push("", "Usos de recintos: " + x.ia.recintos.map((r) => `${r.etiqueta} (${r.uso})`).join("; "));
+    if (x.ia.alertas.length) l.push("", "Alertas:", ...x.ia.alertas.map((a) => `- ${a}`));
+  }
+
+  if (x.recintos.length) {
+    l.push("", "## Recintos (etiqueta, área, centro x,y)");
+    for (const r of [...x.recintos].sort((a, b) => b.area - a.area).slice(0, 40)) {
+      const area = f ? `${(r.area * f * f).toFixed(2)} m²` : `${r.area.toFixed(0)} u²`;
+      l.push(`- ${r.etiqueta ?? "(sin etiqueta)"}: ${area}, centro ${r.centro[0].toFixed(0)},${r.centro[1].toFixed(0)}, capa ${r.capa}`);
+    }
+  }
+
+  const capas = capasDeRol(x, rol);
+  l.push("", `## Capas de tu disciplina (${capas.size})`);
+  if (!capas.size) {
+    l.push("No se identificaron capas de tu disciplina en este plano. Revisa con lo que hay y dilo si falta información.");
+  } else {
+    l.push([...capas].join(", "));
+    const textos = x.textos.filter((t) => capas.has(t.capa)).slice(0, 80);
+    if (textos.length) l.push("", "Textos en esas capas:", ...textos.map((t) => `- "${t.texto}" (${t.capa}, ${t.x.toFixed(0)},${t.y.toFixed(0)})`));
+    const bloques = x.bloques.filter((b) => b.ejemplos.some((e) => capas.has(e.capa))).slice(0, 30);
+    if (bloques.length) l.push("", "Bloques (símbolos) en esas capas:", ...bloques.map((b) => `- ${b.nombre}: ${b.cantidad}`));
+  }
+  return recortar(l.join("\n"), LIMITES.max_plano_md);
+}
+
+/**
+ * Fragmentos de normas para un rol: una búsqueda por palabra (FTS de koji-ai-files), tomando
+ * por turnos de cada búsqueda para que no gane una sola palabra. Devuelve Markdown y fuentes.
+ */
+export async function normasParaRol(files: Fetcher, pid: string, rol: Rol): Promise<{ md: string; fuentes: string[] }> {
+  const listas = await Promise.all(DEF_ROL[rol].normas.map((q) => buscar(files, pid, q).catch(() => [] as ResultadoBusqueda[])));
+  const vistos = new Set<string>();
+  const elegidos: ResultadoBusqueda[] = [];
+  for (let i = 0; elegidos.length < LIMITES.max_fragmentos && listas.some((x) => x.length > i); i++) {
+    for (const lista of listas) {
+      const r = lista[i];
+      if (!r) continue;
+      const clave = `${r.documento.id}|${r.fragmento.titulo}|${r.fragmento.texto.slice(0, 60)}`;
+      if (vistos.has(clave)) continue;
+      vistos.add(clave);
+      elegidos.push(r);
+      if (elegidos.length >= LIMITES.max_fragmentos) break;
+    }
+  }
+  if (!elegidos.length) return { md: "(El proyecto no tiene normas cargadas que traten tu disciplina.)", fuentes: [] };
+  const md = elegidos
+    .map((r) => {
+      const pag = r.fragmento.pagina ? `, p. ${r.fragmento.pagina}` : "";
+      return `### ${r.documento.nombre} — ${r.fragmento.titulo ?? "fragmento"}${pag}\n${recortar(r.fragmento.texto.trim(), LIMITES.max_fragmento)}`;
+    })
+    .join("\n\n");
+  return { md, fuentes: [...new Set(elegidos.map((r) => r.documento.nombre))] };
+}

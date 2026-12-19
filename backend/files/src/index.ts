@@ -1,11 +1,13 @@
 // Worker koji-ai-files: API del administrador de archivos (docs/archivos/contrato.md).
 import { carpetaVersion, procesarCola } from "./cola";
+import { detectarChoques, ORDEN_NIVEL } from "./choques";
 import { compararNormas, compararPlanos } from "./comparar";
 import { ahora, aVersion, cargarCuentas, documentosCon, usuarioDe, usuarioPorId, USUARIOS, type FilaVersion } from "./datos";
 import { ErrorHttp } from "./errores";
 import { consultaFts } from "./fragmentos";
 import { subir } from "./subidas";
 import type {
+  ChoquesPlano,
   Alcance, Comparacion, DocumentoDetalle, Env, Evento, NormaExtraccion, PlanoExtraccion, Proyecto, ProyectoDetalle,
   ResultadoBusqueda, ResumenVersion, TipoDocumento, Trabajo,
 } from "./tipos";
@@ -213,6 +215,32 @@ ruta("GET", "/versiones/:vid/extraccion", async ({ env, p }) => {
   exigirLista(v);
   const obj = await leerR2(env, `${carpeta(v)}/extraccion.json`);
   return new Response(obj.body, { headers: { "Content-Type": "application/json" } });
+});
+
+ruta("GET", "/versiones/:vid/choques", async ({ env, p }) => {
+  const v = await versionPorId(env, p.vid);
+  if (v.tipo !== "plano") throw new ErrorHttp(404, "Solo los planos tienen choques.");
+  exigirLista(v);
+  const clave = `${carpeta(v)}/choques.json`;
+  const guardado = await env.BUCKET.get(clave);
+  if (guardado) {
+    const c = await guardado.json<ChoquesPlano & { procesado_en?: string | null }>();
+    if (c.procesado_en === v.procesado_en) return json(c);
+  }
+  const ex = await (await leerR2(env, `${carpeta(v)}/extraccion.json`)).json<PlanoExtraccion>();
+  const r = detectarChoques(ex.entidades);
+  const grupos = [...r.grupos].sort((x, y) => ORDEN_NIVEL[x.nivel] - ORDEN_NIVEL[y.nivel] || y.choques - x.choques);
+  const por_nivel = { grave: 0, medio: 0, agudo: 0 };
+  for (const g of grupos) por_nivel[g.nivel]++;
+  const salida: ChoquesPlano = {
+    grupos: grupos.slice(0, 200),
+    total: grupos.length,
+    por_nivel,
+    revisados: { cuerpos: r.cuerpos, fierros: r.fierros, tuberias: r.tuberias },
+    advertencias: r.advertencias,
+  };
+  await env.BUCKET.put(clave, JSON.stringify({ ...salida, procesado_en: v.procesado_en }), { httpMetadata: { contentType: "application/json" } });
+  return json(salida);
 });
 
 ruta("GET", "/versiones/:vid/vista.svg", async ({ env, p }) => {

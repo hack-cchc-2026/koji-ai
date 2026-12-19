@@ -6,7 +6,7 @@ import {
   getCola,
   getComparacion,
   getDocumento,
-  getExtraccion,
+  getExtraccion, getChoques,
   getProyecto,
   getProyectos,
 } from "@/api/archivos";
@@ -52,6 +52,13 @@ export const useDocumento = (did: string) =>
  */
 export const useExtraccion = (vid: string | null, procesadoEn: string | null) =>
   useSWR(vid ? ["archivos/extraccion", vid, procesadoEn] : null, () => getExtraccion(vid!), {
+    revalidateOnFocus: false,
+    revalidateIfStale: false,
+  });
+
+/** Choques de un plano listo. Se calculan en el servidor la primera vez (puede tardar unos segundos). */
+export const useChoques = (vid: string | null, procesadoEn: string | null) =>
+  useSWR(vid ? ["archivos/choques", vid, procesadoEn] : null, () => getChoques(vid!), {
     revalidateOnFocus: false,
     revalidateIfStale: false,
   });

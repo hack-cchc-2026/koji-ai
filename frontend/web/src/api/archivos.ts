@@ -11,6 +11,7 @@ import type {
   ResultadoSubida,
   Trabajo,
   Version,
+  ChoquesPlano,
 } from "./archivos-tipos";
 import { ApiError, apiFetch } from "./client";
 
@@ -42,6 +43,7 @@ export const getComparacion = (did: string, a: number, b: number) =>
   get<Comparacion>(`/documentos/${did}/comparar?a=${a}&b=${b}`);
 export const getExtraccion = (vid: string) =>
   get<PlanoExtraccion | NormaExtraccion>(`/versiones/${vid}/extraccion`);
+export const getChoques = (vid: string) => get<ChoquesPlano>(`/versiones/${vid}/choques`);
 export const getCola = () => get<Trabajo[]>("/cola");
 export const procesarCola = () => post<{ procesados: number }>("/cola/procesar");
 

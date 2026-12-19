@@ -26,6 +26,7 @@ contexto del modelo. Nunca salen las `entidades` completas ni el SVG de la compa
 | `detect_choques` | Choques entre elementos de un plano (ver abajo) | `/versiones/:vid/extraccion` |
 | `cubicacion` | **Sin implementar.** Cantidades de obra de un plano | Pendiente |
 | `ver_plano` | Maqueta 3D del plano dentro del chat (MCP App, ver abajo) | `/versiones/:vid/extraccion` |
+| `cargar_conocimiento_agente` | Suma archivos locales del profesional (los lee el cliente) al contexto de un agente revisor; queda editable en la web | koji-ai-agentes `/proyectos/:pid/contextos/:rol/conocimiento` |
 | `geometria_plano` | Geometría de la maqueta. Solo la llama el panel (`visibility: ["app"]`) | `/versiones/:vid/extraccion` |
 
 `cubicacion` responde `isError` con "todavía no está implementada", para que el modelo no

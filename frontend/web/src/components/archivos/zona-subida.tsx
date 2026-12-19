@@ -34,10 +34,13 @@ export function ZonaSubida({
   pid,
   documentos,
   alSubir,
+  compacta = false,
 }: {
   pid: string;
   documentos: Documento[];
   alSubir: () => void;
+  /** Una sola línea (el proyecto ya tiene archivos); sigue siendo una zona de arrastre visible. */
+  compacta?: boolean;
 }) {
   const [items, setItems] = useState<Item[]>([]);
   const [encima, setEncima] = useState(false);
@@ -121,8 +124,11 @@ export function ZonaSubida({
           agregar(e.dataTransfer.files);
         }}
         className={cx(
-          "flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed px-6 py-8 text-center transition-colors focus-within:border-acento-500 focus-within:ring-2 focus-within:ring-acento-500/20",
-          encima ? "border-acento-500 bg-acento-50" : "border-neutro-300 bg-superficie hover:border-neutro-400 hover:bg-neutro-50",
+          "flex cursor-pointer border-2 border-dashed transition-colors focus-within:border-acento focus-within:ring-2 focus-within:ring-acento/20",
+          compacta
+            ? "flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5"
+            : "flex-col items-center justify-center gap-2 px-6 py-8 text-center",
+          encima ? "border-acento bg-acento-fondo" : "border-borde-fuerte bg-superficie hover:bg-fondo",
         )}
       >
         <input
@@ -135,22 +141,44 @@ export function ZonaSubida({
             e.target.value = "";
           }}
         />
-        <svg viewBox="0 0 24 24" className="size-7 text-neutro-400" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
+        <svg
+          viewBox="0 0 24 24"
+          className={cx("shrink-0 text-texto-3", compacta ? "size-5" : "size-7")}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          aria-hidden
+        >
           <path d="M12 16V4m0 0l-4 4m4-4l4 4M4 15v3a2 2 0 002 2h12a2 2 0 002-2v-3" />
         </svg>
-        <p className="text-sm font-medium text-neutro-800">
-          Arrastra aquí tus planos <span className="font-mono text-[13px]">.dwg</span> o normas{" "}
-          <span className="font-mono text-[13px]">.pdf/.docx</span>
-        </p>
-        <p className="text-xs text-neutro-500">
-          o <span className="font-medium text-acento-700 underline underline-offset-2">elige archivos</span> · también{" "}
-          <span className="font-mono">.dxf .txt .md</span> · planos hasta 15 MB, normas hasta 25 MB
-        </p>
+        {compacta ? (
+          <>
+            <p className="text-cuerpo text-texto">
+              <span className="font-medium">Arrastra aquí</span> planos <span className="font-mono text-meta">.dwg</span> o normas{" "}
+              <span className="font-mono text-meta">.pdf/.docx</span>, o{" "}
+              <span className="font-medium text-acento underline underline-offset-2">elige archivos</span>
+            </p>
+            <p className="text-meta text-texto-3 sm:ml-auto">
+              también <span className="font-mono">.dxf .txt .md</span> · planos 15 MB, normas 25 MB
+            </p>
+          </>
+        ) : (
+          <>
+            <p className="text-cuerpo font-medium text-texto">
+              Arrastra aquí tus planos <span className="font-mono text-meta">.dwg</span> o normas{" "}
+              <span className="font-mono text-meta">.pdf/.docx</span>
+            </p>
+            <p className="text-meta text-texto-2">
+              o <span className="font-medium text-acento underline underline-offset-2">elige archivos</span> · también{" "}
+              <span className="font-mono">.dxf .txt .md</span> · planos hasta 15 MB, normas hasta 25 MB
+            </p>
+          </>
+        )}
       </label>
 
       {items.length > 0 && (
-        <div className="rounded-lg border border-neutro-200 bg-superficie">
-          <ul className="divide-y divide-neutro-100">
+        <div className="border border-borde bg-superficie">
+          <ul className="divide-y divide-borde">
             {items.map((item) => (
               <FilaSubida
                 key={item.clave}
@@ -163,7 +191,7 @@ export function ZonaSubida({
               />
             ))}
           </ul>
-          <div className="flex items-center justify-between gap-3 border-t border-neutro-200 bg-neutro-50 px-4 py-2.5">
+          <div className="flex items-center justify-between gap-3 border-t border-borde bg-fondo px-4 py-2.5">
             <button
               className={boton.fantasma}
               disabled={subiendo}
@@ -219,22 +247,22 @@ function FilaSubida({
       <div className="flex flex-wrap items-start gap-3">
         <div className="mt-1.5">{item.tipo ? <IconoTipo tipo={item.tipo} /> : <span className="block size-4" />}</div>
         <div className="min-w-0 flex-1 space-y-2">
-          <div className="flex flex-wrap items-center gap-2 text-xs text-neutro-500">
-            <span className="max-w-[24ch] truncate font-mono text-neutro-700" title={item.archivo.name}>
+          <div className="flex flex-wrap items-center gap-2 text-meta text-texto-2">
+            <span className="max-w-[24ch] truncate font-mono text-texto" title={item.archivo.name}>
               {item.archivo.name}
             </span>
             <span className="font-mono">{formatoBytes(item.archivo.size)}</span>
             {item.tipo && <Insignia tono={item.tipo === "plano" ? "azul" : "gris"}>{item.tipo === "plano" ? "Plano" : "Norma"}</Insignia>}
             {item.tipo && editable && (
               doc ? (
-                <span className="text-neutro-600">
-                  Nueva versión de <span className="font-medium text-neutro-900">{doc.nombre}</span>{" "}
+                <span className="text-texto-2">
+                  Nueva versión de <span className="font-medium text-texto">{doc.nombre}</span>{" "}
                   <span className="font-mono">
                     (v{item.versionBase ?? doc.ultima_version.numero} → v{(item.versionBase ?? doc.ultima_version.numero) + 1})
                   </span>
                 </span>
               ) : (
-                <span className="text-neutro-600">Documento nuevo · v1</span>
+                <span className="text-texto-2">Documento nuevo · v1</span>
               )
             )}
           </div>
@@ -260,7 +288,7 @@ function FilaSubida({
                 />
               </label>
               {item.tipo === "norma" ? (
-                <div role="radiogroup" aria-label="Alcance de la norma" className="inline-flex rounded-md border border-neutro-300 bg-neutro-50 p-0.5 text-sm">
+                <div role="radiogroup" aria-label="Alcance de la norma" className="inline-flex border border-borde-fuerte bg-fondo p-0.5 text-cuerpo">
                   {(["general", "local"] as const).map((a) => (
                     <button
                       key={a}
@@ -270,8 +298,8 @@ function FilaSubida({
                       onClick={() => alCambiar({ alcance: a })}
                       title={a === "general" ? "Aplica a todo proyecto (OGUC, NCh)" : "Solo este proyecto (bases, especificaciones, ordenanza local)"}
                       className={cx(
-                        "rounded px-2.5 py-1",
-                        item.alcance === a ? "bg-superficie font-medium text-neutro-900 shadow-sm" : "text-neutro-500 hover:text-neutro-800",
+                        "px-2.5 py-1",
+                        item.alcance === a ? "bg-superficie font-medium text-texto shadow-sm" : "text-texto-2 hover:text-texto",
                       )}
                     >
                       {a === "general" ? "General" : "Local"}
@@ -284,34 +312,34 @@ function FilaSubida({
             </div>
           )}
 
-          {item.estado === "preparado" && error && <p className="text-xs text-peligro-700">{error}</p>}
+          {item.estado === "preparado" && error && <p className="text-meta text-peligro">{error}</p>}
 
           {item.estado === "subiendo" && (
             <div className="flex items-center gap-2">
-              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-neutro-100">
-                <div className="h-full rounded-full bg-acento-600 transition-[width]" style={{ width: `${Math.round(item.progreso * 100)}%` }} />
+              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-superficie-2">
+                <div className="h-full rounded-full bg-acento transition-[width]" style={{ width: `${Math.round(item.progreso * 100)}%` }} />
               </div>
-              <span className="w-10 text-right font-mono text-xs text-neutro-500">{Math.round(item.progreso * 100)}%</span>
+              <span className="w-10 text-right font-mono text-meta text-texto-2">{Math.round(item.progreso * 100)}%</span>
             </div>
           )}
 
           {item.estado === "error" && (
-            <p role="alert" className="rounded-md border border-peligro-200 bg-peligro-50 px-2.5 py-1.5 text-xs text-peligro-800">
+            <p role="alert" className="border border-peligro-borde bg-peligro-fondo px-2.5 py-1.5 text-meta text-peligro">
               No se subió: {item.error}
             </p>
           )}
 
           {item.estado === "listo" && r && (
             <div className="space-y-1.5">
-              <p className="text-sm text-neutro-700">
-                <span className="font-medium text-ok-700">Subido</span> como{" "}
-                <Link href={`/proyectos/${pid}/documentos/${r.documento.id}`} className="font-medium text-acento-700 underline-offset-2 hover:underline">
+              <p className="text-cuerpo text-texto">
+                <span className="font-medium text-ok">Subido</span> como{" "}
+                <Link href={`/proyectos/${pid}/documentos/${r.documento.id}`} className="font-medium text-acento underline-offset-2 hover:underline">
                   {r.documento.nombre} <span className="font-mono">v{r.version.numero}</span>
                 </Link>
                 {r.nuevo_documento ? " · documento nuevo" : ""}
               </p>
               {r.conflicto && (
-                <p role="status" className="rounded-md border border-aviso-300 bg-aviso-50 px-2.5 py-1.5 text-xs text-aviso-900">
+                <p role="status" className="border border-aviso-borde bg-aviso-fondo px-2.5 py-1.5 text-meta text-aviso">
                   <strong className="font-semibold">Ojo:</strong> alguien subió la{" "}
                   <span className="font-mono">v{r.ultima_antes}</span> mientras preparabas esta; tu archivo quedó como{" "}
                   <span className="font-mono">v{r.version.numero}</span>. Revisa las diferencias antes de seguir.

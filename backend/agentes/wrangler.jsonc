@@ -1,0 +1,38 @@
+// Granja de agentes de revisión: un orquestador y cuatro especialistas (eléctrico, sanitario, gas,
+// arquitecto), cada uno un Durable Object. Leen planos y normas de koji-ai-files y escriben el
+// resultado en D1 (tablas de 0004_agentes.sql). La salida final es un IFC4 con las observaciones.
+// Secreto (lo sube CI desde GitHub, infra/secretos.sh): OPENCODE_API_KEY. En local: .dev.vars.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "koji-ai-agentes",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-04",
+  "compatibility_flags": ["nodejs_compat"],
+  // Solo se alcanza por service binding AGENTES: desde el Worker web (rutas /api/agentes/*) y desde
+  // el MCP (tool cargar_conocimiento_agente).
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": { "enabled": true },
+  "durable_objects": {
+    "bindings": [
+      { "name": "OrquestadorAgent", "class_name": "OrquestadorAgent" },
+      { "name": "EspecialistaAgent", "class_name": "EspecialistaAgent" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["OrquestadorAgent", "EspecialistaAgent"] }],
+  // Sin database_id: wrangler busca la D1 por nombre. Las migraciones son las del orchestrator.
+  "d1_databases": [
+    { "binding": "DB", "database_name": "koji-ai-db", "migrations_dir": "../orchestrator/migrations" }
+  ],
+  // Planos y normas. koji-ai-files se despliega antes que este Worker.
+  "services": [{ "binding": "FILES", "service": "koji-ai-files" }],
+  "vars": {
+    // OpenCode Zen, endpoint OpenAI-compatible (POST {LLM_BASE_URL}/chat/completions).
+    "LLM_BASE_URL": "https://opencode.ai/inference/openai/v1",
+    // Especialistas: barato y rápido. Orquestador (contextos y consolidación): más capaz.
+    "LLM_MODELO_ESPECIALISTA": "deepseek-v4.1-flash",
+    "LLM_MODELO_ORQUESTADOR": "kimi-k3.1-pro",
+    // Lo que espera una tool del MCP (integrar archivos locales al contexto): sin razonamiento, ~10 s.
+    "LLM_MODELO_RAPIDO": "glm-5.3-flash"
+  }
+}

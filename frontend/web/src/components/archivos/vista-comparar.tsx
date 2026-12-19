@@ -20,7 +20,7 @@ export function VistaComparar({ pid, did, a, b }: { pid: string; did: string; a:
   const { data: comp, error, isLoading } = useComparacion(did, va, vb);
 
   return (
-    <main className="mx-auto w-full max-w-[1400px] flex-1 space-y-5 px-4 py-6 sm:px-6">
+    <main className="mx-auto w-full max-w-pagina flex-1 space-y-5 px-4 py-6 sm:px-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-1">
           <Migas
@@ -31,10 +31,10 @@ export function VistaComparar({ pid, did, a, b }: { pid: string; did: string; a:
               { texto: "Comparar" },
             ]}
           />
-          <h1 className="text-2xl font-semibold tracking-tight text-neutro-900">
+          <h1 className="text-titulo-l font-semibold tracking-tight text-texto">
             {doc?.nombre ?? "…"}{" "}
             {va != null && vb != null && (
-              <span className="font-mono text-xl text-neutro-500">
+              <span className="font-mono text-titulo text-texto-2">
                 v{va} → v{vb}
               </span>
             )}
@@ -48,9 +48,9 @@ export function VistaComparar({ pid, did, a, b }: { pid: string; did: string; a:
       {errorDoc && <MensajeError error={errorDoc} />}
       {doc && doc.versiones.length < 2 && (
         <Tarjeta>
-          <p className="p-4 text-sm text-neutro-600">
+          <p className="p-4 text-cuerpo text-texto-2">
             Este documento tiene una sola versión. Sube otra con el mismo nombre para comparar.{" "}
-            <Link href={`/proyectos/${pid}`} className="text-acento-700 hover:underline">
+            <Link href={`/proyectos/${pid}`} className="text-acento hover:underline">
               Ir al proyecto
             </Link>
           </p>
@@ -62,20 +62,16 @@ export function VistaComparar({ pid, did, a, b }: { pid: string; did: string; a:
 
       {comp && (
         <>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <p className="flex flex-wrap items-center gap-x-4 gap-y-1 border-y border-borde py-2 text-meta text-texto-2">
             {[comp.a, comp.b].map((v, i) => (
-              <div key={v.id} className="rounded-lg border border-neutro-200 bg-superficie px-4 py-3 text-sm">
-                <p className="text-[11px] font-medium uppercase tracking-wide text-neutro-500">{i === 0 ? "Antes (A)" : "Después (B)"}</p>
-                <p className="mt-0.5">
-                  <span className="font-mono font-semibold text-neutro-900">v{v.numero}</span>{" "}
-                  <span className="text-neutro-800">{v.mensaje}</span>
-                </p>
-                <p className="text-xs text-neutro-500">
-                  {v.subido_por.nombre} · {hace(v.subido_en)}
-                </p>
-              </div>
+              <span key={v.id} className="inline-flex items-baseline gap-1.5">
+                <span className="rotulo">{i === 0 ? "Antes" : "Después"}</span>
+                <span className="font-mono font-semibold text-texto">v{v.numero}</span>
+                <span className="text-texto">{v.mensaje}</span>
+                <span>· {v.subido_por.nombre} · {hace(v.subido_en)}</span>
+              </span>
             ))}
-          </div>
+          </p>
           {comp.tipo === "plano" ? <DiffPlano comp={comp} /> : <DiffNorma comp={comp} />}
         </>
       )}

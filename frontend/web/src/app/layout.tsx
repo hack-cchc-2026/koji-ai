@@ -1,16 +1,18 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Archivo, Red_Hat_Mono } from "next/font/google";
 import "./globals.css";
 
 import { BarraSuperior } from "@/components/barra-superior";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+// Archivo en sus tres anchos (75–125): condensada para rótulos, normal para texto, ancha para la marca.
+const archivo = Archivo({
+  variable: "--font-archivo",
   subsets: ["latin"],
+  axes: ["wdth"],
 });
 
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
+const redHatMono = Red_Hat_Mono({
+  variable: "--font-red-hat-mono",
   subsets: ["latin"],
 });
 
@@ -19,12 +21,20 @@ export const metadata: Metadata = {
   description: "Planos y normativa de cada proyecto, versionados y listos para el agente.",
 };
 
+// Aplica el tema antes de pintar, para que no parpadee: lo guardado por el botón de la barra o,
+// si no hay elección, el del sistema. Va inline porque tiene que correr antes que React.
+const temaInicial = `try{var t=localStorage.getItem("koji-tema");if(t!=="claro"&&t!=="oscuro")t=matchMedia("(prefers-color-scheme: light)").matches?"claro":"oscuro";document.documentElement.dataset.tema=t}catch(e){}`;
+
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="es-CL"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      className={`${archivo.variable} ${redHatMono.variable} h-full antialiased`}
+      suppressHydrationWarning
     >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: temaInicial }} />
+      </head>
       <body className="min-h-full flex flex-col">
         <BarraSuperior />
         {children}

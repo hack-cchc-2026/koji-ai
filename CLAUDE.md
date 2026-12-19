@@ -9,3 +9,12 @@ Proyecto de hackathon: integración continua y un solo ambiente (producción).
 
 Antes de tocar infraestructura, deploy o configuración, carga la skill `hackathon-ci`. Para
 escribir o revisar código, `karpathy-guidelines`. Ambas están en `.skills/`.
+
+## Interfaz
+
+Antes de escribir o cambiar UI en `frontend/web`, lee `DESIGN.md`. Usa solo los tokens semánticos
+(`bg-superficie`, `text-texto-2`, `border-borde`, `text-meta`…). No escribas colores a mano, valores
+arbitrarios de Tailwind (`text-[13px]`), `rounded-*` ni colores por defecto de Tailwind: no existen.
+Las diferencias entre versiones usan `diff-*`. Si necesitas un token que no existe, propónlo en
+`DESIGN.md` en vez de inventarlo en el componente.
+

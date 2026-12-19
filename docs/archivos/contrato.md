@@ -61,6 +61,7 @@ mostrando a estos usuarios simulados.
 | `GET /versiones/:vid` | Una versión | `Version` |
 | `GET /versiones/:vid/descargar` | El archivo original | bytes |
 | `GET /versiones/:vid/extraccion` | Lo que leerá el agente | `PlanoExtraccion` o `NormaExtraccion` |
+| `GET /versiones/:vid/choques` | Choques del plano agrupados por evento, con nivel (misma lógica que la herramienta del MCP). Se guarda en R2 la primera vez | `ChoquesPlano` |
 | `GET /versiones/:vid/vista.svg` | Vista del plano (solo planos listos) | SVG |
 | `POST /versiones/:vid/reprocesar` | Vuelve a procesar una versión `listo` o `error` (el original no cambia; extracción, vista y fragmentos se reemplazan). 409 si ya está en cola o procesando | `Version` (202) |
 | `GET /cola` | Últimos 50 trabajos, con posición en la fila | `Trabajo[]` |
@@ -168,6 +169,14 @@ export interface PlanoExtraccion {
   entidades: EntidadPlano[];
   resumen_md: string;  // resumen en Markdown pensado para el agente
   advertencias: string[];
+  ia?: LecturaIA | null; // lectura con IA del preprocesamiento (null si falló; ausente en extracciones antiguas)
+}
+
+export interface LecturaIA {
+  modelo: string; resumen: string;
+  capas: { capa: string; disciplina: "electrico" | "sanitario" | "gas" | "arquitecto" | "estructura" | "otra"; descripcion: string }[];
+  recintos: { etiqueta: string; uso: string }[];   // solo etiquetas que existen en el plano
+  alertas: string[];
 }
 
 // ---- Extracción de normas ----
@@ -183,6 +192,12 @@ export interface ResultadoBusqueda {
 
 // ---- Comparación ----
 export type Comparacion = ComparacionPlano | ComparacionNorma;
+/** Grupo de cambios cercanos en el plano. `caja` en coordenadas del dibujo (y hacia arriba). */
+export interface ZonaCambio {
+  caja: [number, number, number, number];
+  agregadas: number; eliminadas: number; modificadas: number;
+  capas: string[]; // hasta 3, las con más cambios
+}
 export interface ComparacionPlano {
   tipo: "plano"; a: Version; b: Version;
   resumen: { agregadas: number; eliminadas: number; modificadas: number; sin_cambio: number };
@@ -190,6 +205,8 @@ export interface ComparacionPlano {
   textos: { cambio: "agregado" | "eliminado" | "modificado"; antes: string | null; despues: string | null; capa: string }[];
   svg: string;         // ambas versiones superpuestas: gris sin cambio, verde agregado, rojo eliminado, ámbar modificado
   metodo: "handle" | "huella"; // por handle; si casi ningún handle coincide, por huella de geometría
+  zonas: ZonaCambio[]; // cambios agrupados por cercanía, en orden de lectura (arriba-izquierda primero)
+  cambios: { agregadas: string[]; eliminadas: string[]; modificadas: string[] }; // handles: agregadas y modificadas de B, eliminadas de A
 }
 export interface ComparacionNorma {
   tipo: "norma"; a: Version; b: Version;

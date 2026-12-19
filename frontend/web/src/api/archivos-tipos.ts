@@ -84,6 +84,16 @@ export interface PlanoExtraccion {
   entidades: EntidadPlano[];
   resumen_md: string;  // resumen en Markdown pensado para el agente
   advertencias: string[];
+  ia?: LecturaIA | null; // lectura con IA del preprocesamiento; ausente en extracciones antiguas
+}
+
+export type Disciplina = "electrico" | "sanitario" | "gas" | "arquitecto" | "estructura" | "otra";
+export interface LecturaIA {
+  modelo: string;
+  resumen: string;
+  capas: { capa: string; disciplina: Disciplina; descripcion: string }[];
+  recintos: { etiqueta: string; uso: string }[];
+  alertas: string[];
 }
 
 // ---- Extracción de normas ----
@@ -99,6 +109,12 @@ export interface ResultadoBusqueda {
 
 // ---- Comparación ----
 export type Comparacion = ComparacionPlano | ComparacionNorma;
+/** Grupo de cambios cercanos en el plano. `caja` en coordenadas del dibujo (y hacia arriba). */
+export interface ZonaCambio {
+  caja: [number, number, number, number];
+  agregadas: number; eliminadas: number; modificadas: number;
+  capas: string[]; // hasta 3, las con más cambios
+}
 export interface ComparacionPlano {
   tipo: "plano"; a: Version; b: Version;
   resumen: { agregadas: number; eliminadas: number; modificadas: number; sin_cambio: number };
@@ -106,9 +122,26 @@ export interface ComparacionPlano {
   textos: { cambio: "agregado" | "eliminado" | "modificado"; antes: string | null; despues: string | null; capa: string }[];
   svg: string;         // ambas versiones superpuestas: gris sin cambio, verde agregado, rojo eliminado, ámbar modificado
   metodo: "handle" | "huella"; // por handle; si casi ningún handle coincide, por huella de geometría
+  zonas: ZonaCambio[]; // cambios agrupados por cercanía, en orden de lectura (arriba-izquierda primero)
+  cambios: { agregadas: string[]; eliminadas: string[]; modificadas: string[] }; // handles: agregadas y modificadas de B, eliminadas de A
 }
 export interface ComparacionNorma {
   tipo: "norma"; a: Version; b: Version;
   resumen: { lineas_agregadas: number; lineas_eliminadas: number; fragmentos_cambiados: number };
   bloques: { titulo: string | null; lineas: { tipo: "+" | "-" | " "; texto: string; na: number | null; nb: number | null }[] }[];
+}
+
+// ---- Choques (misma lógica que el MCP: backend/files/src/choques.ts) ----
+export type NivelChoque = "grave" | "medio" | "agudo";
+export interface LadoChoque { capa: string; disciplina: string; elementos: number; handles: string[] }
+export interface GrupoChoque {
+  nivel: NivelChoque; regla: "superposicion" | "fierro_tuberia";
+  a: LadoChoque; b: LadoChoque; choques: number; area?: number;
+  punto: [number, number]; // en coordenadas del dibujo
+}
+export interface ChoquesPlano {
+  grupos: GrupoChoque[]; // grave primero; hasta 200
+  total: number; por_nivel: Record<NivelChoque, number>;
+  revisados: { cuerpos: number; fierros: number; tuberias: number };
+  advertencias: string[];
 }

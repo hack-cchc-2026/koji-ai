@@ -6,6 +6,7 @@ import type { EntidadPlano, NormaExtraccion, PlanoExtraccion, Version } from "..
 import { crearServidor } from "../src/server";
 
 const TOOLS = [
+  "cargar_conocimiento_agente",
   "comparar_versiones",
   "cubicacion",
   "detect_choques",
@@ -75,9 +76,9 @@ const FILES = {
   },
 } as unknown as Fetcher;
 
-async function conectar(env = { FILES }) {
+async function conectar(env: { FILES?: Fetcher; AGENTES?: Fetcher } = { FILES }, correo: string | null = null) {
   const [lado_cliente, lado_servidor] = InMemoryTransport.createLinkedPair();
-  await crearServidor(env).connect(lado_servidor);
+  await crearServidor(env, correo).connect(lado_servidor);
   const cliente = new Client({ name: "test", version: "0" });
   await cliente.connect(lado_cliente);
   return cliente;
@@ -95,10 +96,10 @@ describe("catálogo", () => {
     for (const t of tools) expect(t.name).toMatch(/^[a-zA-Z0-9_-]{1,64}$/);
   });
 
-  test("todas son de solo lectura y tienen descripción", async () => {
+  test("todas tienen descripción y solo cargar_conocimiento_agente escribe", async () => {
     const { tools } = await (await conectar()).listTools();
     for (const t of tools) {
-      expect(t.annotations?.readOnlyHint).toBe(true);
+      expect(t.annotations?.readOnlyHint).toBe(t.name !== "cargar_conocimiento_agente");
       expect(t.description?.length).toBeGreaterThan(0);
     }
   });
@@ -268,5 +269,46 @@ describe("sin construir y sin conexión", () => {
 
   test("las rutas pedidas son las del contrato", () => {
     for (const r of pedidas) expect(r).toMatch(/^\/(proyectos|documentos|versiones)/);
+  });
+});
+
+describe("cargar_conocimiento_agente", () => {
+  const recibidas: { url: string; usuario: string | null; cuerpo: any }[] = [];
+  const AGENTES = {
+    async fetch(req: Request) {
+      const cuerpo = await req.json();
+      recibidas.push({ url: new URL(req.url).pathname, usuario: req.headers.get("X-Koji-Usuario"), cuerpo });
+      if (new URL(req.url).pathname.includes("/p-no/")) return Response.json({ error: "El proyecto no existe." }, { status: 404 });
+      return Response.json({ contexto: { markdown: "# Especialista en gas\n## Conocimiento del profesional", fuentes: ["local: criterios.md"], actualizado_en: "x" }, tokens: 10 });
+    },
+  } as unknown as Fetcher;
+  const args = (proyecto: string) => ({ proyecto, rol: "gas", archivos: [{ nombre: "criterios.md", contenido: "Calefont fuera del baño." }] });
+
+  test("manda los archivos al rol con el correo de la cuenta y devuelve el contexto", async () => {
+    const r = await (await conectar({ FILES, AGENTES }, "ana@koji.cl")).callTool({ name: "cargar_conocimiento_agente", arguments: args("p1") });
+    expect(r.isError).toBeFalsy();
+    expect(recibidas.at(-1)).toEqual({
+      url: "/api/agentes/proyectos/p1/contextos/gas/conocimiento",
+      usuario: "ana@koji.cl",
+      cuerpo: { archivos: [{ nombre: "criterios.md", contenido: "Calefont fuera del baño." }] },
+    });
+    expect((r.structuredContent as any).fuentes).toEqual(["local: criterios.md"]);
+  });
+
+  test("los errores del Worker llegan al modelo", async () => {
+    const r = await (await conectar({ FILES, AGENTES })).callTool({ name: "cargar_conocimiento_agente", arguments: args("p-no") });
+    expect(r.isError).toBe(true);
+    expect(JSON.stringify(r.content)).toContain("El proyecto no existe.");
+  });
+
+  test("rechaza un rol que no existe", async () => {
+    const r = await (await conectar({ FILES, AGENTES })).callTool({ name: "cargar_conocimiento_agente", arguments: { ...args("p1"), rol: "estructural" } });
+    expect(r.isError).toBe(true);
+  });
+
+  test("sin el binding AGENTES lo dice", async () => {
+    const r = await (await conectar({ FILES })).callTool({ name: "cargar_conocimiento_agente", arguments: args("p1") });
+    expect(r.isError).toBe(true);
+    expect(JSON.stringify(r.content)).toContain("falta el binding AGENTES");
   });
 });

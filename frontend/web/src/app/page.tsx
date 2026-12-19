@@ -7,7 +7,7 @@ export default function Home() {
       <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6">
         <ListaProyectos />
       </main>
-      <footer className="mx-auto w-full max-w-5xl px-4 pb-6 text-xs text-neutro-400 sm:px-6">
+      <footer className="mx-auto w-full max-w-5xl px-4 pb-6 text-meta text-texto-3 sm:px-6">
         <HealthStatus />
       </footer>
     </>

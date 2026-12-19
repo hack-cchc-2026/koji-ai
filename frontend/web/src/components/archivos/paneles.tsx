@@ -50,7 +50,7 @@ export function PanelCola({
       titulo={
         <span className="flex items-center gap-2">
           Cola de procesamiento
-          {enFila.length > 0 && <span className="rounded-full bg-neutro-100 px-1.5 font-mono text-xs text-neutro-600">{enFila.length}</span>}
+          {enFila.length > 0 && <span className="rounded-full bg-superficie-2 px-1.5 font-mono text-meta text-texto-2">{enFila.length}</span>}
         </span>
       }
       accion={
@@ -62,30 +62,30 @@ export function PanelCola({
       {!trabajos && !error && <FilasEsqueleto filas={2} />}
       {error != null && <MensajeError error={error} className="m-3" />}
       {fallo != null && <MensajeError error={fallo} className="m-3" />}
-      {aviso && <p className="mx-4 mt-3 text-xs text-neutro-500">{aviso}</p>}
+      {aviso && <p className="mx-4 mt-3 text-meta text-texto-2">{aviso}</p>}
       {trabajos && enFila.length === 0 && (
-        <p className="px-4 py-4 text-sm text-neutro-500">Nada en espera. Todo lo subido ya está procesado.</p>
+        <p className="px-4 py-4 text-cuerpo text-texto-2">Nada en espera. Todo lo subido ya está procesado.</p>
       )}
       {enFila.length > 0 && (
-        <ol className="divide-y divide-neutro-100">
+        <ol className="divide-y divide-borde">
           {enFila.map((t) => (
             <li key={t.id} className="flex items-center gap-3 px-4 py-2">
               <span
                 className={cx(
-                  "grid size-6 shrink-0 place-items-center rounded-full font-mono text-[11px] font-semibold",
-                  t.estado === "tomado" ? "bg-acento-600 text-sobre-acento" : "bg-neutro-100 text-neutro-700",
+                  "grid size-6 shrink-0 place-items-center rounded-full font-mono text-rotulo font-semibold",
+                  t.estado === "tomado" ? "bg-acento text-sobre-claro" : "bg-superficie-2 text-texto",
                 )}
                 aria-label={t.estado === "tomado" ? "Procesando" : `Posición ${t.posicion}`}
               >
                 {t.estado === "tomado" ? "▸" : t.posicion}
               </span>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm text-neutro-900">
-                  {t.documento.nombre} <span className="font-mono text-neutro-500">v{t.version.numero}</span>
+                <p className="truncate text-cuerpo text-texto">
+                  {t.documento.nombre} <span className="font-mono text-texto-2">v{t.version.numero}</span>
                 </p>
-                <p className="text-xs text-neutro-500">
+                <p className="text-meta text-texto-2">
                   {t.estado === "tomado" ? "Procesando ahora" : "Esperando"} · {hace(t.creado_en)}
-                  {t.intentos > 1 && <span className="text-aviso-700"> · intento {t.intentos}</span>}
+                  {t.intentos > 1 && <span className="text-aviso"> · intento {t.intentos}</span>}
                 </p>
               </div>
             </li>
@@ -93,15 +93,15 @@ export function PanelCola({
         </ol>
       )}
       {recientes.length > 0 && (
-        <div className="border-t border-neutro-100 px-4 py-2">
-          <p className="mb-1 text-[11px] font-medium uppercase tracking-wide text-neutro-400">Terminados</p>
+        <div className="border-t border-borde px-4 py-2">
+          <p className="mb-1 text-rotulo font-medium uppercase tracking-wide text-texto-3">Terminados</p>
           <ul className="space-y-0.5">
             {recientes.map((t) => (
-              <li key={t.id} className="flex items-center justify-between gap-2 text-xs">
-                <span className="truncate text-neutro-600">
+              <li key={t.id} className="flex items-center justify-between gap-2 text-meta">
+                <span className="truncate text-texto-2">
                   {t.documento.nombre} <span className="font-mono">v{t.version.numero}</span>
                 </span>
-                <span className={t.estado === "error" ? "text-peligro-700" : "text-ok-700"}>
+                <span className={t.estado === "error" ? "text-peligro" : "text-ok"}>
                   {t.estado === "error" ? "Error" : "Listo"}
                 </span>
               </li>
@@ -140,27 +140,27 @@ export function PanelActividad({
               <span
                 className={cx(
                   "mt-1.5 size-2 shrink-0 rounded-full ring-4 ring-superficie",
-                  e.tipo === "subida" ? "bg-acento-500" : e.tipo === "procesado" ? "bg-ok-500" : "bg-peligro-500",
+                  e.tipo === "subida" ? "bg-acento" : e.tipo === "procesado" ? "bg-ok" : "bg-peligro",
                 )}
                 aria-hidden
               />
-              <div className="min-w-0 flex-1 text-sm">
-                <p className="text-neutro-700">
+              <div className="min-w-0 flex-1 text-cuerpo">
+                <p className="text-texto">
                   {e.tipo === "subida" ? (
                     <>
-                      <span className="font-medium text-neutro-900">{e.usuario?.nombre ?? "Alguien"}</span> {VERBO.subida}{" "}
+                      <span className="font-medium text-texto">{e.usuario?.nombre ?? "Alguien"}</span> {VERBO.subida}{" "}
                     </>
                   ) : (
                     <>{VERBO[e.tipo]} </>
                   )}
-                  <Link href={`/proyectos/${pid}/documentos/${e.documento.id}`} className="font-medium text-neutro-900 hover:text-acento-700 hover:underline">
+                  <Link href={`/proyectos/${pid}/documentos/${e.documento.id}`} className="font-medium text-texto hover:text-acento hover:underline">
                     <IconoTipo tipo={e.documento.tipo} className="mr-1 inline size-3.5 align-[-2px]" />
                     {e.documento.nombre}
                   </Link>{" "}
-                  <span className="font-mono text-xs text-neutro-500">v{e.version}</span>
+                  <span className="font-mono text-meta text-texto-2">v{e.version}</span>
                 </p>
-                {e.detalle && <p className={cx("truncate text-xs", e.tipo === "error" ? "text-peligro-700" : "text-neutro-500")} title={e.detalle}>{e.detalle}</p>}
-                <p className="text-xs text-neutro-400">{hace(e.en)}</p>
+                {e.detalle && <p className={cx("truncate text-meta", e.tipo === "error" ? "text-peligro" : "text-texto-2")} title={e.detalle}>{e.detalle}</p>}
+                <p className="text-meta text-texto-3">{hace(e.en)}</p>
               </div>
             </li>
           ))}

@@ -1,15 +1,16 @@
 // Punto de entrada en Cloudflare. Primero el inicio de sesión (src/auth/acceso.ts): sin una sesión
 // de una cuenta habilitada no pasa nada más. Después /api/yo (la cuenta de la sesión),
-// /api/archivos/* al Worker de archivos, el resto de /api/* al Worker de la API y lo demás a Next.
+// /api/archivos/* al Worker de archivos, /api/agentes/* a la granja de agentes, el resto de /api/*
+// al Worker de la API y lo demás a Next.
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: lo genera `opennextjs-cloudflare build`
 import nextHandler from "./.open-next/worker.js";
 import { controlarAcceso, type EnvAcceso } from "./src/auth/acceso";
 
 type Enlace = { fetch(request: Request): Promise<Response> };
-type Env = EnvAcceso & { API: Enlace; FILES: Enlace; ASSETS: Enlace };
+type Env = EnvAcceso & { API: Enlace; FILES: Enlace; AGENTES: Enlace; ASSETS: Enlace };
 
-/** Cabecera con el correo de la sesión. La lee koji-ai-files; lo que mande el navegador se borra. */
+/** Cabecera con el correo de la sesión. La leen koji-ai-files y koji-ai-agentes; lo que mande el navegador se borra. */
 const CABECERA_USUARIO = "X-Koji-Usuario";
 
 function conIdentidad(request: Request, correo: string | null): Request {
@@ -40,6 +41,9 @@ const worker = {
     const conCuenta = conIdentidad(request, correo);
     if (pathname === "/api/archivos" || pathname.startsWith("/api/archivos/")) {
       return env.FILES.fetch(conCuenta);
+    }
+    if (pathname === "/api/agentes" || pathname.startsWith("/api/agentes/")) {
+      return env.AGENTES.fetch(conCuenta);
     }
     if (pathname === "/api" || pathname.startsWith("/api/")) {
       return env.API.fetch(conCuenta);

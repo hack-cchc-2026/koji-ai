@@ -26,8 +26,8 @@ export function SelectorVersiones({
   const href = `/proyectos/${pid}/documentos/${did}/comparar?a=${a}&b=${b}`;
 
   const select = (valor: number, cambiar: (n: number) => void, etiqueta: string) => (
-    <label className="flex items-center gap-1.5 text-sm">
-      <span className="text-neutro-500">{etiqueta}</span>
+    <label className="flex items-center gap-1.5 text-cuerpo">
+      <span className="text-texto-2">{etiqueta}</span>
       <select value={valor} onChange={(e) => cambiar(Number(e.target.value))} className={`${campo} w-auto py-1 font-mono`}>
         {numeros.map((n) => (
           <option key={n} value={n}>
@@ -55,7 +55,7 @@ export function SelectorVersiones({
       </button>
       {select(b, setB, "con")}
       {a === b ? (
-        <span className="text-xs text-neutro-500">Elige dos versiones distintas</span>
+        <span className="text-meta text-texto-2">Elige dos versiones distintas</span>
       ) : (
         <Link href={href} className={boton.primario}>
           Comparar

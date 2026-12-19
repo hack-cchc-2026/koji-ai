@@ -1,7 +1,8 @@
 // Páginas del inicio de sesión: entrar, cuenta pendiente, error, administración de usuarios y
 // conectar un cliente MCP (la usa también koji-ai-mcp, backend/mcp/src/index.ts).
-// HTML autocontenido (sin scripts ni recursos externos) con los colores de globals.css (neutro
-// slate y acento azul) y el logo "K" de la barra superior. Se sirven antes de llegar a Next.
+// HTML autocontenido (sin scripts ni recursos externos) que se sirve antes de llegar a Next, así
+// que no puede importar globals.css: copia aquí los valores de sus tokens (tema oscuro, y claro
+// con prefers-color-scheme), la barra como cajetín y radio 0. Si cambian los tokens, cámbialos aquí.
 
 import { ROLES, type Usuario } from "./usuarios";
 
@@ -13,43 +14,53 @@ const LOGO = `<span class="logo" aria-hidden="true">K</span>`;
 const G = `<svg viewBox="0 0 18 18" aria-hidden="true"><path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62z"/><path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.33A9 9 0 0 0 9 18z"/><path fill="#FBBC05" d="M3.97 10.72A5.4 5.4 0 0 1 3.68 9c0-.6.1-1.18.29-1.72V4.95H.96A9 9 0 0 0 0 9c0 1.45.35 2.83.96 4.05l3.01-2.33z"/><path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.59A9 9 0 0 0 9 0 9 9 0 0 0 .96 4.95l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58z"/></svg>`;
 
 const ESTILO = `
-:root{color-scheme:light;--n50:#f8fafc;--n100:#f1f5f9;--n200:#e2e8f0;--n300:#cbd5e1;--n400:#94a3b8;--n500:#64748b;
---n700:#334155;--n900:#0f172a;--a500:#3b82f6;--a600:#2563eb;--ok:#059669;--av:#d97706;--pe:#dc2626;
---sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+:root{color-scheme:dark;--fondo:#101317;--superficie:#15191e;--superficie-2:#1c2127;--borde:#242a31;--borde-fuerte:#363d46;
+--texto:#ece8df;--texto-2:#aaa69d;--texto-3:#8f8b83;--sobre-claro:#0b0d10;--acento:#8fe3c8;
+--ok:#8fe3c8;--aviso:#e69f00;--aviso-fondo:#231c10;--aviso-borde:#7a5a1c;--peligro:#f2777a;--peligro-fondo:#24161a;--peligro-borde:#5a2a30;
+--sans:"Archivo",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+--mono:"Red Hat Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+@media (prefers-color-scheme:light){:root{color-scheme:light;--fondo:#f3f1ec;--superficie:#fbfaf8;--superficie-2:#ebe8e1;--borde:#dcd8cf;
+--borde-fuerte:#b9b4a9;--texto:#17191c;--texto-2:#474b51;--texto-3:#5d6168;--sobre-claro:#fbfaf8;--acento:#0a6c57;--ok:#0a6c57;
+--aviso:#8c5a00;--aviso-fondo:#f8eed8;--aviso-borde:#e2bd6e;--peligro:#b3261e;--peligro-fondo:#f9e9e8;--peligro-borde:#e3a29f}}
 *{box-sizing:border-box}
-html,body{margin:0;min-height:100%;background:var(--n50);color:var(--n900);font:14px/1.5 var(--sans);-webkit-font-smoothing:antialiased}
+html,body{margin:0;min-height:100%;background:var(--fondo);color:var(--texto);font:15px/1.55 var(--sans);-webkit-font-smoothing:antialiased}
 body{min-height:100vh;display:flex;flex-direction:column}
-.barra{display:flex;align-items:center;gap:8px;height:56px;padding:0 24px;border-bottom:1px solid var(--n200);background:#fff}
-.logo{display:grid;place-items:center;width:28px;height:28px;border-radius:6px;background:var(--n900);color:#fff;font:600 14px ui-monospace,monospace}
-.marca{font-weight:600;letter-spacing:-.01em}.sub{color:var(--n400)}
-.barra .der{margin-left:auto;display:flex;gap:16px;align-items:center;color:var(--n500);font-size:13px}
-.barra a{color:var(--n700);text-decoration:none}.barra a:hover{color:var(--a600)}
+.barra{display:flex;align-items:stretch;height:48px;border-bottom:1px solid var(--borde);background:var(--superficie)}
+.barra>*{display:flex;align-items:center}
+.logo{display:none}
+.marca{padding:0 20px;border-right:1px solid var(--borde);font-weight:800;font-stretch:125%;letter-spacing:.04em;text-transform:uppercase}
+.sub{padding:0 16px;border-right:1px solid var(--borde);color:var(--texto-3);font-size:11px;font-weight:500;font-stretch:75%;letter-spacing:.09em;text-transform:uppercase}
+.barra .der{margin-left:auto;display:flex;gap:16px;align-items:center;padding:0 16px;border-left:1px solid var(--borde);color:var(--texto-2);font-size:13px}
+.barra .der:empty{display:none}
+.barra a{color:var(--texto-2);text-decoration:none}.barra a:hover{color:var(--texto)}
+a:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid var(--acento);outline-offset:2px}
 main{flex:1;display:grid;place-items:center;padding:32px 16px}
-.caja{width:100%;max-width:400px;background:#fff;border:1px solid var(--n200);border-radius:12px;box-shadow:0 1px 2px rgb(15 23 42/.05)}
+.caja{width:100%;max-width:400px;background:var(--superficie);border:1px solid var(--borde)}
 .caja.ancha{max-width:960px}
-.cabeza{padding:20px 20px 0;display:grid;gap:2px}
-.rotulo{margin:0;font-size:12px;font-weight:500;color:var(--n500)}
-h1{margin:0;font-size:18px;font-weight:600;letter-spacing:-.01em}
-.cuerpo{padding:16px 20px 20px;display:grid;gap:14px}
-p{margin:0;color:var(--n500)}
+.cabeza{padding:12px 16px;display:grid;gap:4px;border-bottom:1px solid var(--borde)}
+.rotulo{margin:0;font-size:11px;font-weight:500;font-stretch:75%;letter-spacing:.09em;text-transform:uppercase;color:var(--texto-3)}
+h1{margin:0;font-size:18px;line-height:1.3;font-weight:700}
+.cuerpo{padding:16px;display:grid;gap:14px}
+p{margin:0;color:var(--texto-2)}
 .boton{all:unset;box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:10px;height:40px;width:100%;
-border-radius:8px;border:1px solid var(--n300);background:#fff;color:var(--n900);font:500 14px var(--sans);cursor:pointer}
-.boton:hover{background:var(--n50)}.boton:focus-visible{outline:2px solid var(--a500);outline-offset:2px}
+border:1px solid var(--borde-fuerte);background:transparent;color:var(--texto);font:500 15px var(--sans);cursor:pointer}
+.boton:hover{background:var(--superficie-2);border-color:var(--texto-3)}.boton:focus-visible{outline:2px solid var(--acento);outline-offset:2px}
 .boton svg{width:18px;height:18px}
-.aviso{border-radius:8px;padding:10px 12px;background:#fffbeb;border:1px solid #fde68a;color:#92400e}
-.aviso.error{background:#fef2f2;border-color:#fecaca;color:#991b1b}
-.dato{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--n100);font-size:13px}
-.dato span:first-child{color:var(--n500)}.dato span:last-child{text-align:right;word-break:break-all}
-.pie{padding:12px 20px;border-top:1px solid var(--n100);font-size:12px;color:var(--n500)}
-.estado{display:inline-flex;align-items:center;gap:6px}.estado::before{content:"";width:8px;height:8px;border-radius:99px;background:var(--n400)}
-.estado.si::before{background:var(--ok)}.estado.no::before{background:var(--av)}
+.aviso{padding:10px 12px;background:var(--aviso-fondo);border:1px solid var(--aviso-borde);color:var(--aviso)}
+.aviso.error{background:var(--peligro-fondo);border-color:var(--peligro-borde);color:var(--peligro)}
+.dato{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--borde);font-size:13px}
+.dato span:first-child{color:var(--texto-3)}.dato span:last-child{text-align:right;word-break:break-all;font-family:var(--mono)}
+.pie{padding:12px 16px;border-top:1px solid var(--borde);font-size:13px;color:var(--texto-3)}
+.estado{display:inline-flex;align-items:center;gap:6px}.estado::before{content:"";width:8px;height:8px;background:var(--texto-3)}
+.estado.si::before{background:var(--ok)}.estado.no::before{background:var(--aviso)}
 table{width:100%;border-collapse:collapse;font-size:13px}
-th{text-align:left;font-size:12px;font-weight:500;color:var(--n500);padding:8px 12px;border-bottom:1px solid var(--n200)}
-td{padding:10px 12px;border-top:1px solid var(--n100);vertical-align:middle}
-.tenue{color:var(--n500)}
-select{background:#fff;color:var(--n900);border:1px solid var(--n300);border-radius:6px;height:30px;padding:0 6px;font:13px var(--sans)}
-.mini{all:unset;cursor:pointer;height:30px;padding:0 12px;border-radius:6px;background:var(--n900);color:#fff;font:500 13px var(--sans);display:inline-flex;align-items:center}
-.mini:hover{background:var(--n700)}
+th{text-align:left;font-size:11px;font-weight:500;font-stretch:75%;letter-spacing:.09em;text-transform:uppercase;color:var(--texto-3);padding:8px 12px;border-bottom:1px solid var(--borde)}
+td{padding:10px 12px;border-top:1px solid var(--borde);vertical-align:middle}
+.tenue{color:var(--texto-3)}
+select{background:var(--fondo);color:var(--texto);border:1px solid var(--borde-fuerte);border-radius:0;height:30px;padding:0 6px;font:13px var(--sans)}
+.mini{all:unset;cursor:pointer;height:30px;padding:0 12px;background:var(--texto);color:var(--sobre-claro);font:600 13px var(--sans);display:inline-flex;align-items:center}
+.mini:hover{background:var(--texto-2)}.mini:focus-visible{outline:2px solid var(--acento);outline-offset:2px}
+.mini:disabled,select:disabled{opacity:.5;cursor:not-allowed}
 form.fila{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:0}
 .fila-botones{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0}
 .tabla{overflow-x:auto}
@@ -132,7 +143,7 @@ export function paginaConectar(o: { cliente: string; dominio?: string; destino: 
     cuerpo: caja({
       rotulo: "Conector MCP",
       titulo: `Conectar ${o.cliente} con Koji`,
-      cuerpo: `<p><b style="color:var(--n900);font-weight:600">${esc(o.cliente)}</b> pide leer con tu cuenta los planos y normas de tus proyectos en Koji.</p>
+      cuerpo: `<p><b style="color:var(--texto);font-weight:600">${esc(o.cliente)}</b> pide leer con tu cuenta los planos y normas de tus proyectos en Koji.</p>
 <div>${o.dominio ? `<div class="dato"><span>Cliente verificado</span><span>${esc(o.dominio)}</span></div>` : ""}
 <div class="dato"><span>Devuelve el acceso a</span><span>${esc(o.destino)}</span></div></div>
 ${o.local ? `<div class="aviso">El acceso vuelve a un programa de este computador. Continúa solo si lo abriste tú.</div>` : ""}

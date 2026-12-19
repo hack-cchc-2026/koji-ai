@@ -17,5 +17,12 @@
   // LibreDWG (src/vendor/libredwg-web.wasm) se importa como módulo WebAssembly compilado.
   "rules": [{ "type": "CompiledWasm", "globs": ["**/*.wasm"], "fallthrough": true }],
   // Leer un DWG grande puede tomar varios segundos de CPU.
-  "limits": { "cpu_ms": 300000 }
+  "limits": { "cpu_ms": 300000 },
+  // Lectura del plano con IA al procesarlo (src/lectura-ia.ts), por OpenCode Zen. Modelo rápido:
+  // la subida procesa dentro de waitUntil. Secreto OPENCODE_API_KEY (CI, infra/secretos.sh); sin él
+  // el plano se procesa igual, sin lectura con IA.
+  "vars": {
+    "LLM_BASE_URL": "https://opencode.ai/inference/openai/v1",
+    "LLM_MODELO_LECTURA": "glm-5.3-flash"
+  }
 }

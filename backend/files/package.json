@@ -15,6 +15,7 @@
     "@mlightcad/libredwg-web": "0.9.14",
     "diff": "^9.0.0",
     "mammoth": "^1.13.1",
+    "polyclip-ts": "^0.16.8",
     "unpdf": "^3.1.0"
   },
   "devDependencies": {

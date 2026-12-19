@@ -1,0 +1,335 @@
+// OrquestadorAgent: conduce una revisión. Nombre del Durable Object = id de la revisión.
+//
+// 1. preparar: lee el plano (koji-ai-files), asegura el contexto .md de cada rol (lo genera desde
+//    las normas si falta) y arma el encargo de cada especialista.
+// 2. Ronda 1: cada especialista revisa y entrega observaciones.
+// 3. Ronda 2: cada uno lee lo que dijeron los demás y responde (de acuerdo, objeta, interferencia).
+// 4. consolidar: el LLM del orquestador escribe el resumen. La salida descargable es el IFC.
+//
+// Límites (config.LIMITES): rondas, tokens de la revisión y por agente, y un plazo. Al vencer el
+// plazo (schedule) o agotar los tokens se cierra con lo entregado y se detiene a los especialistas:
+// ningún Durable Object queda trabajando.
+import { Agent, getAgentByName } from "agents";
+import { z } from "zod";
+import { DEF_ROL, LIMITES, nombreEspecialista, ROLES } from "../config";
+import { generarContexto, leerContexto } from "../contextos";
+import { leerExtraccion, leerVersion, normasParaRol, planoParaRol } from "../expediente";
+import { pedirJson, type Uso } from "../llm";
+import { configLLM } from "../modelos";
+import type { Autor, Encargo, Entrega, Env, Mensaje, Observacion, Revision, Rol } from "../tipos";
+import { lineaObservacion } from "./especialista";
+
+const MAX_MENSAJES = 300;
+const TERMINALES = new Set(["terminada", "vencida", "detenida", "error"]);
+
+export interface Inicio {
+  revision_id: string;
+  proyecto_id: string;
+  version_id: string;
+  creado_por: string | null;
+}
+
+/** Lo que cada especialista recibe igual en todas las rondas. Vive en el SQL del DO, no en el state. */
+interface Material {
+  contexto_md: string;
+  plano_md: string;
+  normas_md: string;
+}
+
+export class OrquestadorAgent extends Agent<Env, Revision> {
+  initialState: Revision = {
+    id: "",
+    proyecto_id: "",
+    version_id: "",
+    plano: "",
+    estado: "preparando",
+    ronda: 0,
+    max_rondas: LIMITES.max_rondas,
+    agentes: ROLES.map((rol) => ({ rol, estado: "esperando", tokens: 0, llamadas: 0 })),
+    mensajes: [],
+    observaciones: [],
+    resumen: null,
+    tokens: 0,
+    max_tokens: LIMITES.max_tokens_revision,
+    creado_por: null,
+    iniciado_en: null,
+    vence_en: null,
+    terminado_en: null,
+  };
+
+  /** Crea la revisión. Vuelve enseguida: el trabajo sigue en la cola del DO. */
+  async iniciar(p: Inicio): Promise<Revision> {
+    if (this.state.iniciado_en) return this.state;
+    const ahora = new Date();
+    this.setState({
+      ...this.initialState,
+      id: p.revision_id,
+      proyecto_id: p.proyecto_id,
+      version_id: p.version_id,
+      creado_por: p.creado_por,
+      iniciado_en: ahora.toISOString(),
+      vence_en: new Date(ahora.getTime() + LIMITES.plazo_s * 1000).toISOString(),
+    });
+    this.sql`CREATE TABLE IF NOT EXISTS material (rol TEXT PRIMARY KEY, json TEXT NOT NULL)`;
+    await this.schedule(LIMITES.plazo_s, "vencer");
+    await this.queue("preparar", {});
+    return this.state;
+  }
+
+  async ver(): Promise<Revision> {
+    return this.state;
+  }
+
+  /** Lo llama un especialista para dejar un mensaje en la conversación. */
+  async anotar(de: Autor, para: Autor[] | "todos", tipo: Mensaje["tipo"], texto: string, ref: string | null = null): Promise<void> {
+    if (TERMINALES.has(this.state.estado)) return;
+    this.agregarMensajes([{ de, para, tipo, texto, ref }]);
+  }
+
+  async detener(motivo = "Detenida por el usuario"): Promise<Revision> {
+    if (!TERMINALES.has(this.state.estado)) await this.cerrar("detenida", motivo);
+    return this.state;
+  }
+
+  // ─── Pasos (callbacks de queue/schedule) ──────────────────────────────────────
+
+  async preparar(): Promise<void> {
+    if (this.state.estado !== "preparando") return;
+    try {
+      await this.keepAliveWhile(async () => {
+        const s = this.state;
+        const version = await leerVersion(this.env.FILES, s.version_id);
+        if (version.estado !== "listo") throw new Error("El plano todavía no está procesado.");
+        this.setState({ ...this.state, plano: version.archivo });
+        await this.env.DB.prepare(`UPDATE revisiones SET plano = ? WHERE id = ?`).bind(version.archivo, s.id).run();
+        this.decir("todos", "nota", `Empiezo la revisión de ${version.archivo} con ${ROLES.length} especialistas, hasta ${LIMITES.max_rondas} rondas.`);
+        const x = await leerExtraccion(this.env.FILES, s.version_id);
+        const uso: Uso = { tokens: 0, llamadas: 0 };
+
+        // Los cuatro en paralelo: generar un contexto con el LLM toma cerca de un minuto.
+        const materiales = await Promise.all(
+          ROLES.map(async (rol): Promise<[Rol, Material]> => {
+            let contexto = await leerContexto(this.env.DB, s.proyecto_id, rol);
+            if (!contexto) {
+              this.decir([rol], "nota", `No hay contexto para ${DEF_ROL[rol].nombre} en este proyecto: lo genero desde las normas cargadas.`);
+              try {
+                contexto = await generarContexto(this.env, s.proyecto_id, rol, s.creado_por, uso);
+              } catch (e) {
+                this.decir([rol], "error", `No pude generar el contexto (${mensajeDe(e)}); sigue con el rol base.`);
+              }
+            }
+            const normas = await normasParaRol(this.env.FILES, s.proyecto_id, rol);
+            return [rol, {
+              contexto_md: contexto?.markdown ?? `# ${DEF_ROL[rol].nombre}\nRevisas ${DEF_ROL[rol].foco}.`,
+              plano_md: planoParaRol(x, rol),
+              normas_md: normas.md,
+            }];
+          }),
+        );
+        for (const [rol, m] of materiales) this.sql`INSERT OR REPLACE INTO material (rol, json) VALUES (${rol}, ${JSON.stringify(m)})`;
+        this.sumarTokens(uso.tokens);
+      });
+    } catch (e) {
+      await this.cerrar("error", `No pude preparar la revisión: ${mensajeDe(e)}`);
+      return;
+    }
+    await this.lanzarRonda(1);
+  }
+
+  /** Lo llama cada especialista al terminar su ronda. */
+  async entregar(e: Entrega): Promise<void> {
+    const s = this.state;
+    if (TERMINALES.has(s.estado) || e.ronda !== s.ronda) return;
+
+    const previas = s.observaciones.filter((o) => o.rol === e.rol).length;
+    const nuevas: Observacion[] = e.observaciones.map((o, i) => ({
+      ...o,
+      id: `${DEF_ROL[e.rol].prefijo}-${previas + i + 1}`,
+      rol: e.rol,
+      ronda: e.ronda,
+      respuestas: [],
+    }));
+    const observaciones = s.observaciones.map((o) => {
+      const rs = e.respuestas.filter((r) => r.observacion === o.id).map((r) => ({ rol: e.rol, postura: r.postura, texto: r.texto }));
+      return rs.length ? { ...o, respuestas: [...o.respuestas, ...rs] } : o;
+    });
+
+    this.setState({
+      ...s,
+      observaciones: [...observaciones, ...nuevas],
+      agentes: s.agentes.map((a) =>
+        a.rol === e.rol
+          ? { ...a, estado: e.error ? "error" : e.sin_presupuesto ? "sin_presupuesto" : "entregó", tokens: a.tokens + e.tokens, llamadas: a.llamadas + e.llamadas }
+          : a,
+      ),
+    });
+    this.sumarTokens(e.tokens);
+
+    const porNombre = (id: string) => s.observaciones.find((o) => o.id === id);
+    this.agregarMensajes([
+      ...e.respuestas.map((r) => ({
+        de: e.rol as Autor,
+        para: [porNombre(r.observacion)?.rol ?? "orquestador"] as Autor[],
+        tipo: "respuesta" as const,
+        texto: `${etiquetaPostura[r.postura]}: ${r.texto}`,
+        ref: r.observacion,
+      })),
+      ...nuevas.map((o) => ({ de: e.rol as Autor, para: "todos" as const, tipo: "observacion" as const, texto: `${o.titulo}. ${o.detalle}`, ref: o.id })),
+      ...(e.error ? [{ de: e.rol as Autor, para: ["orquestador"] as Autor[], tipo: "error" as const, texto: e.error, ref: null }] : []),
+      ...(e.sin_presupuesto ? [{ de: e.rol as Autor, para: ["orquestador"] as Autor[], tipo: "nota" as const, texto: "Agoté mi presupuesto de tokens: no reviso más.", ref: null }] : []),
+      ...(!e.error && !e.sin_presupuesto && !nuevas.length && !e.respuestas.length
+        ? [{ de: e.rol as Autor, para: "todos" as const, tipo: "nota" as const, texto: "Nada que agregar en esta ronda.", ref: null }]
+        : []),
+    ]);
+
+    if (this.state.agentes.every((a) => a.estado !== "trabajando")) await this.queue("avanzar", { ronda: e.ronda });
+  }
+
+  async avanzar(p: { ronda: number }): Promise<void> {
+    const s = this.state;
+    if (TERMINALES.has(s.estado) || s.ronda !== p.ronda || s.estado === "consolidando") return;
+    if (s.tokens >= s.max_tokens) {
+      this.decir("todos", "nota", `Se alcanzó el tope de ${s.max_tokens.toLocaleString("es-CL")} tokens de la revisión: cierro con lo que hay.`);
+    } else if (p.ronda < s.max_rondas && s.observaciones.length) {
+      await this.lanzarRonda(p.ronda + 1);
+      return;
+    }
+    await this.consolidar();
+  }
+
+  async consolidar(): Promise<void> {
+    if (TERMINALES.has(this.state.estado)) return;
+    this.setState({ ...this.state, estado: "consolidando" });
+    this.decir("todos", "nota", "Consolido las observaciones de todos.");
+    let resumen = resumenSinLLM(this.state.observaciones);
+    if (this.state.tokens < this.state.max_tokens && this.state.observaciones.length) {
+      const uso: Uso = { tokens: 0, llamadas: 0 };
+      try {
+        const r = await this.keepAliveWhile(() =>
+          pedirJson(
+            configLLM(this.env, "orquestador"),
+            {
+              sistema:
+                `Eres el coordinador de una revisión de un proyecto de construcción en Chile. Con las observaciones ` +
+                `de los especialistas y sus respuestas, escribe un resumen ejecutivo en Markdown (español): ` +
+                `"## Prioridades" (lo que hay que corregir primero, citando los ids), "## Interferencias entre ` +
+                `especialidades" y "## Puntos en discusión" (donde hubo objeciones). No inventes nada que no esté en las observaciones.`,
+              usuario: this.state.observaciones.map(lineaConRespuestas).join("\n"),
+              esquema: z.object({ markdown: z.string().min(20) }),
+              max_llamadas: 2,
+            },
+            uso,
+          ),
+        );
+        resumen = r.markdown;
+      } catch (e) {
+        this.decir("todos", "error", `No pude escribir el resumen con el LLM (${mensajeDe(e)}); queda el resumen simple.`);
+      }
+      this.sumarTokens(uso.tokens);
+    }
+    this.setState({ ...this.state, resumen });
+    this.decir("todos", "resumen", resumen);
+    await this.cerrar("terminada", null);
+  }
+
+  /** Respaldo del plazo: si la revisión sigue abierta, se cierra con lo entregado. */
+  async vencer(): Promise<void> {
+    if (TERMINALES.has(this.state.estado)) return;
+    if (!this.state.resumen) this.setState({ ...this.state, resumen: resumenSinLLM(this.state.observaciones) });
+    await this.cerrar("vencida", `Venció el plazo de ${LIMITES.plazo_s / 60} minutos: cierro con lo entregado.`);
+  }
+
+  // ─── Internos ────────────────────────────────────────────────────────────────
+
+  private async lanzarRonda(ronda: number): Promise<void> {
+    this.setState({
+      ...this.state,
+      estado: "en_curso",
+      ronda,
+      agentes: this.state.agentes.map((a) => ({ ...a, estado: "trabajando" })),
+    });
+    this.decir(
+      "todos",
+      "nota",
+      ronda === 1 ? "Ronda 1: cada uno revisa el plano desde su especialidad." : `Ronda ${ronda}: lean lo que observaron los demás y respondan donde les toque.`,
+    );
+    if (ronda === 1) await this.env.DB.prepare(`UPDATE revisiones SET estado = 'en_curso' WHERE id = ?`).bind(this.state.id).run();
+    const materiales = new Map(this.sql<{ rol: Rol; json: string }>`SELECT rol, json FROM material`.map((f) => [f.rol, JSON.parse(f.json) as Material]));
+    await Promise.all(
+      ROLES.map(async (rol) => {
+        const m = materiales.get(rol)!;
+        const encargo: Encargo = {
+          revision_id: this.state.id,
+          rol,
+          ronda,
+          ...m,
+          otras: ronda === 1 ? [] : this.state.observaciones.filter((o) => o.rol !== rol),
+        };
+        const stub = await getAgentByName(this.env.EspecialistaAgent, nombreEspecialista(this.state.id, rol));
+        await stub.encargar(encargo);
+      }),
+    );
+  }
+
+  private async cerrar(estado: "terminada" | "vencida" | "detenida" | "error", motivo: string | null): Promise<void> {
+    if (motivo) this.decir("todos", estado === "error" ? "error" : "nota", motivo);
+    const terminado_en = new Date().toISOString();
+    this.setState({
+      ...this.state,
+      estado,
+      terminado_en,
+      agentes: this.state.agentes.map((a) => (a.estado === "trabajando" ? { ...a, estado: "esperando" } : a)),
+    });
+    await this.dequeueAll();
+    for (const s of this.getSchedules()) await this.cancelSchedule(s.id);
+    await Promise.all(
+      ROLES.map(async (rol) => (await getAgentByName(this.env.EspecialistaAgent, nombreEspecialista(this.state.id, rol))).detener().catch(() => undefined)),
+    );
+    const s = this.state;
+    await this.env.DB.prepare(
+      `UPDATE revisiones SET estado = ?, terminado_en = ?, n_observaciones = ?, tokens = ?, plano = ? WHERE id = ?`,
+    )
+      .bind(estado, terminado_en, s.observaciones.length, s.tokens, s.plano, s.id)
+      .run();
+  }
+
+  private sumarTokens(n: number): void {
+    if (n) this.setState({ ...this.state, tokens: this.state.tokens + n });
+  }
+
+  private decir(para: Autor[] | "todos", tipo: Mensaje["tipo"], texto: string): void {
+    this.agregarMensajes([{ de: "orquestador", para, tipo, texto, ref: null }]);
+  }
+
+  private agregarMensajes(nuevos: Omit<Mensaje, "n" | "t">[]): void {
+    if (!nuevos.length) return;
+    const t = new Date().toISOString();
+    let n = this.state.mensajes.at(-1)?.n ?? 0;
+    const mensajes = [...this.state.mensajes, ...nuevos.map((m) => ({ ...m, n: ++n, t }))];
+    this.setState({ ...this.state, mensajes: mensajes.slice(-MAX_MENSAJES) });
+  }
+}
+
+const etiquetaPostura = { de_acuerdo: "De acuerdo", objeta: "Objeta", interferencia: "Interferencia" } as const;
+
+function lineaConRespuestas(o: Observacion): string {
+  const rs = o.respuestas.map((r) => `\n  - ${DEF_ROL[r.rol].nombre} (${etiquetaPostura[r.postura]}): ${r.texto}`).join("");
+  return lineaObservacion(o) + rs;
+}
+
+/** Resumen sin LLM: conteo por especialista y severidad. Se usa si el LLM falla o se acaba el plazo. */
+export function resumenSinLLM(obs: Observacion[]): string {
+  if (!obs.length) return "No hubo observaciones.";
+  const l = ["## Observaciones por especialidad"];
+  for (const rol of ROLES) {
+    const de = obs.filter((o) => o.rol === rol);
+    if (!de.length) continue;
+    const altas = de.filter((o) => o.severidad === "alta").length;
+    l.push(`- ${DEF_ROL[rol].nombre}: ${de.length} (${altas} de severidad alta)`);
+  }
+  const objetadas = obs.filter((o) => o.respuestas.some((r) => r.postura === "objeta"));
+  if (objetadas.length) l.push("", "## Puntos en discusión", ...objetadas.map((o) => `- ${o.id}: ${o.titulo}`));
+  return l.join("\n");
+}
+
+const mensajeDe = (e: unknown) => (e instanceof Error ? e.message : String(e));

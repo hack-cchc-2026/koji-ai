@@ -1,0 +1,35 @@
+import type { Contexto, Revision, RevisionFila, Rol } from "./agentes-tipos";
+import { apiFetch } from "./client";
+
+/** Cliente de la granja de agentes (Worker koji-ai-agentes, /api/agentes/*). */
+const BASE = "/agentes";
+
+const enviar = <T>(metodo: "POST" | "PUT", path: string, body?: unknown) =>
+  apiFetch<T>(`${BASE}${path}`, {
+    method: metodo,
+    headers: { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+
+export const getContextos = (pid: string) =>
+  apiFetch<{ rol: Rol; contexto: Contexto | null }[]>(`${BASE}/proyectos/${pid}/contextos`);
+export const generarContexto = (pid: string, rol: Rol) => enviar<Contexto>("POST", `/proyectos/${pid}/contextos/${rol}/generar`);
+export const guardarContexto = (pid: string, rol: Rol, markdown: string) =>
+  enviar<Contexto>("PUT", `/proyectos/${pid}/contextos/${rol}`, { markdown });
+
+export const getRevisiones = (pid: string) => apiFetch<RevisionFila[]>(`${BASE}/proyectos/${pid}/revisiones`);
+export const iniciarRevision = (pid: string, versionId: string) =>
+  enviar<Revision>("POST", `/proyectos/${pid}/revisiones`, { version_id: versionId });
+export const getRevision = (rid: string) => apiFetch<Revision>(`${BASE}/revisiones/${rid}`);
+export const detenerRevision = (rid: string) => enviar<Revision>("POST", `/revisiones/${rid}/detener`);
+export const urlIfc = (rid: string) => `/api${BASE}/revisiones/${rid}/revision.ifc`;
+
+export const ROLES: Rol[] = ["electrico", "sanitario", "gas", "arquitecto"];
+export const NOMBRE: Record<Rol | "orquestador", string> = {
+  orquestador: "Orquestador",
+  electrico: "Eléctrico",
+  sanitario: "Sanitario",
+  gas: "Gas",
+  arquitecto: "Arquitecto",
+};
+export const enCurso = (e: Revision["estado"]) => e === "preparando" || e === "en_curso" || e === "consolidando";

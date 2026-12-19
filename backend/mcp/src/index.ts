@@ -33,8 +33,8 @@ interface Props {
 }
 
 /** El MCP en sí. El handler se arma por petición para cerrar sobre `env`. */
-function servirMcp(request: Request, env: EnvServidor, ctx: ExecutionContext): Promise<Response> {
-  const handler = createMcpHandler(() => crearServidor(env), { route: "/mcp" });
+function servirMcp(request: Request, env: EnvServidor, ctx: ExecutionContext, correo: string | null = null): Promise<Response> {
+  const handler = createMcpHandler(() => crearServidor(env, correo), { route: "/mcp" });
   return handler(request, env, ctx);
 }
 
@@ -46,7 +46,7 @@ const apiHandler = {
     const correo = ctx.props?.correo;
     const usuario = correo ? await leerUsuario(env.DB, correo) : null;
     if (!usuario?.habilitado) return sinAcceso("Tu cuenta de Koji no está habilitada. Pide a un admin que la habilite.");
-    return servirMcp(request, env, ctx);
+    return servirMcp(request, env, ctx, usuario.correo);
   },
 };
 

@@ -1,4 +1,5 @@
 // Tipos del contrato (docs/archivos/contrato.md). Los mismos que usa el frontend.
+import type { EnvIA } from "./lectura-ia";
 
 export type TipoDocumento = "plano" | "norma";
 export type Alcance = "general" | "local";
@@ -84,6 +85,16 @@ export interface PlanoExtraccion {
   entidades: EntidadPlano[];
   resumen_md: string;
   advertencias: string[];
+  /** Lectura con IA del preprocesamiento (src/lectura-ia.ts). null si no se pudo; ausente en extracciones antiguas. */
+  ia?: LecturaIA | null;
+}
+
+export interface LecturaIA {
+  modelo: string;
+  resumen: string;
+  capas: { capa: string; disciplina: "electrico" | "sanitario" | "gas" | "arquitecto" | "estructura" | "otra"; descripcion: string }[];
+  recintos: { etiqueta: string; uso: string }[];
+  alertas: string[];
 }
 
 // ---- Extracción de normas ----
@@ -99,6 +110,12 @@ export interface ResultadoBusqueda {
 
 // ---- Comparación ----
 export type Comparacion = ComparacionPlano | ComparacionNorma;
+/** Grupo de cambios cercanos en el plano. `caja` en coordenadas del dibujo (y hacia arriba). */
+export interface ZonaCambio {
+  caja: [number, number, number, number];
+  agregadas: number; eliminadas: number; modificadas: number;
+  capas: string[]; // hasta 3, las con más cambios
+}
 export interface ComparacionPlano {
   tipo: "plano"; a: Version; b: Version;
   resumen: { agregadas: number; eliminadas: number; modificadas: number; sin_cambio: number };
@@ -106,6 +123,8 @@ export interface ComparacionPlano {
   textos: { cambio: "agregado" | "eliminado" | "modificado"; antes: string | null; despues: string | null; capa: string }[];
   svg: string;
   metodo: "handle" | "huella";
+  zonas: ZonaCambio[]; // cambios agrupados por cercanía, en orden de lectura (arriba-izquierda primero)
+  cambios: { agregadas: string[]; eliminadas: string[]; modificadas: string[] }; // handles: agregadas y modificadas de B, eliminadas de A
 }
 export interface ComparacionNorma {
   tipo: "norma"; a: Version; b: Version;
@@ -115,7 +134,22 @@ export interface ComparacionNorma {
 export interface LineaDiff { tipo: "+" | "-" | " "; texto: string; na: number | null; nb: number | null }
 
 // ---- Entorno del Worker ----
-export interface Env {
+export interface Env extends EnvIA {
   DB: D1Database;
   BUCKET: R2Bucket;
+}
+
+// ---- Choques (misma lógica que el MCP: backend/files/src/choques.ts) ----
+export type NivelChoque = "grave" | "medio" | "agudo";
+export interface LadoChoque { capa: string; disciplina: string; elementos: number; handles: string[] }
+export interface GrupoChoque {
+  nivel: NivelChoque; regla: "superposicion" | "fierro_tuberia";
+  a: LadoChoque; b: LadoChoque; choques: number; area?: number;
+  punto: [number, number]; // en coordenadas del dibujo
+}
+export interface ChoquesPlano {
+  grupos: GrupoChoque[]; // grave primero; hasta 200
+  total: number; por_nivel: Record<NivelChoque, number>;
+  revisados: { cuerpos: number; fierros: number; tuberias: number };
+  advertencias: string[];
 }

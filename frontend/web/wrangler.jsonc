@@ -14,7 +14,8 @@
   },
   "services": [
     { "binding": "API", "service": "koji-ai-api" },
-    { "binding": "FILES", "service": "koji-ai-files" }
+    { "binding": "FILES", "service": "koji-ai-files" },
+    { "binding": "AGENTES", "service": "koji-ai-agentes" }
   ],
   // Cuentas (tabla usuarios, migración 0003_usuarios.sql). Sin database_id: wrangler la busca por nombre.
   "d1_databases": [{ "binding": "DB", "database_name": "koji-ai-db" }]
