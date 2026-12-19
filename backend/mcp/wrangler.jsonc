@@ -20,12 +20,10 @@
   "d1_databases": [{ "binding": "DB", "database_name": "koji-ai-db" }],
   // Tokens y clientes OAuth del conector. Sin id: lo crea `wrangler deploy` la primera vez.
   "kv_namespaces": [{ "binding": "OAUTH_KV" }],
-  // Planos y normas: koji-ai-files (docs/archivos/contrato.md). Contextos de los agentes revisores:
-  // koji-ai-agentes (tool cargar_conocimiento_agente). Los dos se despliegan antes que este Worker.
-  "services": [
-    { "binding": "FILES", "service": "koji-ai-files" },
-    { "binding": "AGENTES", "service": "koji-ai-agentes" }
-  ],
+  // Planos y normas: koji-ai-files (docs/archivos/contrato.md). Se despliega antes que este Worker.
+  // Sin binding a koji-ai-agentes a propósito: el MCP no escribe el contexto de los agentes; eso pasa
+  // solo desde la web, al aprobar los criterios de un estudio (/estudios/<id>).
+  "services": [{ "binding": "FILES", "service": "koji-ai-files" }],
   // Web de Koji: la tool estudio_iniciar da el enlace a /estudios/<id>. En local, bun run dev la cambia.
   "vars": { "WEB_URL": "https://muzubi.win" },
   "observability": { "enabled": true }

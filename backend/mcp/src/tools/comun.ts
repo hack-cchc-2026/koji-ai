@@ -6,7 +6,6 @@ export interface Env {
   /** koji-ai-files por service binding: planos, normas y su extracción. Opcional en tests. */
   FILES?: Fetcher;
   /** koji-ai-agentes por service binding: contextos de los agentes revisores. Opcional en tests. */
-  AGENTES?: Fetcher;
   /** D1 koji-ai-db (usuarios y decisiones). Basta la forma mínima de D1 que usa el login. Opcional en tests. */
   DB?: BaseUsuarios;
   /** URL de la web de Koji, para dar el enlace de un estudio. */

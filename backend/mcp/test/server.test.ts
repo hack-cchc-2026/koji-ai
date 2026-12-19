@@ -9,7 +9,6 @@ import type { EntidadPlano, NormaExtraccion, PlanoExtraccion, Version } from "..
 import { crearServidor } from "../src/server";
 
 const TOOLS = [
-  "cargar_conocimiento_agente",
   "comparar_versiones",
   "cubicacion",
   "detect_choques",
@@ -28,7 +27,7 @@ const TOOLS = [
   "registrar_decision",
   "ver_plano",
 ];
-const ESCRIBEN = ["cargar_conocimiento_agente", "registrar_decision", "estudio_iniciar", "estudio_avance", "estudio_registrar_proyecto", "estudio_registrar_casos", "estudio_concluir"];
+const ESCRIBEN = ["registrar_decision", "estudio_iniciar", "estudio_avance", "estudio_registrar_proyecto", "estudio_registrar_casos", "estudio_concluir"];
 
 const usuario = { id: "u-nicolas", nombre: "Nicolás", rol: "Diseño" };
 const version = (id: string, documento_id: string, numero: number, estado: Version["estado"] = "listo"): Version => ({
@@ -130,7 +129,7 @@ describe("catálogo", () => {
     for (const t of tools) expect(t.name).toMatch(/^[a-zA-Z0-9_-]{1,64}$/);
   });
 
-  test("solo las tools de conocimiento, decisiones y estudios escriben, sin borrar nada, y todas tienen descripción", async () => {
+  test("solo las tools de decisiones y estudios escriben, sin borrar nada, y todas tienen descripción", async () => {
     const { tools } = await (await conectar()).listTools();
     for (const t of tools) {
       expect(t.annotations?.readOnlyHint).toBe(!ESCRIBEN.includes(t.name));
@@ -437,43 +436,3 @@ describe("sin construir y sin conexión", () => {
   });
 });
 
-describe("cargar_conocimiento_agente", () => {
-  const recibidas: { url: string; usuario: string | null; cuerpo: any }[] = [];
-  const AGENTES = {
-    async fetch(req: Request) {
-      const cuerpo = await req.json();
-      recibidas.push({ url: new URL(req.url).pathname, usuario: req.headers.get("X-Koji-Usuario"), cuerpo });
-      if (new URL(req.url).pathname.includes("/p-no/")) return Response.json({ error: "El proyecto no existe." }, { status: 404 });
-      return Response.json({ contexto: { markdown: "# Especialista en gas\n## Conocimiento del profesional", fuentes: ["local: criterios.md"], actualizado_en: "x" }, tokens: 10 });
-    },
-  } as unknown as Fetcher;
-  const args = (proyecto: string) => ({ proyecto, rol: "gas", archivos: [{ nombre: "criterios.md", contenido: "Calefont fuera del baño." }] });
-
-  test("manda los archivos al rol con el correo de la cuenta y devuelve el contexto", async () => {
-    const r = await (await conectar({ FILES, AGENTES }, "ana@koji.cl")).callTool({ name: "cargar_conocimiento_agente", arguments: args("p1") });
-    expect(r.isError).toBeFalsy();
-    expect(recibidas.at(-1)).toEqual({
-      url: "/api/agentes/proyectos/p1/contextos/gas/conocimiento",
-      usuario: "ana@koji.cl",
-      cuerpo: { archivos: [{ nombre: "criterios.md", contenido: "Calefont fuera del baño." }] },
-    });
-    expect((r.structuredContent as any).fuentes).toEqual(["local: criterios.md"]);
-  });
-
-  test("los errores del Worker llegan al modelo", async () => {
-    const r = await (await conectar({ FILES, AGENTES })).callTool({ name: "cargar_conocimiento_agente", arguments: args("p-no") });
-    expect(r.isError).toBe(true);
-    expect(JSON.stringify(r.content)).toContain("El proyecto no existe.");
-  });
-
-  test("rechaza un rol que no existe", async () => {
-    const r = await (await conectar({ FILES, AGENTES })).callTool({ name: "cargar_conocimiento_agente", arguments: { ...args("p1"), rol: "estructural" } });
-    expect(r.isError).toBe(true);
-  });
-
-  test("sin el binding AGENTES lo dice", async () => {
-    const r = await (await conectar({ FILES })).callTool({ name: "cargar_conocimiento_agente", arguments: args("p1") });
-    expect(r.isError).toBe(true);
-    expect(JSON.stringify(r.content)).toContain("falta el binding AGENTES");
-  });
-});

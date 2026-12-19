@@ -1,6 +1,5 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { ClienteArchivos } from "./archivos";
-import { registrarCargarConocimientoAgente } from "./tools/cargar_conocimiento_agente";
 import { RegistroDecisiones } from "./decisiones";
 import { RegistroEstudios } from "./estudios";
 import { registrarEstudiarProyectos, registrarEstudioRutina } from "./prompts/estudiar_proyectos";
@@ -32,12 +31,12 @@ const INSTRUCCIONES = `koji-ai: herramientas sobre los planos y normas de proyec
 - ver_plano: muestra el plano como maqueta 3D en el chat. Úsala cuando pidan ver o mostrar un plano.
 - comparar_versiones: qué cambió entre dos versiones de un plano o norma.
 - detect_choques y cubicacion: análisis sobre un plano.
-- cargar_conocimiento_agente: lleva archivos locales del profesional (los lees tú) al contexto de un
-  agente revisor (eléctrico, sanitario, gas, arquitecto). Úsala cuando pidan enseñarle o pasarle sus
-  criterios o documentos a los agentes.
-- Criterios de la empresa: los de cada disciplina (docs/criterios) se cargan al agente con
-  cargar_conocimiento_agente o se suben como norma local "Criterios <Disciplina>". Al proponer cómo
-  resolver un choque como especialista, búscalos con read_normas y cita el criterio.
+- Contexto de los agentes revisores: no lo puedes cambiar desde aquí. Si piden enseñarles o pasarles
+  criterios o documentos a los agentes, la vía es un estudio (rutina estudiar_proyectos): una persona
+  revisa el resultado en Koji y aprueba qué criterios pasan, desde la página del estudio.
+- Criterios de la empresa: los de cada disciplina (docs/criterios) se suben como norma local
+  "Criterios <Disciplina>". Al proponer cómo resolver un choque como especialista, búscalos con
+  read_normas y cita el criterio.
 - Decisiones: antes de proponer o decidir sobre un choque, lee read_decisiones del proyecto y respeta
   sus restricciones. Cuando el coordinador confirme qué queda, guárdalo con registrar_decision.
 - Estudio de los proyectos de una empresa (carpetas en el computador de la persona): sigue la rutina
@@ -60,7 +59,6 @@ export function crearServidor(env: Env, correo: string | null = null): McpServer
   registrarDetectChoques(server, archivos);
   registrarCubicacion(server, archivos);
   registrarVerPlano(server, archivos);
-  registrarCargarConocimientoAgente(server, env.AGENTES, correo);
   const decisiones = new RegistroDecisiones(env.DB);
   registrarReadDecisiones(server, decisiones);
   registrarRegistrarDecision(server, decisiones, correo ?? "local");

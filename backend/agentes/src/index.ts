@@ -4,8 +4,6 @@
 // GET  /api/agentes/proyectos/:pid/contextos               contexto .md de cada rol (null si no hay)
 // POST /api/agentes/proyectos/:pid/contextos/:rol/generar  lo genera desde las normas (LLM)
 // PUT  /api/agentes/proyectos/:pid/contextos/:rol          {markdown} lo guarda editado a mano
-// POST /api/agentes/proyectos/:pid/contextos/:rol/conocimiento  {archivos: [{nombre, contenido}]}
-//      integra archivos locales del profesional (los manda el MCP) al contexto del rol
 // GET  /api/agentes/proyectos/:pid/revisiones              revisiones del proyecto
 // POST /api/agentes/proyectos/:pid/revisiones              {version_id} inicia una revisión
 // GET  /api/agentes/revisiones/:rid                        estado en vivo (agentes, conversación, observaciones)
@@ -14,10 +12,14 @@
 // POST /api/agentes/revisiones/:rid/decisiones             {observacion, decision, motivo, cede?, restriccion?, reemplaza?}
 //      el coordinador decide sobre una observación: queda en la tabla decisiones y marcada en la revisión
 // GET  /api/agentes/estudios                               estudios de proyectos de empresa (los escribe el MCP)
-// GET  /api/agentes/estudios/:eid                          un estudio: bitácora, casos, métricas y resultado
+// GET  /api/agentes/estudios/:eid                          un estudio: bitácora, casos, métricas, resultado y aplicaciones
+// POST /api/agentes/estudios/:eid/aplicaciones             {proyecto, criterios: ["sanitaria/0", ...]} una persona
+//      aprueba criterios del estudio y quedan en el contexto de los agentes del proyecto. Única vía de
+//      entrada del conocimiento de la empresa a los agentes; queda registrada con su correo.
 import { getAgentByName } from "agents";
 import { LIMITES, ROLES } from "./config";
-import { generarContexto, guardarContexto, integrarConocimiento, listarContextos, type ArchivoLocal } from "./contextos";
+import { ErrorAplicacion, guardarAplicacion, listarAplicaciones, planAplicacion } from "./aplicaciones";
+import { generarContexto, guardarContexto, leerContexto, listarContextos } from "./contextos";
 import { DISCIPLINA_DE_ROL, decisionDesdeObservacion, ErrorDecision, RegistroDecisiones, type CuerpoDecision } from "./decisiones";
 import { RegistroEstudios } from "../../mcp/src/estudios";
 import { leerExtraccion, leerProyecto, leerVersion } from "./expediente";
@@ -72,18 +74,6 @@ async function manejar(req: Request, env: Env): Promise<Response> {
       const uso = { tokens: 0, llamadas: 0 };
       return json(await generarContexto(env, id, rol(c), usuario, uso));
     }
-    if (m === "POST" && c && d === "conocimiento") {
-      const { archivos } = await cuerpo<{ archivos?: ArchivoLocal[] }>(req);
-      const validos = (Array.isArray(archivos) ? archivos : []).filter(
-        (a) => a && typeof a.nombre === "string" && typeof a.contenido === "string" && a.contenido.trim(),
-      );
-      if (!validos.length) throw new ErrorHttp(400, "Faltan archivos con texto: [{nombre, contenido}]");
-      if (validos.length > 30) throw new ErrorHttp(400, "Máximo 30 archivos por vez");
-      await leerProyecto(env.FILES, id); // 404 si no existe
-      const uso = { tokens: 0, llamadas: 0 };
-      const contexto = await integrarConocimiento(env, id, rol(c), validos, usuario, uso);
-      return json({ contexto, tokens: uso.tokens });
-    }
     if (m === "PUT" && c && !d) {
       const { markdown } = await cuerpo<{ markdown?: string }>(req);
       if (!markdown?.trim()) throw new ErrorHttp(400, "El contexto no puede quedar vacío");
@@ -119,14 +109,40 @@ async function manejar(req: Request, env: Env): Promise<Response> {
     }
   }
 
-  if (a === "estudios" && m === "GET" && !b) {
+  if (a === "estudios") {
     const estudios = new RegistroEstudios(env.DB);
-    if (!id) return json(await estudios.listar());
-    try {
-      return json(await estudios.detalle(id));
-    } catch (e) {
-      if (e instanceof ErrorDecision) throw new ErrorHttp(404, "El estudio no existe");
-      throw e;
+    if (m === "GET" && !id) return json(await estudios.listar());
+    const detalle = async (eid: string) => {
+      try {
+        return await estudios.detalle(eid);
+      } catch (e) {
+        if (e instanceof ErrorDecision) throw new ErrorHttp(404, "El estudio no existe");
+        throw e;
+      }
+    };
+    if (m === "GET" && id && !b) {
+      const [e, aplicaciones] = await Promise.all([detalle(id), listarAplicaciones(env.DB, id)]);
+      return json({ ...e, aplicaciones });
+    }
+    if (m === "POST" && id && b === "aplicaciones" && !c) {
+      if (!usuario) throw new ErrorHttp(401, "Aplicar criterios a los agentes requiere una persona con sesión en Koji.");
+      const p = await cuerpo<{ proyecto?: unknown; criterios?: unknown }>(req);
+      if (typeof p.proyecto !== "string" || !p.proyecto) throw new ErrorHttp(400, "Falta proyecto (el proyecto de Koji cuyos agentes reciben los criterios)");
+      const claves = Array.isArray(p.criterios) ? [...new Set(p.criterios.filter((k): k is string => typeof k === "string"))] : [];
+      const e = await detalle(id);
+      if (e.estado !== "terminado") throw new ErrorHttp(400, "El estudio todavía no termina: no hay criterios que aplicar.");
+      await leerProyecto(env.FILES, p.proyecto); // 404 si no existe
+      const previos = Object.fromEntries(await Promise.all(ROLES.map(async (r) => [r, await leerContexto(env.DB, p.proyecto as string, r)])));
+      const ahora = new Date().toISOString();
+      let plan;
+      try {
+        plan = planAplicacion(e, claves, previos, usuario, ahora);
+      } catch (err) {
+        if (err instanceof ErrorAplicacion) throw new ErrorHttp(400, err.message);
+        throw err;
+      }
+      const aplicacion = await guardarAplicacion(env.DB, id, p.proyecto, plan, usuario, ahora);
+      return json({ aplicacion, sin_agente: plan.sin_agente }, 201);
     }
   }
 

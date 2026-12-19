@@ -30,7 +30,6 @@ contexto del modelo. Nunca salen las `entidades` completas ni el SVG de la compa
 | `estudio_iniciar`, `estudio_avance`, `estudio_registrar_proyecto`, `estudio_registrar_casos`, `estudio_concluir` | **Escriben.** Estudio de los proyectos de una empresa (ver abajo) | D1 `estudios`, `estudio_eventos`, `estudio_casos` |
 | `cubicacion` | **Sin implementar.** Cantidades de obra de un plano | Pendiente |
 | `ver_plano` | Maqueta 3D del plano dentro del chat (MCP App, ver abajo) | `/versiones/:vid/extraccion` |
-| `cargar_conocimiento_agente` | Suma archivos locales del profesional (los lee el cliente) al contexto de un agente revisor; queda editable en la web | koji-ai-agentes `/proyectos/:pid/contextos/:rol/conocimiento` |
 | `geometria_plano` | Geometría de la maqueta. Solo la llama el panel (`visibility: ["app"]`) | `/versiones/:vid/extraccion` |
 
 `cubicacion` responde `isError` con "todavía no está implementada", para que el modelo no
@@ -89,6 +88,9 @@ decide el coordinador y cómo se resuelven las interferencias. El servidor no ve
   `koji-ai-agentes` (`GET /api/agentes/estudios/:id`). `estudio_iniciar` da el enlace (`WEB_URL`).
 - **Qué sube a Koji:** conteos, calificaciones, conclusiones y citas de hasta 400 caracteres. No
   sube archivos.
+- **Cómo llega a los agentes:** solo con la aprobación de una persona en la página del estudio
+  ("Aplicar a los agentes revisores"). El MCP no tiene tool ni binding para escribir el contexto de
+  los agentes, así que el modelo no puede hacerlo por su cuenta. Ver `backend/agentes/src/aplicaciones.ts`.
 
 Cómo correrlo en el computador de la persona, con Claude Code (su cuenta de Koji tiene que estar
 habilitada por un admin):

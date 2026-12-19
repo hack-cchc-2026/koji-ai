@@ -52,4 +52,17 @@ export interface Metricas {
   criterios_por_confianza: Record<Confianza, number>; duracion_s: number | null;
 }
 
-export interface EstudioDetalle extends Estudio { eventos: Evento[]; casos: Caso[]; metricas: Metricas }
+export interface EstudioDetalle extends Estudio { eventos: Evento[]; casos: Caso[]; metricas: Metricas; aplicaciones?: Aplicacion[] }
+
+export type RolAgente = "electrico" | "sanitario" | "gas" | "arquitecto";
+
+/** Criterios del estudio que una persona aprobó para los agentes de un proyecto (backend/agentes/src/aplicaciones.ts). */
+export interface Aplicacion {
+  id: string;
+  estudio_id: string;
+  proyecto_id: string;
+  criterios: { clave: string; disciplina: string; enunciado: string; confianza: Confianza; soporte_casos: number; proyectos: number }[];
+  roles: { rol: RolAgente; criterios: number }[];
+  aprobado_por: string;
+  aprobado_en: string;
+}

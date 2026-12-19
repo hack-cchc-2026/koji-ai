@@ -7,11 +7,12 @@ import { useEstudio } from "@/hooks/use-estudios";
 import { fecha, numero } from "@/lib/formato";
 import { Migas } from "@/components/archivos/migas";
 import { cx, EstadoVacio, FilasEsqueleto, MensajeError, Tarjeta } from "@/components/ui";
+import { AplicarAgentes } from "./aplicar-agentes";
 import { disciplina, duracion, FASES, PildoraConfianza, PildoraEstudio } from "./comun";
 
 /** Un estudio de proyectos: qué revisó el agente, con qué métricas, con qué evidencia y qué concluyó. */
 export function VistaEstudio({ eid }: { eid: string }) {
-  const { data: e, error } = useEstudio(eid);
+  const { data: e, error, mutate } = useEstudio(eid);
 
   if (error) {
     return (
@@ -59,6 +60,8 @@ export function VistaEstudio({ eid }: { eid: string }) {
           </p>
         </Tarjeta>
       )}
+
+      {e.estado === "terminado" && e.resultado && <AplicarAgentes e={e} alAplicar={() => mutate()} />}
 
       <CalidadDatos proyectos={e.proyectos} promedio={m.calidad_promedio} />
 
