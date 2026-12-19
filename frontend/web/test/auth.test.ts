@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 
 import { controlarAcceso } from "../src/auth/acceso";
 import { personaDeGoogle, urlGoogle } from "../src/auth/google";
-import { paginaAdmin, paginaEntrar } from "../src/auth/paginas";
+import { paginaAdmin, paginaConectar, paginaEntrar } from "../src/auth/paginas";
 import { COOKIE_SESION, firmar, leerCookie, verificar } from "../src/auth/sesion";
 import {
   actualizarUsuario,
@@ -120,6 +120,10 @@ describe("Google", () => {
 describe("páginas", () => {
   it("escapan lo que viene de afuera", () => {
     expect(paginaEntrar({ accion: "/auth/google", error: "<b>" })).toContain("&lt;b&gt;");
+    // El nombre del cliente MCP lo elige quien registra el cliente (DCR): no es de confianza.
+    const conectar = paginaConectar({ cliente: "<script>alert(1)</script>", destino: "x", local: true, handle: '"><x' });
+    expect(conectar).not.toContain("<script>alert");
+    expect(conectar).toContain("&lt;script&gt;");
     const u = { correo: '"><script>', nombre: null, rol: "miembro" as const, habilitado: false, creado_en: "", ultimo_ingreso: null };
     expect(paginaAdmin({ yo: "a", usuarios: [u], accion: "/admin", volver: "/", salir: "/salir" })).not.toContain("<script>");
     expect(paginaAdmin({ yo: "a", usuarios: [], accion: "/admin", volver: "/", salir: "/salir" })).toContain("Todavía no entra nadie.");

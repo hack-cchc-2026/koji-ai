@@ -1,12 +1,14 @@
 // Prepara LibreDWG (WebAssembly) para que corra en Cloudflare Workers.
 //
 // El "pegamento" JavaScript que genera emscripten usa `new Function` en dos lugares
-// (prohibido en Workers) y detecta Node mirando `globalThis.process`. Este script copia el
-// .wasm y escribe una versión parchada del pegamento en src/vendor/. Se corre en postinstall.
+// (prohibido en Workers) y detecta Node mirando `globalThis.process`. Además el .wasm pide 1 GB de
+// memoria inicial y un Worker tiene 128 MB. Este script escribe en src/vendor/ el pegamento parchado
+// y el .wasm con menos memoria (ver memoria-wasm.mjs). Se corre en postinstall.
 // Es la versión en JS de scripts/referencia-parche-libredwg.py.
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { leerMemoria, limitarMemoria } from "./memoria-wasm.mjs";
 
 const raiz = join(dirname(fileURLToPath(import.meta.url)), "..");
 const origen = join(raiz, "node_modules/@mlightcad/libredwg-web/wasm");
@@ -48,5 +50,12 @@ if (!w.includes("new Function(args1")) throw new Error("El pegamento cambió: re
 mkdirSync(destino, { recursive: true });
 writeFileSync(join(destino, "libredwg-glue.js"), w);
 copyFileSync(join(origen, "libredwg-web.d.ts"), join(destino, "libredwg-glue.d.ts"));
-copyFileSync(join(origen, "libredwg-web.wasm"), join(destino, "libredwg-web.wasm"));
+// Memoria: 16 MB al partir (los datos y el stack de LibreDWG ocupan ~7 MB) y crece según el plano
+// hasta 96 MB, para dejar lugar al resto del Worker dentro de sus 128 MB. Un plano que necesite más
+// falla con un error legible en vez de botar el Worker.
+const MB = 1024 * 1024;
+const wasm = limitarMemoria(readFileSync(join(origen, "libredwg-web.wasm")), 16 * MB, 96 * MB);
+const memoria = leerMemoria(wasm);
+if (memoria.inicial !== 16 * MB || memoria.maxima !== 96 * MB) throw new Error("No se pudo limitar la memoria del .wasm");
+writeFileSync(join(destino, "libredwg-web.wasm"), wasm);
 console.log("LibreDWG preparado en src/vendor/");

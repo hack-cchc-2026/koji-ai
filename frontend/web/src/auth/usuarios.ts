@@ -1,5 +1,6 @@
 // Cuentas de Koji: la tabla `usuarios` de la D1 koji-ai-db (migración 0003_usuarios.sql). La
-// escribe koji-ai-web (login y página de admin) y la lee koji-ai-files para mostrar nombres.
+// escriben koji-ai-web (login y página de admin) y koji-ai-mcp (login del conector), y la lee
+// koji-ai-files para mostrar nombres.
 // Cada persona entra con Google; la primera vez queda como miembro y deshabilitada hasta que un
 // admin la habilite. Los correos de ADMIN_CORREOS entran siempre como admin y habilitados, así
 // nadie deja a Koji sin admin.
