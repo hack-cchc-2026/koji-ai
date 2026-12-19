@@ -8,6 +8,7 @@ import { useChoques, useComparacion, useExtraccion } from "@/hooks/use-archivos"
 import { errorLegible, numero, plural } from "@/lib/formato";
 import { cx, EstadoVacio, FilasEsqueleto, MensajeError } from "@/components/ui";
 import { colorAci, LienzoCad } from "./lienzo-cad";
+import { disciplinaPorNombre, pareceFierro } from "@/lib/cad";
 
 /** Lo que el agente leerá de una versión: la extracción, una vez procesada. */
 export type VistaPlano = "lienzo" | "datos";
@@ -396,16 +397,6 @@ const TINTA_DISCIPLINA: Record<Disciplina, string> = {
   otra: "var(--color-texto-3)",
 };
 
-/** Sin lectura de IA, la disciplina se estima por el nombre de la capa. */
-function disciplinaPorNombre(capa: string): Disciplina {
-  const n = capa.toLowerCase();
-  if (/elec|ilum|enchuf|corrient|tabler|dato/.test(n)) return "electrico";
-  if (/sanit|agua|alcant|desag|ap[-_ ]|ac[-_ ]|ll[-_ ]|wc/.test(n)) return "sanitario";
-  if (/(^|[^a-z])gas([^a-z]|$)/.test(n)) return "gas";
-  if (/est|ref|viga|muro|losa|pilar|fund|malla|hor|fierro|enfier/.test(n)) return "estructura";
-  if (/arq|puert|vent|tabiq|mob|piso|cielo|elev|cort|plant|recint/.test(n)) return "arquitecto";
-  return "otra";
-}
 
 function DatosPlano({ ex }: { ex: PlanoExtraccion }) {
   const conIa = !!ex.ia?.capas.length;
@@ -431,7 +422,6 @@ function DatosPlano({ ex }: { ex: PlanoExtraccion }) {
 
   // Recintos por área
   // Etiquetas de fierros (Ø, @, L=) no son recintos: se dejan fuera de este gráfico.
-  const pareceFierro = (t: string | null) => !!t && /[Ø∅@]|L\s*=/.test(t);
   const recintosReales = ex.recintos.filter((r) => !pareceFierro(r.etiqueta));
   const recintos = [...recintosReales].sort((a, b) => b.area - a.area).slice(0, 8);
   const maxArea = recintos[0]?.area || 1;

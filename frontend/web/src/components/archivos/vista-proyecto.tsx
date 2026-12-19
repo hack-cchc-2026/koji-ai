@@ -11,7 +11,7 @@ import { numero, plural } from "@/lib/formato";
 import { boton, cx, FilasEsqueleto, MensajeError, Tarjeta } from "@/components/ui";
 import { PanelRevisiones } from "@/components/agentes/panel-revisiones";
 import { BusquedaNormas } from "./busqueda-normas";
-import { ConfirmarBorrado, FormularioProyecto } from "./lista-proyectos";
+import { ConfirmarBorrado, FormularioProyecto } from "./formularios-proyecto";
 import { Migas } from "./migas";
 import { ResumenCambios } from "./resumen-cambios";
 import { PanelActividad, PanelCola } from "./paneles";

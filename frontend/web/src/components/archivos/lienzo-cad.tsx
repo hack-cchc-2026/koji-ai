@@ -5,6 +5,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import type { EntidadPlano, Geo, GrupoChoque, NivelChoque, PlanoExtraccion, ZonaCambio } from "@/api/archivos-tipos";
 import { cx } from "@/components/ui";
 import { numero } from "@/lib/formato";
+import { recto } from "@/lib/cad";
 
 /**
  * Lienzo CAD: dibuja las entidades del plano en un <canvas>, desde la extracción (no desde una
@@ -163,11 +164,6 @@ function distancia(g: Geo, x: number, y: number): number {
 }
 
 type Iman = { p: Punto; tipo: "extremo" | "medio" | "centro" | "insercion" };
-/** El punto b llevado a la horizontal o la vertical de a, la que esté más cerca. */
-function recto(a: Punto, b: Punto): Punto {
-  return Math.abs(b[0] - a[0]) >= Math.abs(b[1] - a[1]) ? [b[0], a[1]] : [a[0], b[1]];
-}
-
 function imanes(g: Geo): Iman[] {
   switch (g.k) {
     case "l":

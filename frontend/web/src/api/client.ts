@@ -17,7 +17,10 @@ export async function errorDeRespuesta(res: Response): Promise<ApiError> {
 }
 
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`/api${path}`, init);
+  // Sin respuesta (servicio apagado, sin red): un ApiError con estado 0, para no adivinar por el texto.
+  const res = await fetch(`/api${path}`, init).catch(() => {
+    throw new ApiError(0);
+  });
   // La sesión venció: worker.ts responde 401. /login no es una página de Next sino del Worker,
   // así que hace falta una navegación completa.
   // eslint-disable-next-line @next/next/no-location-assign-relative-destination

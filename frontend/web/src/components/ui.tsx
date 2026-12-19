@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import type { EstadoVersion, TipoDocumento } from "@/api/archivos-tipos";
+import { ApiError } from "@/api/client";
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
@@ -139,7 +140,10 @@ const SERVICIO = {
 export function MensajeError({ error, className, servicio = "archivos", children }: {
   error: unknown; className?: string; servicio?: keyof typeof SERVICIO; children?: ReactNode;
 }) {
-  const propio = error instanceof Error && error.message && !/^HTTP \d+$/.test(error.message) && !/failed to fetch|networkerror|load failed/i.test(error.message);
+  // Un servicio caído (sin respuesta o 5xx) se explica con el nombre del servicio; si el backend
+  // mandó un mensaje propio, se muestra ese.
+  const caido = error instanceof ApiError && (error.status === 0 || error.status >= 500) && /^HTTP \d+$/.test(error.message);
+  const propio = !caido && error instanceof Error && !!error.message && !/^HTTP \d+$/.test(error.message);
   const texto = propio ? (error as Error).message : `${SERVICIO[servicio]} Vuelve a intentar en un momento; si sigue, avisa al equipo.`;
   return (
     <div role="alert" className={cx("space-y-2 border border-peligro-borde bg-peligro-fondo px-3 py-2 text-cuerpo", className)}>

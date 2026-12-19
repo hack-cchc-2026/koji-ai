@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "bun:test";
 
-import { armarLinea, estado, PASO, posicion, ubicar, VIAJE } from "../src/components/agentes/reproduccion";
+import { armarLinea, estado, hastaAhora, PASO, posicion, ubicar, VIAJE } from "../src/components/agentes/reproduccion";
 import { PLANO_EJEMPLO, REVISION_EJEMPLO } from "../src/lib/revision-ejemplo";
 
 const linea = armarLinea(REVISION_EJEMPLO);
@@ -65,5 +65,29 @@ describe("estados", () => {
   it("al final manda el estado real", () => {
     expect(estado("electrico", linea.dur, linea, REVISION_EJEMPLO)).toBe("entregó");
     expect(estado("orquestador", linea.dur, linea, REVISION_EJEMPLO)).toBe("terminó");
+  });
+});
+
+describe("hastaAhora (el informe que se llena con la reproducción)", () => {
+  const linea = armarLinea(REVISION_EJEMPLO);
+  it("al inicio no hay nada", () => {
+    const h = hastaAhora(REVISION_EJEMPLO, linea, 0);
+    expect(h.obs).toHaveLength(0);
+    expect(h.respuestas).toHaveLength(0);
+    expect(h.fin).toBe(false);
+  });
+  it("al final están todas, graves primero", () => {
+    const h = hastaAhora(REVISION_EJEMPLO, linea, linea.dur);
+    expect(h.obs).toHaveLength(REVISION_EJEMPLO.observaciones.length);
+    expect(h.fin).toBe(true);
+    const orden = h.obs.map((o) => o.severidad);
+    expect(orden).toEqual([...orden].sort((a, b) => ({ alta: 0, media: 1, baja: 2 })[a] - ({ alta: 0, media: 1, baja: 2 })[b]));
+    expect(h.cuenta.alta + h.cuenta.media + h.cuenta.baja).toBe(h.obs.length);
+  });
+  it("las respuestas llegan después que su observación", () => {
+    const primera = linea.pasos.find((p) => p.m.tipo === "respuesta")!;
+    expect(hastaAhora(REVISION_EJEMPLO, linea, primera.t - 0.01).respuestas.length).toBeLessThan(
+      hastaAhora(REVISION_EJEMPLO, linea, primera.t).respuestas.length,
+    );
   });
 });
