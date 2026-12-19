@@ -4,7 +4,7 @@ Servidor MCP de koji-ai, para usar sus herramientas desde Claude, ChatGPT o cual
 
 - **Worker de Cloudflare** en TypeScript, sin estado: cada petición crea su `McpServer`
   (`createMcpHandler` de `agents`). Transporte Streamable HTTP en `/mcp`.
-- **URL:** `https://koji-ai-mcp.andres-seba-ai.workers.dev/mcp`. Lo despliega el pipeline con cada
+- **URL:** `https://mcp.muzubi.win/mcp`. Lo despliega el pipeline con cada
   push a `main`, junto con la API y la web.
 - **Pide iniciar sesión:** OAuth con Google, las mismas cuentas de la plataforma web (ver
   [Autenticación](#autenticación)).
@@ -155,10 +155,10 @@ login con Google, las cuentas y las páginas son los de la web (`frontend/web/sr
 
 Secrets (los sube `infra/secretos.sh` desde GitHub): `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`
 y `ADMIN_CORREOS`, los mismos de la web. En el cliente de Google, además de la URI de la web,
-va `https://koji-ai-mcp.andres-seba-ai.workers.dev/auth/callback`.
+va `https://mcp.muzubi.win/auth/callback`.
 
 ### Conectarlo en Claude y ChatGPT
 
 - **Claude** (web y escritorio): Configuración → Conectores → Agregar conector personalizado →
-  `https://koji-ai-mcp.andres-seba-ai.workers.dev/mcp`.
+  `https://mcp.muzubi.win/mcp`.
 - **ChatGPT**: Plugins → + → *Add custom MCP server* → la misma URL.
