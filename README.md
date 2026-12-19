@@ -5,8 +5,8 @@ Repositorio del equipo **Kōji AI** en el Hack 2026 CChC (18 al 20 de diciembre 
 **Track:** Agentes para el desarrollo del proyecto
 
 
-Monorepo con un frontend Next.js y un backend FastAPI, desplegados como dos Workers
-de Cloudflare bajo el mismo dominio.
+Monorepo con un frontend Next.js, un backend FastAPI y un Worker de archivos en TypeScript,
+desplegados como tres Workers de Cloudflare bajo el mismo dominio.
 
 ## Stack
 
@@ -14,6 +14,7 @@ de Cloudflare bajo el mismo dominio.
 |---|---|
 | `frontend/web` | Next.js 16, React 19, TypeScript, Tailwind CSS 4, SWR, Bun |
 | `backend/orchestrator` | FastAPI, Pydantic, uv, Python 3.14 (Granian en local) |
+| `backend/files` | Worker TypeScript: administrador de archivos (planos DWG y normativa), versiones, cola FIFO y preprocesamiento |
 | Datos | Cloudflare D1 (SQLite) y R2 |
 | Deploy | Cloudflare Workers (OpenNext + Python Workers), GitHub Actions |
 
@@ -51,6 +52,7 @@ Las fuentes están en `docs/architecture/*.d2`. Para regenerarlos: `make diagram
 │   ├── migrations/             # migraciones de D1
 │   ├── tests/
 │   └── wrangler.jsonc
+├── backend/files/              # Worker de archivos (TypeScript); contrato en docs/archivos/contrato.md
 ├── infra/                      # bootstrap de D1, vars y secretos de Cloudflare
 ├── docs/architecture/          # diagramas D2
 ├── Makefile
@@ -97,11 +99,11 @@ Workers con `make cf-preview` (http://localhost:3000).
 | `make test` | Tests del backend |
 | `make lint` | ESLint y Ruff |
 | `make fmt` | Ruff format |
-| `make cf-preview` | Los dos Workers en local |
+| `make cf-preview` | Los tres Workers en local |
 | `make cf-login` | `wrangler login` |
 | `make infra` | Crea la D1 y el bucket R2 si no existen |
 | `make migrate` | Aplica las migraciones de D1 |
-| `make deploy` | Despliega API y web |
+| `make deploy` | Despliega API, archivos y web |
 | `make secretos` | Sube los secrets que estén en el entorno |
 | `make diagrams` | Regenera los diagramas |
 
@@ -111,7 +113,8 @@ Workers con `make cf-preview` (http://localhost:3000).
 2. Crea el hook en `src/hooks/use-<recurso>.ts`.
 3. Úsalo en un componente con `"use client"`; las páginas siguen siendo Server Components.
 
-No crees `src/app/api/`: en Cloudflare `/api/*` va al backend FastAPI.
+No crees `src/app/api/`: en Cloudflare `/api/archivos/*` va al Worker de archivos y el resto de
+`/api/*` al backend FastAPI.
 
 ## Variables de entorno
 
@@ -140,6 +143,24 @@ nombre. R2 se activa una vez en el panel de Cloudflare, y las llaves S3 (`R2_ACC
 `R2_SECRET_ACCESS_KEY`) también se crean ahí. `R2_ENDPOINT` es
 `https://<account_id>.r2.cloudflarestorage.com`.
 
+## Administrador de archivos (`backend/files`)
+
+Guarda, versiona y preprocesa los planos (`.dwg`, `.dxf`) y la normativa (`.pdf`, `.docx`,
+`.txt`, `.md`) de cada proyecto para que el agente los lea. API, tipos y decisiones en
+[`docs/archivos/contrato.md`](docs/archivos/contrato.md).
+
+- Worker `koji-ai-files`, sin URL pública: la web le pasa `/api/archivos/*` por el service
+  binding `FILES`. Usa la misma D1 (`DB`) y el bucket `koji-ai-files` con un binding directo
+  (`BUCKET`); no necesita secrets nuevos.
+- Cola FIFO en la tabla `trabajos` de D1. Se procesa al subir (`waitUntil`) y con un cron cada
+  minuto.
+- Lee DWG con `@mlightcad/libredwg-web` (LibreDWG en WebAssembly, **GPL-3.0**), parchado al
+  instalar porque usa `new Function`, que Workers no permite.
+- Necesita el plan **Workers Paid**: leer un plano usa más de los 10 ms de CPU del plan gratis
+  (`limits.cpu_ms` en su `wrangler.jsonc`).
+- Login pendiente: por ahora el usuario es simulado (cabecera `X-Koji-Usuario`).
+- En local corre en el puerto 8787 (`make dev`) y `next dev` le reescribe `/api/archivos/*`.
+
 ## Base de datos (D1)
 
 `make infra` crea la base `koji-ai-db` si no existe y `make migrate` aplica
@@ -157,6 +178,7 @@ deploy, porque el Worker tiene que existir).
 |---|---|
 | `koji-ai-web` | https://koji-ai-web.andres-seba-ai.workers.dev |
 | `koji-ai-api` | sin URL pública; se accede por `/api/*` en la URL de la web |
+| `koji-ai-files` | sin URL pública; se accede por `/api/archivos/*` en la URL de la web |
 
 Los Workers se crean solos en el primer deploy. Desde tu máquina, con `APP_*` y
 `HTTP_TIMEOUT` exportadas (y los secrets de R2 si quieres subirlos):
@@ -169,8 +191,8 @@ make infra migrate deploy secretos
 ## Tests y calidad
 
 ```bash
-make test   # pytest
-make lint   # eslint + ruff
+make test   # pytest y vitest (archivos)
+make lint   # eslint, ruff y tsc (archivos)
 ```
 
 ## VS Code

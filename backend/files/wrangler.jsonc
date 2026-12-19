@@ -1,0 +1,21 @@
+{
+  // Administrador de archivos: guarda, versiona y preprocesa planos y normas.
+  // Ver docs/archivos/contrato.md.
+  "name": "koji-ai-files",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-04",
+  // Solo se alcanza desde el Worker web (service binding FILES).
+  "workers_dev": false,
+  "preview_urls": false,
+  // Sin database_id: wrangler busca la D1 por nombre. Las migraciones son las del orchestrator.
+  "d1_databases": [
+    { "binding": "DB", "database_name": "koji-ai-db", "migrations_dir": "../orchestrator/migrations" }
+  ],
+  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "koji-ai-files" }],
+  // La cola FIFO (tabla trabajos) se procesa cada minuto, además de justo después de cada subida.
+  "triggers": { "crons": ["* * * * *"] },
+  // LibreDWG (src/vendor/libredwg-web.wasm) se importa como módulo WebAssembly compilado.
+  "rules": [{ "type": "CompiledWasm", "globs": ["**/*.wasm"], "fallthrough": true }],
+  // Leer un DWG grande puede tomar varios segundos de CPU.
+  "limits": { "cpu_ms": 300000 }
+}

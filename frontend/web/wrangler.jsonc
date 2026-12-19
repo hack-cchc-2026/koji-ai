@@ -5,5 +5,8 @@
   "compatibility_date": "2026-12-04",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
-  "services": [{ "binding": "API", "service": "koji-ai-api" }]
+  "services": [
+    { "binding": "API", "service": "koji-ai-api" },
+    { "binding": "FILES", "service": "koji-ai-files" }
+  ]
 }
