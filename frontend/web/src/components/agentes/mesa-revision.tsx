@@ -1,0 +1,503 @@
+"use client";
+
+import { AnimatePresence, motion } from "motion/react";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import { NOMBRE, ROLES } from "@/api/agentes";
+import type { Autor, Contexto, Postura, Revision, Rol } from "@/api/agentes-tipos";
+import type { PlanoExtraccion } from "@/api/archivos-tipos";
+import { cx } from "@/components/ui";
+import { numero } from "@/lib/formato";
+import { curva, DUR, EASE, movimientoReducido } from "@/lib/movimiento";
+import { destinos, estado, type Linea, PASO, posicion, ubicar, VIAJE, VUELO } from "./reproduccion";
+
+/**
+ * La revisión como escena: la mesa (quién habla con quién), los agentes sobre el plano, el hilo y
+ * la línea de tiempo. Todo se calcula desde el instante `t` de la reproducción, así que pausar,
+ * retroceder o saltar a un mensaje es solo cambiar `t`. Reglas de movimiento: DESIGN.md.
+ */
+
+/** Color de cada autor como token (sirve en SVG, en estilos y dentro del lienzo oscuro). */
+export const TINTA: Record<Autor, string> = {
+  orquestador: "var(--color-texto-2)",
+  electrico: "var(--color-agente-electrico)",
+  sanitario: "var(--color-agente-sanitario)",
+  gas: "var(--color-agente-gas)",
+  arquitecto: "var(--color-agente-arquitecto)",
+};
+export const POSTURA: Record<Postura, string> = { de_acuerdo: "De acuerdo", objeta: "Objeta", interferencia: "Interferencia" };
+/** La postura se dice con los colores de estado (no con el del agente). */
+const TINTA_POSTURA: Record<Postura, string> = { de_acuerdo: "var(--color-ok)", objeta: "var(--color-peligro)", interferencia: "var(--color-aviso)" };
+const ESTADO_TEXTO: Record<string, string> = {
+  esperando: "esperando", trabajando: "trabajando", entregó: "entregó", sin_presupuesto: "sin presupuesto", error: "error", escuchando: "escuchando", terminó: "terminó",
+};
+const enfasis = curva(EASE.enfasis);
+
+// ---------- Reproducción ----------
+
+export function useReproduccion(linea: Linea, vivo: boolean) {
+  const [t, setT] = useState(linea.dur);
+  const [jugando, setJugando] = useState(false);
+  const [vel, setVel] = useState(2);
+  const [siguiendo, setSiguiendo] = useState(vivo);
+  const [pulso, setPulso] = useState(0);
+  const ultimo = useRef(0);
+
+  // En vivo, el cabezal sigue al último mensaje mientras nadie lo mueva.
+  const [durPrevia, setDurPrevia] = useState(linea.dur);
+  if (durPrevia !== linea.dur) {
+    setDurPrevia(linea.dur);
+    if (siguiendo || (!jugando && t >= durPrevia - 0.01)) setT(linea.dur);
+  }
+
+  useEffect(() => {
+    if (!jugando) return;
+    let id = 0;
+    ultimo.current = performance.now();
+    const paso = (ahora: number) => {
+      const dt = (ahora - ultimo.current) / 1000;
+      ultimo.current = ahora;
+      setT((x) => {
+        const n = x + dt * vel;
+        if (n >= linea.dur) {
+          setJugando(false);
+          return linea.dur;
+        }
+        return n;
+      });
+      id = requestAnimationFrame(paso);
+    };
+    id = requestAnimationFrame(paso);
+    return () => cancelAnimationFrame(id);
+  }, [jugando, vel, linea.dur]);
+
+  // El anillo de "trabajando" avanza a saltos (12 por segundo) aunque la reproducción esté quieta.
+  useEffect(() => {
+    if (movimientoReducido()) return;
+    const id = setInterval(() => setPulso((p) => p + 1), 1000 / 12);
+    return () => clearInterval(id);
+  }, []);
+
+  const ir = useCallback((x: number) => {
+    setJugando(false);
+    setSiguiendo(false);
+    setT(Math.max(0, Math.min(linea.dur, x)));
+  }, [linea.dur]);
+
+  const jugar = useCallback(() => {
+    setSiguiendo(false);
+    if (movimientoReducido()) {
+      // Sin animación: avanza al mensaje siguiente.
+      setT((x) => linea.pasos.find((p) => p.t > x + 0.01)?.t ?? linea.dur);
+      return;
+    }
+    setT((x) => (x >= linea.dur - 0.01 ? 0 : x));
+    setJugando(true);
+  }, [linea]);
+
+  const enVivo = useCallback(() => {
+    setJugando(false);
+    setSiguiendo(true);
+    setT(linea.dur);
+  }, [linea.dur]);
+
+  return { t, ir, jugando, jugar, pausar: () => setJugando(false), vel, setVel, siguiendo: vivo && siguiendo, enVivo, pulso };
+}
+
+// ---------- Mesa: quién habla con quién ----------
+
+const NODO: Record<Autor | "estructura", [number, number]> = {
+  orquestador: [160, 118], electrico: [252, 54], sanitario: [252, 182], gas: [68, 182], arquitecto: [68, 54], estructura: [160, 22],
+};
+const MARCAS = 36;
+
+export function Mesa({
+  rev, linea, t, pulso, filtro, alFiltrar, alContexto,
+}: {
+  rev: Revision;
+  linea: Linea;
+  t: number;
+  pulso: number;
+  filtro: Autor | null;
+  alFiltrar: (a: Autor | null) => void;
+  alContexto: (r: Rol, x: number, y: number) => void;
+}) {
+  // El SVG se dibuja a su tamaño real en píxeles: así el texto queda en la escala del sistema
+  // (11 y 13 px) y las líneas en 1 px, sea la mesa chica o en grande. Solo se escala la posición.
+  const caja = useRef<HTMLDivElement>(null);
+  const [tam, setTam] = useState({ w: 320, h: 250 });
+  useEffect(() => {
+    const el = caja.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setTam({ w: e.contentRect.width, h: e.contentRect.height }));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const k = Math.max(0.6, Math.min(tam.w / 320, tam.h / 250));
+  const ox = (tam.w - 320 * k) / 2;
+  const oy = (tam.h - 250 * k) / 2;
+  const P = (a: Autor | "estructura"): [number, number] => [ox + NODO[a][0] * k, oy + NODO[a][1] * k];
+  const radio = (a: Autor) => (a === "orquestador" ? 24 : 18) * Math.min(k, 1.5);
+
+  const paquetes = linea.pasos.flatMap((p) => {
+    const dt = t - p.t;
+    if (dt < 0 || dt > VUELO) return [];
+    const e = enfasis(dt / VUELO);
+    return destinos(p.m, ROLES).map((d) => {
+      const ruta = p.m.de === "orquestador" || d === "orquestador" ? [P(p.m.de), P(d)] : [P(p.m.de), P("orquestador"), P(d)];
+      const f = e * (ruta.length - 1);
+      const i = Math.min(ruta.length - 2, Math.floor(f));
+      const u = f - i;
+      return { id: `${p.m.n}-${d}`, de: p.m.de, ruta, x: ruta[i][0] + (ruta[i + 1][0] - ruta[i][0]) * u, y: ruta[i][1] + (ruta[i + 1][1] - ruta[i][1]) * u };
+    });
+  });
+  const reducido = movimientoReducido();
+  const [cx0, cy0] = P("orquestador");
+  const [ex, ey] = P("estructura");
+  const r2 = (n: number) => Math.round(n * 10) / 10;
+
+  return (
+    <div ref={caja} className="h-full w-full">
+      <svg width={tam.w} height={tam.h} className="block" role="img" aria-label="Mesa de la revisión: el coordinador al centro y los especialistas alrededor">
+        {ROLES.map((r) => {
+          const [x, y] = P(r);
+          return <line key={r} x1={cx0} y1={cy0} x2={x} y2={y} style={{ stroke: "var(--color-borde)" }} />;
+        })}
+        <line x1={cx0} y1={cy0} x2={ex} y2={ey} strokeDasharray="3 4" style={{ stroke: "var(--color-borde)" }} />
+        <g opacity={0.5}>
+          <circle cx={ex} cy={ey} r={14} strokeDasharray="3 3" style={{ fill: "var(--color-lienzo)", stroke: "var(--color-texto-3)" }} />
+          <text x={ex + 22} y={ey - 2} className="rotulo" style={{ fill: "var(--color-texto-3)" }}>Estructura</text>
+          <text x={ex + 22} y={ey + 12} className="font-mono text-rotulo" style={{ fill: "var(--color-texto-3)" }}>sin agente aún</text>
+        </g>
+        {paquetes.map((q) => (
+          <g key={q.id}>
+            <polyline points={q.ruta.map((p) => p.join(",")).join(" ")} fill="none" strokeDasharray="2 3" style={{ stroke: TINTA[q.de], strokeOpacity: 0.35 }} />
+            <rect x={q.x - 3.5} y={q.y - 3.5} width={7} height={7} style={{ fill: TINTA[q.de] }} />
+          </g>
+        ))}
+        {(["orquestador", ...ROLES] as Autor[]).map((a) => {
+          const [x, y] = P(a);
+          const R = radio(a);
+          const est = estado(a, t, linea, rev);
+          const trabaja = est === "trabajando";
+          const cuenta = a === "orquestador"
+            ? rev.observaciones.filter((o) => linea.pasos.some((p) => p.obs?.id === o.id && p.m.tipo === "observacion" && p.t <= t)).length
+            : linea.pasos.filter((p) => p.m.de === a && p.t <= t && (p.m.tipo === "observacion" || p.m.tipo === "respuesta")).length;
+          const lado = x < cx0 ? -1 : 1;
+          const apagado = filtro != null && filtro !== a;
+          const lit = reducido ? 0 : pulso % MARCAS;
+          const nombre = a === "orquestador" ? "Coordinador" : NOMBRE[a];
+          // Los tokens solo caben con la mesa en grande.
+          const tokens = k >= 1.05 && a !== "orquestador" && (est === "entregó" || t >= linea.dur - 0.01) ? rev.agentes.find((g) => g.rol === a)?.tokens : undefined;
+          return (
+            <g key={a} opacity={apagado ? 0.35 : 1}>
+              <g className="cursor-pointer outline-none focus-visible:[&>*]:stroke-acento" onClick={() => alFiltrar(filtro === a ? null : a)} role="button" tabIndex={0} aria-pressed={filtro === a} aria-label={`Ver solo a ${nombre}`}
+                onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); alFiltrar(filtro === a ? null : a); } }}>
+                {/* Radial de marcas finas (Quynh Cao): avanza mientras el agente trabaja */}
+                {Array.from({ length: MARCAS }, (_, i) => {
+                  const ang = (i / MARCAS) * Math.PI * 2 - Math.PI / 2;
+                  const encendida = trabaja && (i - lit + MARCAS) % MARCAS < 8;
+                  return (
+                    <line key={i} x1={r2(x + (R + 3) * Math.cos(ang))} y1={r2(y + (R + 3) * Math.sin(ang))} x2={r2(x + (R + 7) * Math.cos(ang))} y2={r2(y + (R + 7) * Math.sin(ang))}
+                      style={{ stroke: encendida ? TINTA[a] : "var(--color-borde)" }} />
+                  );
+                })}
+                <circle cx={x} cy={y} r={R} strokeDasharray={est === "esperando" ? "3 3" : undefined} style={{ fill: "var(--color-lienzo)", stroke: TINTA[a] }} />
+                {cuenta > 0 && <text x={x} y={y + 4.5} textAnchor="middle" className="font-mono text-meta font-medium" style={{ fill: "var(--color-texto)" }}>{cuenta}</text>}
+                {/* Nombre en texto neutro; el color del agente va en la marca de al lado */}
+                <g transform={`translate(${x} ${y + R + 22})`}>
+                  <rect x={-(nombre.length * 3.3) - 12} y={-8} width={7} height={7} style={{ fill: TINTA[a] }} />
+                  <text x={4} textAnchor="middle" className="rotulo" style={{ fill: "var(--color-texto)" }}>{nombre}</text>
+                </g>
+                <text x={x} y={y + R + 37} textAnchor="middle" className="font-mono text-rotulo" style={{ fill: "var(--color-texto-3)" }}>
+                  {ESTADO_TEXTO[est]}{tokens != null ? ` · ${numero(tokens)} tk` : ""}
+                </text>
+              </g>
+              {a !== "orquestador" && (
+                <g className="cursor-pointer outline-none focus-visible:[&>rect]:stroke-acento" role="button" tabIndex={0} aria-label={`Contexto de ${NOMBRE[a]}`} onClick={(e) => alContexto(a, e.clientX, e.clientY)}
+                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); const b = (e.currentTarget as SVGGElement).getBoundingClientRect(); alContexto(a, b.right, b.top); } }}>
+                  <title>{`Contexto de ${NOMBRE[a]}: quién es, qué normas usa y con qué criterio`}</title>
+                  {/* Hoja con la esquina doblada: el contexto del agente */}
+                  <rect x={x + lado * (R + 24) - 12} y={y - 12} width={24} height={24} style={{ fill: "var(--color-lienzo)", stroke: "var(--color-borde-fuerte)" }} />
+                  <path transform={`translate(${x + lado * (R + 24) - 5} ${y - 7})`} d="M0 0h6.5L10 3.5V14H0zM6.5 0v3.5H10M2.5 7h5M2.5 10h5" fill="none" strokeWidth={1} style={{ stroke: "var(--color-texto-2)" }} />
+                </g>
+              )}
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  );
+}
+
+// ---------- Agentes sobre el plano ----------
+
+export function CapaAgentes({
+  rev, linea, t, ex, aPantalla, tam, elegida, alElegir,
+}: {
+  rev: Revision;
+  linea: Linea;
+  t: number;
+  ex: PlanoExtraccion | undefined;
+  aPantalla: (x: number, y: number) => [number, number];
+  tam: { w: number; h: number };
+  elegida: string | null;
+  alElegir: (id: string | null) => void;
+}) {
+  const pos: Partial<Record<Rol, [number, number]>> = {};
+  for (const r of ROLES) {
+    const p = posicion(r, t, linea, ex);
+    if (p) pos[r] = aPantalla(p[0], p[1]);
+  }
+  const vistas = linea.pasos.filter((p) => p.m.tipo === "observacion" && p.obs && p.t <= t);
+  const respuestas = linea.pasos.filter((p) => p.m.tipo === "respuesta" && p.t <= t);
+  // Esquineros: lo que mira cada agente justo antes y después de hablar.
+  const mirando = linea.pasos.filter((p) => p.obs && t >= p.t - VIAJE && t < p.t + 1.6 && p.m.de !== "orquestador");
+
+  return (
+    <>
+      <svg className="pointer-events-none absolute inset-0" width={tam.w} height={tam.h} aria-hidden>
+        {mirando.map((p) => {
+          const u = ubicar(p.obs, ex);
+          if (!u) return null;
+          const [x, y] = aPantalla(u[0], u[1]);
+          const k = enfasis(Math.min(1, (t - (p.t - VIAJE)) / VIAJE));
+          const s = 26 * (1.15 - 0.15 * k);
+          const c = TINTA[p.m.de];
+          return (
+            <path key={`m${p.m.n}`} d={`M${x - s} ${y - s + 8}v-8h8M${x + s - 8} ${y - s}h8v8M${x + s} ${y + s - 8}v8h-8M${x - s + 8} ${y + s}h-8v-8`}
+              fill="none" strokeWidth={1.5} style={{ stroke: c }} />
+          );
+        })}
+        {respuestas.map((p) => {
+          // De quien responde al pin de la observación que responde.
+          const a = pos[p.m.de as Rol];
+          const u = ubicar(p.obs, ex);
+          const b = u ? aPantalla(u[0], u[1]) : undefined;
+          if (!a || !b) return null;
+          const dt = t - p.t;
+          const viva = dt < PASO; // la etiqueta vive hasta el mensaje siguiente: una a la vez
+          const k = enfasis(Math.min(1, dt / VUELO));
+          const c = TINTA[p.m.de];
+          const etiqueta = p.postura ? POSTURA[p.postura].toUpperCase() : "";
+          const [mx, my] = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+          return (
+            <g key={`r${p.m.n}`} opacity={viva ? 1 : 0.22}>
+              <line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} strokeDasharray="3 5" style={{ stroke: c }} />
+              {k < 1 && <rect x={a[0] + (b[0] - a[0]) * k - 4} y={a[1] + (b[1] - a[1]) * k - 4} width={8} height={8} style={{ fill: c }} />}
+              {viva && p.postura && (
+                <g>
+                  <rect x={mx - etiqueta.length * 3.4 - 10} y={my - 11} width={etiqueta.length * 6.8 + 20} height={22} style={{ fill: "var(--color-lienzo)", stroke: TINTA_POSTURA[p.postura] }} />
+                  <text x={mx} y={my + 4} textAnchor="middle" className="rotulo" style={{ fill: TINTA_POSTURA[p.postura] }}>{etiqueta}</text>
+                </g>
+              )}
+            </g>
+          );
+        })}
+      </svg>
+
+      {/* Pines de observación */}
+      {vistas.map((p) => {
+        const u = ubicar(p.obs, ex);
+        if (!u || !p.obs) return null;
+        const [x, y] = aPantalla(u[0], u[1]);
+        const i = rev.observaciones.findIndex((o) => o.id === p.obs!.id) + 1;
+        const nueva = t - p.t < 2.5;
+        const activa = elegida === p.obs.id;
+        return (
+          <button
+            key={p.obs.id}
+            type="button"
+            data-sobre-lienzo
+            onClick={() => alElegir(activa ? null : p.obs!.id)}
+            className={cx("absolute grid h-5 min-w-6 cursor-pointer place-items-center px-1.5 font-mono text-rotulo font-medium text-sobre-claro ring-2", activa ? "ring-acento" : "ring-lienzo")}
+            style={{ left: x + 14, top: y - 30, background: TINTA[p.m.de] }}
+            aria-label={`Observación ${i}: ${p.obs.titulo}`}
+          >
+            {nueva && (
+              <span className="pointer-events-none absolute -inset-1.5 border" style={{ borderColor: TINTA[p.m.de], opacity: 1 - (t - p.t) / 2.5, transform: `scale(${1 + 0.3 * (1 - enfasis(Math.min(1, (t - p.t) / 0.6)))})` }} />
+            )}
+            {i}
+          </button>
+        );
+      })}
+
+      {/* Cada agente es una cruz de registro (la firma del lienzo) con su rótulo. Solo se mueve
+          cuando llega un mensaje real. */}
+      {ROLES.map((r) => {
+        const p = pos[r];
+        if (!p) return null;
+        const entrego = estado(r, t, linea, rev) === "entregó";
+        return (
+          <div key={r} className="pointer-events-none absolute left-0 top-0" style={{ transform: `translate(${p[0]}px, ${p[1]}px)`, opacity: entrego ? 0.6 : 1 }}>
+            <svg width="25" height="25" viewBox="-12.5 -12.5 25 25" className="absolute -left-3 -top-3" aria-hidden>
+              <circle r="5.5" fill="none" strokeWidth="1" style={{ stroke: TINTA[r] }} />
+              <path d="M0 -12v8M0 4v8M-12 0h8M4 0h8" strokeWidth="1" style={{ stroke: TINTA[r] }} />
+            </svg>
+            <span className="rotulo absolute left-3.5 top-2.5 flex items-center gap-1.5 whitespace-nowrap border border-borde-fuerte bg-lienzo px-2 py-1 text-texto">
+              <span className="size-2" style={{ background: TINTA[r] }} aria-hidden />
+              {NOMBRE[r]}
+            </span>
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+// ---------- Hilo ----------
+
+export function Hilo({ linea, t, filtro, alIr }: { linea: Linea; t: number; filtro: Autor | null; alIr: (t: number) => void }) {
+  const actual = [...linea.pasos].reverse().find((p) => p.t <= t);
+  const lista = useRef<HTMLOListElement>(null);
+  useEffect(() => {
+    if (actual) lista.current?.querySelector(`[data-n="${actual.m.n}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [actual]);
+  const pasos = linea.pasos.filter((p) => !filtro || p.m.de === filtro);
+  if (!pasos.length) return <p className="px-4 py-8 text-center text-cuerpo text-texto-2">Sin mensajes todavía.</p>;
+  return (
+    <ol ref={lista} className="divide-y divide-borde">
+      <AnimatePresence initial={false}>
+        {pasos.map((p) => {
+          const futuro = p.t > t;
+          const dest = p.m.para === "todos" ? "todos" : p.m.para.map((d) => (d === "orquestador" ? "Coordinador" : NOMBRE[d])).join(", ");
+          return (
+            <motion.li key={p.m.n} data-n={p.m.n} initial={{ opacity: 0, y: 4 }} animate={{ opacity: futuro ? 0.32 : 1, y: 0 }} transition={{ duration: DUR.corto, ease: EASE.entrada }}>
+              <button
+                type="button"
+                onClick={() => alIr(p.t + VUELO)}
+                className={cx("grid w-full grid-cols-[10px_1fr_auto] gap-x-2.5 gap-y-1 border-l-2 px-3 py-2.5 text-left hover:bg-superficie-2", actual?.m.n === p.m.n ? "border-acento bg-superficie-2" : "border-transparent")}
+              >
+                <span className="mt-1.5 size-2.5" style={{ background: TINTA[p.m.de] }} aria-hidden />
+                <span className="min-w-0 truncate text-meta">
+                  <span className="font-semibold text-texto">{p.m.de === "orquestador" ? "Coordinador" : NOMBRE[p.m.de]}</span>
+                  <span className="text-texto-3"> → {dest}</span>
+                </span>
+                <time className="font-mono text-rotulo text-texto-3">{new Date(p.m.t).toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })}</time>
+                <span className="col-start-2 col-end-4 text-cuerpo text-texto-2">
+                  <span className={cx("rotulo mr-2 inline-block border px-1.5 py-px align-[1px]", p.m.tipo === "error" ? "border-peligro-borde text-peligro" : p.m.tipo === "observacion" ? "border-borde-fuerte text-texto" : p.postura === "interferencia" ? "border-aviso-borde text-aviso" : p.postura === "objeta" ? "border-peligro-borde text-peligro" : p.postura === "de_acuerdo" ? "border-ok-borde text-ok" : "border-borde-fuerte text-texto-2")}>
+                    {p.m.tipo === "observacion" ? "Observación" : p.postura ? POSTURA[p.postura] : TIPO_MENSAJE[p.m.tipo]}
+                  </span>
+                  {p.m.texto}
+                </span>
+              </button>
+            </motion.li>
+          );
+        })}
+      </AnimatePresence>
+    </ol>
+  );
+}
+
+const TIPO_MENSAJE: Record<string, string> = { nota: "Nota", observacion: "Observación", respuesta: "Respuesta", resumen: "Conclusión", error: "Error" };
+
+// ---------- Línea de tiempo ----------
+
+const mmss = (s: number) => {
+  const n = Math.round(s);
+  return `${String(Math.floor(n / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`;
+};
+
+export function LineaTiempo({ linea, r, vivo }: { linea: Linea; r: ReturnType<typeof useReproduccion>; vivo: boolean }) {
+  const pista = useRef<HTMLDivElement>(null);
+  const desde = (x: number) => {
+    const b = pista.current?.getBoundingClientRect();
+    if (b) r.ir(((x - b.left) / b.width) * linea.dur);
+  };
+  const saltos = [0, ...linea.pasos.map((p) => p.t + VUELO), linea.dur].sort((a, b) => a - b);
+  const paso = (d: number) => r.ir(d > 0 ? (saltos.find((s) => s > r.t + 0.05) ?? linea.dur) : ([...saltos].reverse().find((s) => s < r.t - 0.05) ?? 0));
+
+  return (
+    <div className="grid grid-cols-[auto_auto_minmax(0,1fr)_auto] items-stretch border border-borde bg-superficie">
+      <button type="button" className="grid w-12 place-items-center border-r border-borde text-texto hover:bg-superficie-2" onClick={() => (r.jugando ? r.pausar() : r.jugar())} aria-label={r.jugando ? "Pausar" : "Reproducir la revisión"}>
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>
+          {r.jugando ? <path d="M4 2h3v12H4zM9 2h3v12H9z" fill="currentColor" /> : <path d="M4 2v12l10-6z" fill="currentColor" />}
+        </svg>
+      </button>
+      <div className="flex border-r border-borde" role="group" aria-label="Velocidad">
+        {[1, 2, 4].map((v) => (
+          <button key={v} type="button" aria-pressed={r.vel === v} onClick={() => r.setVel(v)} className={cx("px-2.5 font-mono text-meta", r.vel === v ? "text-texto" : "text-texto-3 hover:text-texto-2")}>{v}×</button>
+        ))}
+      </div>
+      <div
+        ref={pista}
+        className="relative mx-4 h-14 cursor-pointer touch-none"
+        role="slider"
+        tabIndex={0}
+        aria-label="Momento de la revisión"
+        aria-valuemin={0}
+        aria-valuemax={Math.round(linea.dur)}
+        aria-valuenow={Math.round(r.t)}
+        aria-valuetext={`${mmss(r.t)} de ${mmss(linea.dur)}`}
+        onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); desde(e.clientX); }}
+        onPointerMove={(e) => { if (e.buttons) desde(e.clientX); }}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowRight") { e.preventDefault(); paso(1); }
+          if (e.key === "ArrowLeft") { e.preventDefault(); paso(-1); }
+          if (e.key === "Home") { e.preventDefault(); r.ir(0); }
+          if (e.key === "End") { e.preventDefault(); r.ir(linea.dur); }
+        }}
+      >
+        <span className="absolute inset-x-0 top-8 h-px bg-borde-fuerte" />
+        {linea.rondas.map((x) => (
+          <span key={x.nombre} className="rotulo absolute top-1.5 h-11 border-l border-borde-fuerte pl-1.5" style={{ left: `${(x.t / linea.dur) * 100}%` }}>{x.nombre}</span>
+        ))}
+        {linea.pasos.map((p) => (
+          <span key={p.m.n} className={cx("absolute w-0.5 -translate-x-1/2", p.m.tipo === "observacion" ? "top-5 h-5" : "top-6.5 h-3")} style={{ left: `${(p.t / linea.dur) * 100}%`, background: TINTA[p.m.de] }} title={p.m.texto} />
+        ))}
+        <span className="absolute inset-y-0.5 w-px bg-acento" style={{ left: `${(r.t / linea.dur) * 100}%` }}>
+          <span className="absolute -left-1 top-0 size-2.5 bg-acento" />
+        </span>
+      </div>
+      <div className="flex items-center gap-3 border-l border-borde px-4 font-mono text-meta text-texto">
+        {vivo && (
+          <button type="button" onClick={r.enVivo} className={cx("flex items-center gap-1.5 text-rotulo uppercase", r.siguiendo ? "text-acento" : "text-texto-3 hover:text-texto-2")}>
+            <span className={cx("size-1.5", r.siguiendo ? "bg-acento" : "bg-texto-3")} aria-hidden />
+            En vivo
+          </button>
+        )}
+        <span>{mmss(r.t)} / {mmss(linea.dur)}</span>
+      </div>
+    </div>
+  );
+}
+
+// ---------- Contexto de un agente ----------
+
+export function TarjetaContexto({ rol, ctx, pid, x, y, alCerrar }: { rol: Rol; ctx: Contexto | null | undefined; pid: string; x: number; y: number; alCerrar: () => void }) {
+  return (
+    <motion.div
+      data-sobre-lienzo
+      initial={{ opacity: 0, y: 4 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: DUR.corto, ease: EASE.entrada }}
+      className="absolute z-20 w-80 cursor-default border border-borde-fuerte bg-superficie text-meta text-texto shadow-lg"
+      style={{ left: x, top: y }}
+      role="dialog"
+      aria-label={`Contexto de ${NOMBRE[rol]}`}
+    >
+      <div className="flex items-center justify-between border-b border-borde px-3 py-2">
+        <span className="rotulo flex items-center gap-2"><span className="size-2" style={{ background: TINTA[rol] }} aria-hidden />Contexto · {NOMBRE[rol]}</span>
+        <button type="button" className="grid size-6 place-items-center text-texto-3 hover:text-texto" onClick={alCerrar} aria-label="Cerrar contexto">✕</button>
+      </div>
+      <div className="space-y-2 p-3">
+        {ctx ? (
+          <>
+            <pre className="max-h-44 overflow-auto whitespace-pre-wrap border border-borde bg-fondo p-2 font-mono text-rotulo leading-relaxed text-texto-2">{ctx.markdown}</pre>
+            {ctx.fuentes.length > 0 && (
+              <>
+                <p className="rotulo">Fuentes</p>
+                <ul className="list-disc pl-4 text-texto-2">{ctx.fuentes.map((f) => <li key={f}>{f}</li>)}</ul>
+              </>
+            )}
+            <p className="text-texto-3">Actualizado {ctx.actualizado_por ? `por ${ctx.actualizado_por}` : "por Muzubi"}.</p>
+          </>
+        ) : (
+          <p className="text-texto-2">Este agente todavía no tiene contexto en el proyecto.</p>
+        )}
+        <p className="text-texto-3">Muzubi lo genera con IA desde las normas cargadas en el proyecto y el equipo lo puede editar a mano.</p>
+        <a href={`/proyectos/${pid}/agentes`} className="inline-block text-acento hover:underline">Ver o editar contextos</a>
+      </div>
+    </motion.div>
+  );
+}

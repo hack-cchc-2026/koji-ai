@@ -11,6 +11,8 @@ export const boton = {
     "inline-flex items-center justify-center gap-1.5 border border-borde-fuerte bg-transparent px-3 py-1.5 text-cuerpo font-medium text-texto hover:border-texto-3 hover:bg-superficie-2 disabled:cursor-not-allowed disabled:opacity-50",
   fantasma:
     "inline-flex items-center justify-center gap-1.5 px-2 py-1 text-cuerpo text-texto-2 hover:bg-superficie-2 hover:text-texto",
+  peligro:
+    "inline-flex items-center justify-center gap-1.5 border border-peligro-borde bg-peligro-fondo px-3 py-1.5 text-cuerpo font-semibold text-peligro hover:border-peligro disabled:cursor-not-allowed disabled:opacity-50",
 };
 
 export const campo =
@@ -125,14 +127,24 @@ export function FilasEsqueleto({ filas = 4 }: { filas?: number }) {
   );
 }
 
-export function MensajeError({ error, className }: { error: unknown; className?: string }) {
-  const texto =
-    error instanceof Error && error.message && !/^HTTP \d+$/.test(error.message)
-      ? error.message
-      : "No pudimos conectar con el servidor de archivos. Revisa que esté corriendo y vuelve a intentar.";
+const SERVICIO = {
+  archivos: "No pudimos conectar con el servidor de archivos.",
+  agentes: "El servicio de agentes no responde ahora.",
+} as const;
+
+/**
+ * Un error dice qué pasó y deja una salida: `children` lleva las acciones (volver, ver un ejemplo,
+ * reintentar). `servicio` nombra a quién no se pudo alcanzar, para no culpar al que no es.
+ */
+export function MensajeError({ error, className, servicio = "archivos", children }: {
+  error: unknown; className?: string; servicio?: keyof typeof SERVICIO; children?: ReactNode;
+}) {
+  const propio = error instanceof Error && error.message && !/^HTTP \d+$/.test(error.message) && !/failed to fetch|networkerror|load failed/i.test(error.message);
+  const texto = propio ? (error as Error).message : `${SERVICIO[servicio]} Vuelve a intentar en un momento; si sigue, avisa al equipo.`;
   return (
-    <div role="alert" className={cx("border border-peligro-borde bg-peligro-fondo px-3 py-2 text-cuerpo text-peligro", className)}>
-      {texto}
+    <div role="alert" className={cx("space-y-2 border border-peligro-borde bg-peligro-fondo px-3 py-2 text-cuerpo", className)}>
+      <p className="text-peligro">{texto}</p>
+      {children && <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-meta">{children}</div>}
     </div>
   );
 }

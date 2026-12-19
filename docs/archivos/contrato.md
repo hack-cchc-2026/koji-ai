@@ -53,6 +53,8 @@ mostrando a estos usuarios simulados.
 | `GET /proyectos` | Lista de proyectos | `Proyecto[]` |
 | `POST /proyectos` `{nombre, descripcion?}` | Crea un proyecto | `Proyecto` (201) |
 | `GET /proyectos/:pid` | Proyecto y sus documentos | `ProyectoDetalle` |
+| `PATCH /proyectos/:pid` `{nombre?, descripcion?}` | Cambia nombre o descripción | `Proyecto` |
+| `DELETE /proyectos/:pid` | Borra el proyecto con documentos, versiones, trabajos, fragmentos, revisiones, decisiones, contextos y sus archivos en el bucket. No se puede deshacer | `{borrado}` |
 | `POST /proyectos/:pid/subidas` (multipart) | Sube un archivo; crea documento o versión nueva | `ResultadoSubida` (201) |
 | `GET /proyectos/:pid/actividad` | Últimos 30 eventos | `Evento[]` |
 | `GET /proyectos/:pid/normas/buscar?q=` | Búsqueda de texto en las normas listas (FTS5) | `ResultadoBusqueda[]` |

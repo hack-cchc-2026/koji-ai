@@ -34,6 +34,9 @@ const post = <T>(path: string, body?: unknown) =>
 export const getProyectos = () => get<Proyecto[]>("/proyectos");
 export const crearProyecto = (nombre: string, descripcion?: string) =>
   post<Proyecto>("/proyectos", { nombre, descripcion });
+export const editarProyecto = (pid: string, cambios: { nombre?: string; descripcion?: string }) =>
+  apiFetch<Proyecto>(`${BASE}/proyectos/${pid}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cambios) });
+export const borrarProyecto = (pid: string) => apiFetch<{ borrado: string }>(`${BASE}/proyectos/${pid}`, { method: "DELETE" });
 export const getProyecto = (pid: string) => get<ProyectoDetalle>(`/proyectos/${pid}`);
 export const getActividad = (pid: string) => get<Evento[]>(`/proyectos/${pid}/actividad`);
 export const buscarNormas = (pid: string, q: string) =>

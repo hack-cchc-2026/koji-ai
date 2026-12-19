@@ -3,6 +3,8 @@ import { Archivo, Red_Hat_Mono } from "next/font/google";
 import "./globals.css";
 
 import { BarraSuperior } from "@/components/barra-superior";
+import { MovimientoGlobal } from "@/components/movimiento-global";
+import { ProveedorCajetin } from "@/components/cajetin";
 
 // Archivo en sus tres anchos (75–125): condensada para rótulos, normal para texto, ancha para la marca.
 const archivo = Archivo({
@@ -17,7 +19,7 @@ const redHatMono = Red_Hat_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Koji · Archivos del proyecto",
+  title: "Muzubi",
   description: "Planos y normativa de cada proyecto, versionados y listos para el agente.",
 };
 
@@ -36,8 +38,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <script dangerouslySetInnerHTML={{ __html: temaInicial }} />
       </head>
       <body className="min-h-full flex flex-col">
-        <BarraSuperior />
-        {children}
+        <MovimientoGlobal>
+          <ProveedorCajetin>
+          <BarraSuperior />
+          {children}
+        </ProveedorCajetin>
+        </MovimientoGlobal>
       </body>
     </html>
   );

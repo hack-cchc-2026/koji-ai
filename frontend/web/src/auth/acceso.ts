@@ -131,7 +131,7 @@ export async function controlarAcceso(request: Request, env: EnvAcceso): Promise
   // Desde aquí, todo pide sesión.
   const sesion = await verificar<{ correo: string }>(leerCookie(request, COOKIE_SESION), clave);
   if (!sesion?.correo) {
-    return { respuesta: esApi(ruta) ? jsonError("Falta iniciar sesión en Koji.", 401) : redirigir("/login") };
+    return { respuesta: esApi(ruta) ? jsonError("Falta iniciar sesión en Muzubi.", 401) : redirigir("/login") };
   }
   const usuario = await leerUsuario(db, sesion.correo);
   if (!usuario?.habilitado) {
