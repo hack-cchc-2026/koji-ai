@@ -1,16 +1,18 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Archivo, Red_Hat_Mono } from "next/font/google";
 import "./globals.css";
 
 import { BarraSuperior } from "@/components/barra-superior";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+// Archivo en sus tres anchos (75–125): condensada para rótulos, normal para texto, ancha para la marca.
+const archivo = Archivo({
+  variable: "--font-archivo",
   subsets: ["latin"],
+  axes: ["wdth"],
 });
 
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
+const redHatMono = Red_Hat_Mono({
+  variable: "--font-red-hat-mono",
   subsets: ["latin"],
 });
 
@@ -23,7 +25,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="es-CL"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      className={`${archivo.variable} ${redHatMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">
         <BarraSuperior />

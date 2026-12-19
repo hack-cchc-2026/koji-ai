@@ -12,83 +12,95 @@
  *   aviso    conflicto / modificado (diff)
  */
 @theme {
-  /* neutro (hoy: slate de Tailwind) */
-  --color-neutro-50: oklch(98.4% 0.003 247.858);
-  --color-neutro-100: oklch(96.8% 0.007 247.896);
-  --color-neutro-200: oklch(92.9% 0.013 255.508);
-  --color-neutro-300: oklch(86.9% 0.022 252.894);
-  --color-neutro-400: oklch(70.4% 0.04 256.788);
-  --color-neutro-500: oklch(55.4% 0.046 257.417);
-  --color-neutro-600: oklch(44.6% 0.043 257.281);
-  --color-neutro-700: oklch(37.2% 0.044 257.287);
-  --color-neutro-800: oklch(27.9% 0.041 260.031);
-  --color-neutro-900: oklch(20.8% 0.042 265.755);
-  /* acento (hoy: blue de Tailwind) */
-  --color-acento-50: oklch(97% 0.014 254.604);
-  --color-acento-100: oklch(93.2% 0.032 255.585);
-  --color-acento-200: oklch(88.2% 0.059 254.128);
-  --color-acento-300: oklch(80.9% 0.105 251.813);
-  --color-acento-400: oklch(70.7% 0.165 254.624);
-  --color-acento-500: oklch(62.3% 0.214 259.815);
-  --color-acento-600: oklch(54.6% 0.245 262.881);
-  --color-acento-700: oklch(48.8% 0.243 264.376);
-  --color-acento-800: oklch(42.4% 0.199 265.638);
-  --color-acento-900: oklch(37.9% 0.146 265.522);
-  /* ok (hoy: emerald de Tailwind) */
-  --color-ok-50: oklch(97.9% 0.021 166.113);
-  --color-ok-100: oklch(95% 0.052 163.051);
-  --color-ok-200: oklch(90.5% 0.093 164.15);
-  --color-ok-300: oklch(84.5% 0.143 164.978);
-  --color-ok-400: oklch(76.5% 0.177 163.223);
-  --color-ok-500: oklch(69.6% 0.17 162.48);
-  --color-ok-600: oklch(59.6% 0.145 163.225);
-  --color-ok-700: oklch(50.8% 0.118 165.612);
-  --color-ok-800: oklch(43.2% 0.095 166.913);
-  --color-ok-900: oklch(37.8% 0.077 168.94);
-  /* peligro (hoy: red de Tailwind) */
-  --color-peligro-50: oklch(97.1% 0.013 17.38);
-  --color-peligro-100: oklch(93.6% 0.032 17.717);
-  --color-peligro-200: oklch(88.5% 0.062 18.334);
-  --color-peligro-300: oklch(80.8% 0.114 19.571);
-  --color-peligro-400: oklch(70.4% 0.191 22.216);
-  --color-peligro-500: oklch(63.7% 0.237 25.331);
-  --color-peligro-600: oklch(57.7% 0.245 27.325);
-  --color-peligro-700: oklch(50.5% 0.213 27.518);
-  --color-peligro-800: oklch(44.4% 0.177 26.899);
-  --color-peligro-900: oklch(39.6% 0.141 25.723);
-  /* aviso (hoy: amber de Tailwind) */
-  --color-aviso-50: oklch(98.7% 0.022 95.277);
-  --color-aviso-100: oklch(96.2% 0.059 95.617);
-  --color-aviso-200: oklch(92.4% 0.12 95.746);
-  --color-aviso-300: oklch(87.9% 0.169 91.605);
-  --color-aviso-400: oklch(82.8% 0.189 84.429);
-  --color-aviso-500: oklch(76.9% 0.188 70.08);
-  --color-aviso-600: oklch(66.6% 0.179 58.318);
-  --color-aviso-700: oklch(55.5% 0.163 48.998);
-  --color-aviso-800: oklch(47.3% 0.137 46.201);
-  --color-aviso-900: oklch(41.4% 0.112 45.904);
+  /*
+   * Dirección "Cajetín instrumental" (ver DESIGN.md): oscuro, papel cálido, un solo acento.
+   * Las escalas se invirtieron para el modo oscuro: 50 es lo más profundo y 900 lo más claro,
+   * así las clases existentes (bg-neutro-50, text-neutro-900…) siguen teniendo sentido.
+   */
+  /* neutro: carbón → papel */
+  --color-neutro-50: #101317;
+  --color-neutro-100: #1c2127;
+  --color-neutro-200: #242a31;
+  --color-neutro-300: #363d46;
+  --color-neutro-400: #8f8b83;
+  --color-neutro-500: #aaa69d;
+  --color-neutro-600: #bdb9b0;
+  --color-neutro-700: #d4d0c7;
+  --color-neutro-800: #e2ded5;
+  --color-neutro-900: #ece8df;
+  /* acento: menta. Solo para selección, foco y lo que está en vivo */
+  --color-acento-50: #13201d;
+  --color-acento-100: #1a2c27;
+  --color-acento-200: #2a4a41;
+  --color-acento-300: #4f8a78;
+  --color-acento-400: #7cc9b1;
+  --color-acento-500: #8fe3c8;
+  --color-acento-600: #8fe3c8;
+  --color-acento-700: #a8ead4;
+  --color-acento-800: #c2f1e1;
+  --color-acento-900: #dcf7ee;
+  /* ok: listo */
+  --color-ok-50: #13201d;
+  --color-ok-100: #1a2c27;
+  --color-ok-200: #2a4a41;
+  --color-ok-300: #4f8a78;
+  --color-ok-400: #7cc9b1;
+  --color-ok-500: #8fe3c8;
+  --color-ok-600: #8fe3c8;
+  --color-ok-700: #a8ead4;
+  --color-ok-800: #c2f1e1;
+  --color-ok-900: #dcf7ee;
+  /* peligro: error y choque grave */
+  --color-peligro-50: #24161a;
+  --color-peligro-100: #2f1a1f;
+  --color-peligro-200: #5a2a30;
+  --color-peligro-300: #8a3c43;
+  --color-peligro-400: #f2777a;
+  --color-peligro-500: #f2777a;
+  --color-peligro-600: #f2777a;
+  --color-peligro-700: #f59a9c;
+  --color-peligro-800: #f8b4b5;
+  --color-peligro-900: #fbd3d3;
+  /* aviso: conflicto */
+  --color-aviso-50: #231c10;
+  --color-aviso-100: #2e2312;
+  --color-aviso-200: #4d3a15;
+  --color-aviso-300: #7a5a1c;
+  --color-aviso-400: #c98c12;
+  --color-aviso-500: #e69f00;
+  --color-aviso-600: #e69f00;
+  --color-aviso-700: #f0b840;
+  --color-aviso-800: #f5c862;
+  --color-aviso-900: #f8d78a;
 
   /* Superficies */
+  --color-lienzo: #0b0d10;
   --color-fondo: var(--color-neutro-50);
-  --color-superficie: #ffffff;
+  --color-superficie: #15191e;
   --color-texto: var(--color-neutro-900);
-  --color-sobre-acento: #ffffff;
+  --color-sobre-acento: #0b0d10;
 
-  /* Diferencias entre versiones (deben coincidir con el SVG que genera el backend) */
-  --color-diff-agregado: var(--color-ok-600);
-  --color-diff-eliminado: var(--color-peligro-600);
-  --color-diff-modificado: var(--color-aviso-500);
-  --color-diff-sin-cambio: var(--color-neutro-400);
+  /* Diferencias entre versiones: Okabe-Ito, aptos para daltónicos.
+     Deben coincidir con el SVG que genera el backend (backend/files/src/comparar.ts). */
+  --color-diff-agregado: #56b4e9;
+  --color-diff-eliminado: #e69f00;
+  --color-diff-modificado: #cc79a7;
+  --color-diff-sin-cambio: #5c636c;
 
-  /* Radios */
-  --radius-sm: 0.25rem;
-  --radius-md: 0.375rem;
-  --radius-lg: 0.5rem;
+  /* Esquinas rectas: es una lámina, no una app de consumo */
+  --radius-sm: 0;
+  --radius-md: 0;
+  --radius-lg: 0;
+  --radius: 0;
 }
 
 @theme inline {
-  --font-sans: var(--font-geist-sans), system-ui, sans-serif;
-  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --font-sans: var(--font-archivo), system-ui, sans-serif;
+  --font-mono: var(--font-red-hat-mono), ui-monospace, monospace;
+}
+
+html {
+  color-scheme: dark;
 }
 
 body {
@@ -121,4 +133,52 @@ mark {
 }
 @media (prefers-reduced-motion: reduce) {
   .esqueleto { animation: none; }
+}
+
+/* ---------- Firma: lámina técnica ---------- */
+
+/* Rótulo de cajetín: mayúsculas condensadas y espaciadas. */
+.rotulo {
+  font-size: 11px;
+  font-weight: 500;
+  font-stretch: 75%;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--color-neutro-400);
+}
+
+/* Lienzo del plano: grilla fina con cruces de registro cada 4 celdas (96 px). */
+.lienzo {
+  background-color: var(--color-lienzo);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96'%3E%3Cpath d='M24 0V96M48 0V96M72 0V96M0 24H96M0 48H96M0 72H96' stroke='%23161a1f' stroke-width='1'/%3E%3Cpath d='M0 0H96M0 0V96' stroke='%231a1f25' stroke-width='1'/%3E%3Cpath d='M0 0H5M91 0H96M0 0V5M0 91V96' stroke='%233a414a' stroke-width='2'/%3E%3C/svg%3E");
+  background-size: 96px 96px;
+}
+
+/* Marca de registro en una esquina del lienzo. */
+.registro {
+  position: absolute;
+  width: 13px;
+  height: 13px;
+  pointer-events: none;
+}
+.registro::before,
+.registro::after {
+  content: "";
+  position: absolute;
+  background: var(--color-neutro-500);
+}
+.registro::before { left: 6px; top: 0; width: 1px; height: 13px; }
+.registro::after { top: 6px; left: 0; height: 1px; width: 13px; }
+
+/* Triángulo de revisión (Δ) para los números de versión. */
+.delta {
+  display: inline-grid;
+  place-items: end center;
+  width: 22px;
+  height: 19px;
+  padding-bottom: 1px;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  background: var(--color-neutro-600);
+  color: var(--color-lienzo);
+  font: 700 10px/1 var(--font-mono);
 }

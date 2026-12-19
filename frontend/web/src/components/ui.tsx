@@ -6,15 +6,15 @@ export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Bool
 
 export const boton = {
   primario:
-    "inline-flex items-center justify-center gap-1.5 rounded-md bg-acento-600 px-3 py-1.5 text-sm font-medium text-sobre-acento shadow-sm hover:bg-acento-700 disabled:cursor-not-allowed disabled:opacity-50",
+    "inline-flex items-center justify-center gap-1.5 bg-neutro-900 px-3 py-1.5 text-sm font-semibold text-sobre-acento hover:bg-neutro-700 disabled:cursor-not-allowed disabled:opacity-50",
   secundario:
-    "inline-flex items-center justify-center gap-1.5 rounded-md border border-neutro-300 bg-superficie px-3 py-1.5 text-sm font-medium text-neutro-700 shadow-sm hover:bg-neutro-50 disabled:cursor-not-allowed disabled:opacity-50",
+    "inline-flex items-center justify-center gap-1.5 border border-neutro-300 bg-transparent px-3 py-1.5 text-sm font-medium text-neutro-900 hover:border-neutro-500 hover:bg-neutro-100 disabled:cursor-not-allowed disabled:opacity-50",
   fantasma:
-    "inline-flex items-center justify-center gap-1.5 rounded-md px-2 py-1 text-sm text-neutro-600 hover:bg-neutro-100 hover:text-neutro-900",
+    "inline-flex items-center justify-center gap-1.5 px-2 py-1 text-sm text-neutro-600 hover:bg-neutro-100 hover:text-neutro-900",
 };
 
 export const campo =
-  "w-full rounded-md border border-neutro-300 bg-superficie px-2.5 py-1.5 text-sm text-neutro-900 placeholder:text-neutro-400 focus:border-acento-500 focus:outline-none focus:ring-2 focus:ring-acento-500/20";
+  "w-full border border-neutro-300 bg-fondo px-2.5 py-1.5 text-sm text-neutro-900 placeholder:text-neutro-400 focus:border-acento-500 focus:outline-none focus:ring-1 focus:ring-acento-500";
 
 export function Tarjeta({
   titulo,
@@ -28,10 +28,10 @@ export function Tarjeta({
   className?: string;
 }) {
   return (
-    <section className={cx("rounded-lg border border-neutro-200 bg-superficie", className)}>
+    <section className={cx("border border-neutro-200 bg-superficie", className)}>
       {titulo && (
-        <header className="flex items-center justify-between gap-2 border-b border-neutro-200 px-4 py-2.5">
-          <h2 className="text-sm font-semibold text-neutro-900">{titulo}</h2>
+        <header className="flex min-h-10 items-center justify-between gap-2 border-b border-neutro-200 px-4 py-2">
+          <h2 className="rotulo">{titulo}</h2>
           {accion}
         </header>
       )}
@@ -65,7 +65,7 @@ export function PildoraEstado({
     <span
       title={titulo}
       className={cx(
-        "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset",
+        "inline-flex items-center gap-1.5 whitespace-nowrap px-2 py-0.5 text-xs font-medium ring-1 ring-inset",
         e.clase,
       )}
     >
@@ -87,7 +87,7 @@ export function Insignia({ children, tono = "gris" }: { children: ReactNode; ton
   return (
     <span
       className={cx(
-        "inline-flex items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-medium ring-1 ring-inset",
+        "inline-flex items-center gap-1 whitespace-nowrap px-1.5 py-0.5 font-mono text-[11px] font-medium ring-1 ring-inset",
         tonos[tono],
       )}
     >
@@ -99,7 +99,7 @@ export function Insignia({ children, tono = "gris" }: { children: ReactNode; ton
 /** Ícono simple por tipo: plano (cuadrícula) o norma (hoja con líneas). */
 export function IconoTipo({ tipo, className }: { tipo: TipoDocumento; className?: string }) {
   return tipo === "plano" ? (
-    <svg viewBox="0 0 16 16" className={cx("size-4 text-acento-600", className)} aria-hidden fill="none" stroke="currentColor" strokeWidth="1.3">
+    <svg viewBox="0 0 16 16" className={cx("size-4 text-neutro-700", className)} aria-hidden fill="none" stroke="currentColor" strokeWidth="1.3">
       <rect x="1.5" y="1.5" width="13" height="13" rx="1" />
       <path d="M1.5 6.5h8v8M9.5 1.5v5M5 10.5h1.5" />
     </svg>
@@ -147,5 +147,9 @@ export function EstadoVacio({ titulo, children }: { titulo: string; children?: R
 }
 
 export function Version({ n, className }: { n: number; className?: string }) {
-  return <span className={cx("font-mono text-[13px] font-medium text-neutro-900", className)}>v{n}</span>;
+  return (
+    <span className={cx("delta", className)} title={`Versión ${n}`}>
+      {n}
+    </span>
+  );
 }

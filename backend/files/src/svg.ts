@@ -7,6 +7,7 @@ export interface Capa {
   color: string;
   entidades: EntidadPlano[];
   ancho?: number; // múltiplo del grosor base
+  guion?: boolean; // trazo punteado (eliminado), para no depender solo del color
   prioridad?: number; // las de mayor prioridad entran primero al límite de tamaño
 }
 
@@ -78,7 +79,9 @@ export function dibujarSvg(capas: Capa[], caja: Caja | null, maxBytes = 2_000_00
       partes.push(el);
     }
     grupos[i] =
-      `<g stroke="${capa.color}" fill="none" stroke-width="${n(trazo * (capa.ancho ?? 1))}" stroke-linecap="round" stroke-linejoin="round">` +
+      `<g stroke="${capa.color}" fill="none" stroke-width="${n(trazo * (capa.ancho ?? 1))}"` +
+      (capa.guion ? ` stroke-dasharray="${n(trazo * 6)} ${n(trazo * 4)}"` : "") +
+      ` stroke-linecap="round" stroke-linejoin="round">` +
       `${partes.join("\n")}</g>`;
   }
 
@@ -138,12 +141,12 @@ export function dibujarSvg(capas: Capa[], caja: Caja | null, maxBytes = 2_000_00
   return { svg, omitidas };
 }
 
-/** Vista de una sola versión: trazos grises, textos en gris oscuro. */
+/** Vista de una sola versión, para el lienzo oscuro: trazos en papel apagado, textos en papel. */
 export function vistaPlano(entidades: EntidadPlano[], limites: Caja | null): string {
   const lineas = entidades.filter((e) => e.geo?.k !== "t");
   const textos = entidades.filter((e) => e.geo?.k === "t");
   const { svg } = dibujarSvg(
-    [{ color: "#6b7280", entidades: lineas }, { color: "#111827", entidades: textos }],
+    [{ color: "#bdb9b0", entidades: lineas }, { color: "#ece8df", entidades: textos }],
     cajaDeEntidades(entidades) ?? limites,
     8_000_000,
   );

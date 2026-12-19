@@ -82,10 +82,10 @@ export function compararPlanos(a: EntidadPlano[], b: EntidadPlano[]): Omit<Compa
 
   const { svg } = dibujarSvg(
     [
-      { color: "#b8bcc4", entidades: d.sinCambio },
-      { color: "#dc2626", entidades: d.eliminadas, ancho: 2, prioridad: 1 },
-      { color: "#d97706", entidades: d.modificadas.map((m) => m.despues), ancho: 2, prioridad: 1 },
-      { color: "#16a34a", entidades: d.agregadas, ancho: 2, prioridad: 1 },
+      { color: "#5c636c", entidades: d.sinCambio },
+      { color: "#e69f00", entidades: d.eliminadas, ancho: 2, prioridad: 1, guion: true },
+      { color: "#cc79a7", entidades: d.modificadas.map((m) => m.despues), ancho: 2, prioridad: 1 },
+      { color: "#56b4e9", entidades: d.agregadas, ancho: 2, prioridad: 1 },
     ],
     cajaDeEntidades(a, b),
     2_000_000,

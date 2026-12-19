@@ -3,10 +3,10 @@ import { cx } from "@/components/ui";
 export type TonoDiff = "agregado" | "eliminado" | "modificado" | "sin-cambio";
 
 const TONOS: Record<TonoDiff, string> = {
-  agregado: "bg-ok-50 text-ok-800 ring-ok-200",
-  eliminado: "bg-peligro-50 text-peligro-800 ring-peligro-200",
-  modificado: "bg-aviso-50 text-aviso-900 ring-aviso-300",
-  "sin-cambio": "bg-neutro-100 text-neutro-700 ring-neutro-200",
+  agregado: "text-diff-agregado ring-diff-agregado/40",
+  eliminado: "text-diff-eliminado ring-diff-eliminado/40",
+  modificado: "text-diff-modificado ring-diff-modificado/40",
+  "sin-cambio": "text-neutro-600 ring-neutro-300",
 };
 
 /** Fichas de conteo: +agregadas, −eliminadas, ~modificadas, sin cambio. */
@@ -14,7 +14,7 @@ export function ResumenDiff({ items }: { items: { tono: TonoDiff; signo: string;
   return (
     <ul className="flex flex-wrap gap-2">
       {items.map((it) => (
-        <li key={it.texto} className={cx("inline-flex items-baseline gap-1.5 rounded-md px-2.5 py-1 text-sm ring-1 ring-inset", TONOS[it.tono])}>
+        <li key={it.texto} className={cx("inline-flex items-baseline gap-1.5 px-2.5 py-1 text-sm ring-1 ring-inset", TONOS[it.tono])}>
           <span className="font-mono font-semibold">
             {it.signo}
             {it.n.toLocaleString("es-CL")}

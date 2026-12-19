@@ -15,8 +15,9 @@ describe("diff de planos", () => {
     expect(r.textos).toEqual([{ cambio: "modificado", antes: "SALA", despues: "LIVING", capa: "Textos" }]);
     expect(r.por_capa.find((c) => c.capa === "Muros")).toEqual({ capa: "Muros", agregadas: 0, eliminadas: 1, modificadas: 1 });
     expect(r.por_capa.find((c) => c.capa === "Puertas")?.agregadas).toBe(1);
-    expect(r.svg).toContain("#16a34a");
-    expect(r.svg).toContain("#dc2626");
+    expect(r.svg).toContain("#56b4e9");
+    expect(r.svg).toContain("#e69f00");
+    expect(r.svg).toContain("stroke-dasharray");
   });
 
   it("si casi ningún handle coincide, compara por huella (multiconjunto)", () => {
