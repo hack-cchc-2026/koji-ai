@@ -74,8 +74,9 @@ proyecto con estudio_registrar_proyecto, con una nota que diga qué hay y qué f
    sus casos: no la inventes.
 2. Muestra a la persona un resumen: proyectos revisados y aptos, archivos leídos, casos, criterios
    por confianza, y lo más importante de cada disciplina y del coordinador. Dale el enlace.
-3. Pregunta si quiere cargar los criterios de confianza media o alta a los agentes revisores de un
-   proyecto de Koji (cargar_conocimiento_agente, un rol por vez). Hazlo solo si dice que sí.`;
+3. Explícale que los criterios no pasan solos a los agentes revisores: una persona los revisa en la
+   página del estudio y aprueba ahí cuáles se aplican y a qué proyecto de Koji. Tú no puedes
+   cargarlos.`;
 
 /** La rutina con la carpeta y el nombre propuestos, si vienen. */
 export const rutina = (carpeta?: string, nombre?: string) =>

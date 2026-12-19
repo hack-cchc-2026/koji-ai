@@ -13,10 +13,10 @@ planos (qué disciplina cedió en cada choque resuelto).
 
 Hay dos formas de llevarlos a los agentes:
 
-- **Al contexto del agente revisor** (`koji-ai-agentes`): desde Claude, con la tool
-  `cargar_conocimiento_agente`, pasando el archivo de la disciplina al rol que corresponde
-  (`electrico`, `sanitario`, `gas`, `arquitecto`). Quedan editables en la página Contextos del
-  proyecto. Estructura, clima y coordinación todavía no tienen rol de agente.
+- **Al contexto del agente revisor** (`koji-ai-agentes`): solo a través de un estudio de proyectos
+  (rutina `estudiar_proyectos`), cuando una persona aprueba sus criterios en `/estudios/<id>`. Los
+  criterios de estas semillas sirven de guía para validar los que salgan del estudio. Estructura,
+  clima y coordinación no tienen agente: sus criterios llegan a los roles que involucran sus casos.
 - **Como norma local**: se suben a cada proyecto desde la web, con el nombre lógico
 `Criterios <Disciplina>` (p. ej. `Criterios Sanitaria`). Así quedan en el índice de texto
 (`read_normas`) y versionados: una corrección del jefe de disciplina es una versión nueva.

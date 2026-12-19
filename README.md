@@ -215,9 +215,8 @@ gas y arquitecto. Cada uno es un Durable Object (`OrquestadorAgent` por revisió
 `EspecialistaAgent` con nombre `<revisión>--<rol>`), como en Argos.
 
 1. **Contexto `.md` por proyecto y rol** (tabla `contextos_agente`): se genera con el LLM desde
-   las normas cargadas en el proyecto y se edita en la web (`/proyectos/<id>/agentes`). La tool
-   del MCP `cargar_conocimiento_agente` le suma los archivos locales del profesional (los lee el
-   cliente MCP; quedan como fuentes `local:`).
+   las normas cargadas en el proyecto y se edita en la web (`/proyectos/<id>/agentes`). Los
+   criterios de la empresa entran solo aprobando un estudio (ver abajo); el MCP no puede escribirlo.
 2. **Ronda 1:** cada especialista revisa el plano (lo de sus capas, usando la lectura con IA) con
    su contexto y los fragmentos de norma de su disciplina, y entrega observaciones.
 3. **Ronda 2:** cada uno lee lo que dijeron los demás y responde: de acuerdo, objeta o
@@ -257,6 +256,12 @@ El agente revisa las carpetas de proyectos de una persona (desde Claude Code en 
 el conector MCP de Koji y la rutina `estudiar_proyectos`), evalúa la calidad de los datos y concluye
 con evidencia cómo revisa cada disciplina y cómo decide el coordinador. Cada paso se ve en vivo en
 `/estudios/<id>`. Detalle y pasos en [backend/mcp/README.md](backend/mcp/README.md#estudio-de-proyectos-de-una-empresa).
+
+Los criterios del estudio llegan a los agentes revisores solo cuando una persona los aprueba en esa
+página: elige el proyecto y los criterios, y `koji-ai-agentes`
+(`POST /api/agentes/estudios/<id>/aplicaciones`) los escribe en un bloque marcado del contexto de
+cada rol, con su evidencia. Cada aprobación queda en la tabla `aplicaciones_estudio` (migración
+`0007`) con quién la hizo. Regenerar el contexto desde las normas conserva esos bloques.
 
 ## Base de datos (D1)
 
