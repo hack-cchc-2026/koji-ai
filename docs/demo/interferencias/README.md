@@ -78,17 +78,28 @@ gravedad alta.
 Ojo: el nombre y la descripción del proyecto entran al contexto de cada especialista (`contextos.ts:67`).
 Un proyecto de prueba con una descripción que explique el caso le sopla la respuesta al modelo.
 
-## Medición (evaluar.mjs)
+## Medición
 
-`evaluar.mjs` puntúa una revisión de 0 a 4: choque detectado como alta, el sanitario lo ve en la ronda 1,
-el señuelo sin falso positivo alto y el control sin falso positivo. También cuenta observaciones, altas
-ajenas al caso, tokens y duración. Las coordenadas y palabras clave del caso están en `VERDAD`.
+La métrica de alcance, diversificación y suficiencia, los 11 casos generados y la línea base de la capa
+determinista están en [casos/README.md](casos/README.md). Para este caso, `verdad.json` tiene sus tres
+cruces y `evaluar.mjs` mide una o varias revisiones:
+
+```bash
+node docs/demo/interferencias/evaluar.mjs docs/demo/interferencias/verdad.json revision.json
+```
+
+### Historial con el puntaje anterior (0 a 4)
+
+
+Antes de las puertas de suficiencia, cada revisión se puntuaba de 0 a 4: choque detectado como alta, el
+sanitario lo ve en la ronda 1, el señuelo sin falso positivo alto y el control sin falso positivo.
 
 | Corrida | Código | Archivos | Puntaje | Choque (roles) | Sanitario r1 | Señuelo FP | Obs / altas | Tokens | Duración |
 |---|---|---|---|---|---|---|---|---|---|
 | `rev-f7a79411` | producción (sin enriquecer) | 2 DXF, sin norma | 2/4 | arquitecto, sanitario (r2) | no | 2 | 24 / 9 | 109.746 | 6,3 min |
 | `rev-b993a027` | producción (sin enriquecer) | 2 DXF + EETT de pasadas | 3/4 | sanitario | sí | 1 | 21 / 3 | 145.338 | 7,3 min |
 | `rev-6ffc49f0` | PR #36 (cruces con id, clasificación, regla tubo × muro) | 2 DXF + EETT de pasadas | 4/4 | sanitario, arquitecto | sí | 0 | 20 / 5 | 131.603 | 5,5 min |
+| `rev-9fb0b364` | PR #39 (fusión de repetidas, tope por agente) | 2 DXF + EETT de pasadas | 4/4 | sanitario | sí | 0 | 9 / 1 | 104.928 | 4,5 min |
 
 En la segunda corrida la norma del proyecto (EETT §1.3) llevó al sanitario a marcar el choque en la ronda 1
 y bajó las altas ajenas de 7 a 1. El señuelo siguió saliendo alto del sanitario; el arquitecto sí lo
@@ -105,3 +116,11 @@ y eléctrico no agregaron observaciones. Lo que falta:
   en el prompt.
 - **Tokens:** 131 mil de 150 mil; el sanitario gastó 49 mil (4 llamadas).
 - Es una sola corrida: falta repetirla para medir la variación.
+
+En la cuarta corrida (PR #39) cada cruce quedó en una sola observación: C1 alta y C2 baja, con lo que
+dijeron los demás como respuestas (6 fusiones). Ningún agente pasó los 35 mil tokens. Lo que falta:
+
+- **Faltantes en dos observaciones:** «No hay OGUC ni lámina EST-02 cargadas…» no calza con el patrón
+  de ausencias, que solo reconoce «falta», «faltante» y «por falta de».
+- **Repetidas que no son cruces:** sanitario y arquitecto observan por separado lo mismo de las cámaras
+  (accesibilidad; cotas de fondo). La fusión solo junta cruces y faltantes.

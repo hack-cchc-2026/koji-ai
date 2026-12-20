@@ -83,7 +83,10 @@ export function planoParaRol(x: PlanoExtraccion, rol: Rol, limite: number = LIMI
 /** Plano que recibe un rol en una revisión. Con dos planos: la evidencia de coordinación y cada plano recortado. */
 export function planoDeRevision(planos: { nombre: string; x: PlanoExtraccion }[], evidencia: string, rol: Rol): string {
   if (!evidencia) return planoParaRol(planos[0].x, rol);
-  return [evidencia, ...planos.map((p) => "# " + p.nombre.slice(0, 100) + "\n" + planoParaRol(p.x, rol, 5750))].join("\n");
+  // La evidencia va completa; los resúmenes de plano se reparten lo que queda de max_plano_md.
+  const resto = Math.floor((LIMITES.max_plano_md - evidencia.length) / planos.length) - 250;
+  const resumen = Math.min(LIMITES.max_resumen_plano, Math.max(LIMITES.min_resumen_plano, resto));
+  return [evidencia, ...planos.map((p) => "# " + p.nombre.slice(0, 100) + "\n" + planoParaRol(p.x, rol, resumen))].join("\n");
 }
 
 /**

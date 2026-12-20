@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { LIMITES } from "../src/config";
 import { candidatos, observacionesDeCandidatos } from "../src/coordinacion";
-import { entregaRonda1, entregaRonda2, esquemaRonda1, esquemaRonda2, promptRonda1, promptRonda2 } from "../src/agentes/prompts";
+import { entregaRonda1, entregaRonda2, esquemaRonda1, esquemaRonda2, idsAClasificar, promptRonda1, promptRonda2 } from "../src/agentes/prompts";
 import type { Encargo, Observacion } from "../src/tipos";
 
 const evidencia = [
@@ -140,4 +140,15 @@ it("respaldo: un candidato que el modelo no clasificó sale con la clasificació
   expect(obs.map((o) => [o.titulo.slice(0, 3), o.severidad])).toEqual([["C2:", "baja"], ["C1:", "alta"]]);
   expect(obs[1].detalle).toContain("no lo clasificó");
   expect(entregaRonda1({ ...e, rol: "gas" } as Encargo, { observaciones: [] })).toEqual([]);
+});
+
+it("al modelo le pide a lo más max_candidatos_llm; el resto lo clasifican los datos", () => {
+  const muchas = Array.from({ length: LIMITES.max_candidatos_llm + 5 }, (_, i) =>
+    `C${i + 1} · T${i} × M en ${i}.0000, 1.0000 · ALCANTARILLADO-TUBERIA × MUROS-HA · SIN PASADA a menos de 1 m`,
+  ).join("\n");
+  const e = encargo("sanitario", { plano_md: muchas });
+  expect(idsAClasificar(e)).toHaveLength(LIMITES.max_candidatos_llm);
+  const obs = entregaRonda1(e, { observaciones: [], candidatos: [] });
+  expect(obs).toHaveLength(LIMITES.max_candidatos_llm + 5);
+  expect(obs.every((o) => o.severidad === "alta")).toBe(true);
 });

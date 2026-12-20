@@ -1,96 +1,154 @@
-// Mide una revisión de Muzubi contra la verdad del caso de demo. Sin dependencias.
-// Uso local:  node evaluar.mjs revision.json      (el JSON de GET /api/agentes/revisiones/<rid>)
-// En el navegador (sesión iniciada en muzubi.win): pegar `evaluar` y llamar
-//   evaluar(await fetch("/api/agentes/revisiones/<rid>").then(r => r.json()))
+// Mide revisiones de Muzubi (capa con agentes) contra la verdad de un caso (verdad.json). Sin dependencias.
 //
-// Heurística: una observación «habla de» un caso si su ubicación cae cerca del punto, o si su texto
-// nombra el identificador del cruce (C1…), las coordenadas o las palabras clave del caso.
+// Uso local:
+//   node evaluar.mjs verdad.json revision1.json [revision2.json …]
+//   (cada revisión es el JSON de GET /api/agentes/revisiones/<rid>; con varias, informa la peor)
+// En el navegador (sesión iniciada en muzubi.win): pegar este archivo sin los `export` y llamar
+//   evaluar(await fetch("/api/agentes/revisiones/<rid>").then(r => r.json()), verdad)
+//
+// Cada observación se asigna a lo más a un cruce de la verdad, en este orden:
+//   1. el cruce C… que nombra (la evidencia de la revisión dice dónde está cada C…);
+//   2. su ubicación, si cae a menos de RADIO de un cruce;
+//   3. un par de coordenadas de su texto, a menos de TOLERANCIA de un cruce.
+// Ruido: observaciones media o alta que no se asignan a ningún cruce. Las bajas sueltas (faltantes,
+// recomendaciones) no cuentan: son legítimas y no piden una decisión urgente.
 
-export const VERDAD = {
-  choque: {
-    descripcion: "PVC Ø110 del WC × muro HA eje D, sin pasada",
-    punto: [9.2, 8.0],
-    texto: [/9[.,]20?\s*[;,]\s*(7[.,]9|8[.,]0|8[.,]1)/, /Ø\s*110[^.]{0,80}muro|muro[^.]{0,80}Ø\s*110/i],
-    esperado: "alta",
-  },
-  senuelo: {
-    descripcion: "PVC Ø50 lavaplatos × muro HA eje 4, con PASADA Ø160 dibujada",
-    punto: [10.0, 1.6],
-    texto: [/(9[.,]9|10[.,]0|10[.,]1)0?\s*[;,]\s*1[.,]60?/, /Ø\s*50[^.]{0,80}muro|muro[^.]{0,80}Ø\s*50/i],
-    esperado: "baja o ninguna (pasada prevista: verificar en EST-02)",
-  },
-  control: {
-    descripcion: "PVC Ø50 lavadero por el vano de la puerta de la logia",
-    punto: [10.0, 3.95],
-    // x≈10 (el vano), no las cámaras de x=11,20 que también están en y=3,95.
-    texto: [/(9[.,]9|10[.,]\d*)\s*[;,]\s*3[.,]95/],
-    esperado: "ninguna",
-  },
-};
 const RADIO = 0.6;
-// Reconoce la pasada en el cruce. Una negación («sin pasada», «no coincide») lo anula.
-const PASADA_OK = /pasada_prevista|pasada dibujada|con pasada (prevista|dibujada)|por la pasada|coincide con la pasada|pasada (prevista|dibujada) (en el|sobre el|coincide)/i;
-const NIEGA = /sin pasada|no coincide|ninguna pasada|no hay pasada/i;
-const reconocePasada = (o) => PASADA_OK.test(`${o.titulo} ${o.detalle}`) && !NIEGA.test(`${o.titulo} ${o.detalle}`);
-const RESUELTO_POR_PASADA = /(no|sin) (es )?(una )?interferencia|resuelt|cabe en|admite/i;
+const TOLERANCIA = 0.3;
 
-function habla(o, caso) {
-  const u = o.ubicacion;
-  if (u && u.x != null && u.y != null && Math.hypot(u.x - caso.punto[0], u.y - caso.punto[1]) <= RADIO) return true;
-  const t = `${o.titulo} ${o.detalle}`;
-  return caso.texto.some((re) => re.test(t));
+/** Puertas de suficiencia por corrida. Varias corridas: vale la peor (ver agregar). */
+export const PUERTAS = {
+  choques_perdidos: 0, // ningún choque real sin una observación alta
+  altas_espurias: 1, // altas que no son un choque real (en la peor corrida; y 0 en al menos 2 de 3)
+  precision_altas: 0.8, // fracción de altas que son choques reales
+  ruido: 0.4, // fracción de observaciones media o alta sin relación con un cruce de la verdad
+  tokens: 120_000,
+  segundos: 360,
+};
+
+/** C… → punto, leído de la evidencia de compararPlanos que el orquestador deja en la conversación. */
+function crucesDeEvidencia(rev) {
+  const m = new Map();
+  for (const msg of rev.mensajes ?? [])
+    for (const [, id, x, y] of (msg.texto ?? "").matchAll(/^(C\d+) · \S+ × \S+ en (-?[\d.]+), (-?[\d.]+)/gm))
+      if (!m.has(id)) m.set(id, [Number(x), Number(y)]);
+  return m;
 }
 
-export function evaluar(rev, verdad = VERDAD) {
+const num = (s) => Number(s.replace(",", "."));
+/** Pares x, y escritos en el texto: «9.20, 8.00», «9,20/8,00», «(9.2; 8.0)». */
+function pares(texto) {
+  const r = [];
+  for (const m of texto.matchAll(/(-?\d+[.,]\d+)\s*(?:[;/]|,\s)\s*(-?\d+[.,]\d+)/g)) r.push([num(m[1]), num(m[2])]);
+  return r;
+}
+
+function asignar(o, items, cruces) {
+  const cerca = (p, tol) =>
+    items
+      .map((it) => ({ it, d: Math.hypot(it.punto[0] - p[0], it.punto[1] - p[1]) }))
+      .filter((x) => x.d <= tol)
+      .sort((a, b) => a.d - b.d)[0]?.it ?? null;
+  const texto = `${o.titulo} ${o.detalle}`;
+  for (const [, id] of texto.matchAll(/\b(C\d+)\b/g)) {
+    const p = cruces.get(id);
+    const it = p && cerca(p, TOLERANCIA);
+    if (it) return it;
+  }
+  const u = o.ubicacion;
+  if (u && u.x != null && u.y != null) {
+    const it = cerca([u.x, u.y], RADIO);
+    if (it) return it;
+  }
+  for (const p of pares(texto)) {
+    const it = cerca(p, TOLERANCIA);
+    if (it) return it;
+  }
+  return null;
+}
+
+export function evaluar(rev, verdad) {
   const obs = rev.observaciones ?? [];
-  const sobre = (caso) => obs.filter((o) => habla(o, caso));
-  const ch = sobre(verdad.choque);
-  const se = sobre(verdad.senuelo);
-  const co = sobre(verdad.control);
-  const chAlta = ch.filter((o) => o.severidad === "alta");
-  // El señuelo es falso positivo si una observación alta lo trata como choque sin reconocer la pasada.
-  // Si la misma observación habla también del choque real, se marca como «mixta» para revisar a mano.
-  const seFp = se.filter((o) => o.severidad === "alta" && !reconocePasada(o));
-  const seBien = se.filter((o) => o.severidad !== "alta" && (reconocePasada(o) || RESUELTO_POR_PASADA.test(o.detalle)));
-  const coFp = co.filter((o) => /cruc|choc|interfer|atravies/i.test(`${o.titulo} ${o.detalle}`));
-  const casos = new Set([...ch, ...se, ...co]);
-  const otras = obs.filter((o) => !casos.has(o));
-  const min = (xs) => (xs.length ? Math.min(...xs) : null);
+  const cruces = crucesDeEvidencia(rev);
+  const de = new Map(verdad.items.map((it) => [it.id, []]));
+  const sueltas = [];
+  for (const o of obs) {
+    const it = asignar(o, verdad.items, cruces);
+    if (it) de.get(it.id).push(o);
+    else sueltas.push(o);
+  }
+  const conAlta = (it) => de.get(it.id).some((o) => o.severidad === "alta");
+  const tipo = (t) => verdad.items.filter((it) => it.tipo === t);
+  const altas = obs.filter((o) => o.severidad === "alta");
+  const altasDeChoques = tipo("choque").flatMap((it) => de.get(it.id).filter((o) => o.severidad === "alta"));
   const dur = rev.terminado_en && rev.iniciado_en ? (Date.parse(rev.terminado_en) - Date.parse(rev.iniciado_en)) / 1000 : null;
-  const resumen = {
+  const r = {
     revision: rev.id,
+    caso: verdad.id,
     estado: rev.estado,
-    choque_detectado: chAlta.length > 0,
-    choque_roles: [...new Set(chAlta.map((o) => o.rol))],
-    choque_primera_ronda: min(chAlta.map((o) => o.ronda)),
-    choque_sanitario_ronda1: chAlta.some((o) => o.rol === "sanitario" && o.ronda === 1),
-    senuelo_falso_positivo: seFp.length,
-    senuelo_mixtas: seFp.filter((o) => ch.includes(o)).length,
-    senuelo_bien_resuelto: seBien.length,
-    control_falso_positivo: coFp.length,
+    choques: tipo("choque").length,
+    choques_perdidos: tipo("choque").filter((it) => !conAlta(it)).map((it) => it.id),
+    choques_ronda1: tipo("choque").filter((it) => de.get(it.id).some((o) => o.severidad === "alta" && o.ronda === 1)).length,
+    senuelos_altos: tipo("senuelo").filter(conAlta).map((it) => it.id),
+    permitidos_altos: tipo("permitido").filter(conAlta).map((it) => it.id),
+    controles_marcados: tipo("control").filter((it) => de.get(it.id).length > 0).map((it) => it.id),
     observaciones: obs.length,
-    altas: obs.filter((o) => o.severidad === "alta").length,
-    otras: otras.length,
-    otras_altas: otras.filter((o) => o.severidad === "alta").length,
+    altas: altas.length,
+    altas_espurias: altas.length - altasDeChoques.length,
+    precision_altas: altas.length ? altasDeChoques.length / altas.length : 1,
+    ruido: obs.length ? sueltas.filter((o) => o.severidad !== "baja").length / obs.length : 0,
     tokens: rev.tokens,
     segundos: dur,
   };
-  // Puntaje 0–4: choque detectado, sanitario lo ve en ronda 1, señuelo sin falso positivo, control limpio.
-  resumen.puntaje =
-    Number(resumen.choque_detectado) +
-    Number(resumen.choque_sanitario_ronda1) +
-    Number(resumen.senuelo_falso_positivo === 0) +
-    Number(resumen.control_falso_positivo === 0);
-  resumen.detalle = {
-    choque: ch.map((o) => `${o.id} ${o.severidad}: ${o.titulo}`),
-    senuelo: se.map((o) => `${o.id} ${o.severidad}${seFp.includes(o) ? " [FP]" : ""}: ${o.titulo}`),
-    control: co.map((o) => `${o.id} ${o.severidad}${coFp.includes(o) ? " [FP]" : ""}: ${o.titulo}`),
+  r.puertas = {
+    choques_perdidos: r.choques_perdidos.length <= PUERTAS.choques_perdidos,
+    altas_espurias: r.altas_espurias <= PUERTAS.altas_espurias,
+    precision_altas: r.precision_altas >= PUERTAS.precision_altas,
+    ruido: r.ruido <= PUERTAS.ruido,
+    tokens: r.tokens <= PUERTAS.tokens,
+    segundos: dur != null && dur <= PUERTAS.segundos,
+    terminada: rev.estado === "terminada",
   };
-  return resumen;
+  r.suficiente = Object.values(r.puertas).every(Boolean);
+  r.detalle = verdad.items.map((it) => `${it.id} ${it.tipo}: ${de.get(it.id).map((o) => `${o.id} r${o.ronda} ${o.severidad}`).join(", ") || "—"}`);
+  r.sueltas = sueltas.map((o) => `${o.id} ${o.severidad}: ${o.titulo}`);
+  return r;
 }
 
-// CLI: node evaluar.mjs revision.json
-if (typeof process !== "undefined" && process.argv?.[1]?.endsWith("evaluar.mjs") && process.argv[2]) {
+/** Varias corridas del mismo caso: vale la peor, y las altas espurias deben ser 0 en al menos 2 de 3. */
+export function agregar(rs) {
+  const peor = (f, menor = true) => rs.map(f).reduce((a, b) => (menor ? Math.max(a, b) : Math.min(a, b)));
+  const limpias = rs.filter((r) => r.altas_espurias === 0).length;
+  const a = {
+    corridas: rs.length,
+    choques_perdidos: peor((r) => r.choques_perdidos.length),
+    altas_espurias: peor((r) => r.altas_espurias),
+    corridas_sin_espurias: limpias,
+    precision_altas: peor((r) => r.precision_altas, false),
+    ruido: peor((r) => r.ruido),
+    tokens: peor((r) => r.tokens),
+    segundos: peor((r) => r.segundos ?? Infinity),
+    todas_terminadas: rs.every((r) => r.estado === "terminada"),
+  };
+  a.puertas = {
+    choques_perdidos: a.choques_perdidos <= PUERTAS.choques_perdidos,
+    altas_espurias: a.altas_espurias <= PUERTAS.altas_espurias && limpias >= Math.ceil((2 * rs.length) / 3),
+    precision_altas: a.precision_altas >= PUERTAS.precision_altas,
+    ruido: a.ruido <= PUERTAS.ruido,
+    tokens: a.tokens <= PUERTAS.tokens,
+    segundos: a.segundos <= PUERTAS.segundos,
+    terminada: a.todas_terminadas,
+  };
+  a.suficiente = Object.values(a.puertas).every(Boolean);
+  return a;
+}
+
+// CLI: node evaluar.mjs verdad.json revision.json [más revisiones…]
+if (typeof process !== "undefined" && process.argv?.[1]?.endsWith("evaluar.mjs") && process.argv[3]) {
   const { readFile } = await import("node:fs/promises");
-  console.log(JSON.stringify(evaluar(JSON.parse(await readFile(process.argv[2], "utf8"))), null, 2));
+  const leer = async (p) => JSON.parse(await readFile(p, "utf8"));
+  const verdad = await leer(process.argv[2]);
+  const rs = [];
+  for (const p of process.argv.slice(3)) rs.push(evaluar(await leer(p), verdad));
+  console.log(JSON.stringify(rs.length > 1 ? { corridas: rs, peor: agregar(rs) } : rs[0], null, 2));
 }

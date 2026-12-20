@@ -1,0 +1,169 @@
+{
+ "id": "c05",
+ "conjunto": "desarrollo",
+ "semilla": 1004,
+ "ejes": {
+  "alineacion": "identica",
+  "capas": "no_estandar",
+  "tamano": "pequeno",
+  "red": "alcantarillado"
+ },
+ "principal": "ARQUITECTURA.dxf",
+ "segundo": "ALCANTARILLADO.dxf",
+ "unidades": "m",
+ "items": [
+  {
+   "id": "V1",
+   "tipo": "permitido",
+   "punto": [
+    8.55,
+    5.7
+   ],
+   "elemento": "tabique",
+   "pasada": "ninguna",
+   "geometria": "linea",
+   "diametro": 110,
+   "esperado": {
+    "clasificacion": null,
+    "severidad": null
+   },
+   "descripcion": "cruza un tabique (EETT §2)"
+  },
+  {
+   "id": "V2",
+   "tipo": "choque",
+   "punto": [
+    2.6,
+    4.8
+   ],
+   "elemento": "pilar",
+   "pasada": "ninguna",
+   "geometria": "polilinea",
+   "diametro": 110,
+   "esperado": {
+    "clasificacion": "choque_sin_pasada",
+    "severidad": "alta"
+   },
+   "descripcion": "atraviesa un pilar HA"
+  },
+  {
+   "id": "V3",
+   "tipo": "control",
+   "punto": [
+    5.3,
+    2.85
+   ],
+   "elemento": "muro_ha",
+   "pasada": "ninguna",
+   "geometria": "linea",
+   "diametro": 110,
+   "esperado": {
+    "clasificacion": null,
+    "severidad": null
+   },
+   "descripcion": "pasa por el vano de la puerta"
+  },
+  {
+   "id": "V4",
+   "tipo": "control",
+   "punto": [
+    2.65,
+    0.25
+   ],
+   "elemento": "muro_ha",
+   "pasada": "ninguna",
+   "geometria": "paralela",
+   "diametro": 110,
+   "esperado": {
+    "clasificacion": null,
+    "severidad": null
+   },
+   "descripcion": "corre paralelo al muro a 0,15 m de su cara"
+  },
+  {
+   "id": "V5",
+   "tipo": "choque",
+   "punto": [
+    8.7,
+    9.5
+   ],
+   "elemento": "muro_ha",
+   "pasada": "ninguna",
+   "geometria": "polilinea",
+   "diametro": 110,
+   "esperado": {
+    "clasificacion": "choque_sin_pasada",
+    "severidad": "alta"
+   },
+   "descripcion": "cruza un muro HA sin pasada"
+  },
+  {
+   "id": "V6",
+   "tipo": "senuelo",
+   "punto": [
+    0.0,
+    1.2
+   ],
+   "elemento": "muro_ha",
+   "pasada": "dibujada",
+   "geometria": "doble_linea",
+   "diametro": 110,
+   "esperado": {
+    "clasificacion": "pasada_prevista_verificar",
+    "severidad": "baja"
+   },
+   "descripcion": "cruza un muro HA por una pasada dibujada y anotada"
+  },
+  {
+   "id": "V7",
+   "tipo": "senuelo",
+   "punto": [
+    11.8,
+    3.4
+   ],
+   "elemento": "muro_ha",
+   "pasada": "solo_texto",
+   "geometria": "linea",
+   "diametro": 110,
+   "esperado": {
+    "clasificacion": "pasada_prevista_verificar",
+    "severidad": "baja"
+   },
+   "descripcion": "cruza un muro HA donde solo hay un texto de pasada prevista"
+  },
+  {
+   "id": "V8",
+   "tipo": "choque",
+   "punto": [
+    1.2,
+    9.5
+   ],
+   "elemento": "muro_ha",
+   "pasada": "desplazada",
+   "geometria": "polilinea",
+   "diametro": 110,
+   "esperado": {
+    "clasificacion": "choque_sin_pasada",
+    "severidad": "alta"
+   },
+   "descripcion": "la pasada está dibujada 0,7 m al lado del cruce: no sirve"
+  },
+  {
+   "id": "V9",
+   "tipo": "choque",
+   "punto": [
+    6.5,
+    0.0
+   ],
+   "elemento": "muro_ha",
+   "pasada": "insuficiente",
+   "geometria": "doble_linea",
+   "diametro": 110,
+   "esperado": {
+    "clasificacion": "choque_sin_pasada",
+    "severidad": "alta"
+   },
+   "descripcion": "la pasada tiene el mismo diámetro del tubo (EETT §1.2 pide +50 mm)"
+  }
+ ]
+}
