@@ -4,7 +4,7 @@ import { motion } from "motion/react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { mutate } from "swr";
 
-import { decidir, NOMBRE, type DecisionRegistrada } from "@/api/agentes";
+import { decidir, NOMBRE, reabrirDecision, type DecisionRegistrada } from "@/api/agentes";
 import type { Observacion, Revision, Rol } from "@/api/agentes-tipos";
 import { disciplina } from "@/components/estudios/comun";
 import { claveDecisiones, useDecisiones } from "@/hooks/use-agentes";
@@ -186,6 +186,94 @@ export function ResumenDecision({ rev, o }: { rev: Revision; o: Observacion }) {
       <p className="text-meta text-texto-3">{pieDecision(d)}</p>
       {d.motivo && <p className="text-meta text-texto-2">Motivo: {d.motivo}</p>}
     </div>
+  );
+}
+
+/**
+ * La revisión tras reabrir una observación en el ejemplo (que no vive en el servidor): queda sin
+ * decidir y el hilo lo anota, igual que lo hace el orquestador.
+ */
+export function reabrirEnEjemplo(rev: Revision, o: Observacion): Revision {
+  const n = rev.mensajes.length + 1;
+  return {
+    ...rev,
+    observaciones: rev.observaciones.map((x) => (x.id === o.id ? { ...x, decision: null } : x)),
+    mensajes: [...rev.mensajes, { n, t: new Date().toISOString(), de: "orquestador", para: "todos", tipo: "nota", texto: `Se reabrió ${o.id}: la decisión ${o.decision} deja de estar vigente.`, ref: o.id }],
+  };
+}
+
+/**
+ * "Decidir" o, si ya está decidida, "Editar decisión" y "Reabrir". Reabrir pide una confirmación
+ * ligera en la misma línea: la observación vuelve a "sin decidir", pero nada se borra (el registro
+ * agrega una reapertura y conserva el historial).
+ */
+export function AccionesDecision({ rev, o, alDecidir, alActualizar }: {
+  rev: Revision; o: Observacion;
+  /** Abre el panel de decisión; recibe el botón que lo abrió. */
+  alDecidir: (desde: HTMLElement) => void;
+  /** Recibe la revisión con la observación reabierta. */
+  alActualizar?: (r: Revision) => void;
+}) {
+  const [confirmar, setConfirmar] = useState(false);
+  const [enviando, setEnviando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const si = useRef<HTMLButtonElement>(null);
+  const reabrirBtn = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (confirmar) si.current?.focus();
+  }, [confirmar]);
+
+  const cancelar = () => {
+    setConfirmar(false);
+    requestAnimationFrame(() => reabrirBtn.current?.focus());
+  };
+  const reabrirYa = async () => {
+    if (!o.decision || !alActualizar) return;
+    setEnviando(true);
+    setError(null);
+    try {
+      if (rev.id === "ejemplo") {
+        alActualizar(reabrirEnEjemplo(rev, o));
+      } else {
+        const r = await reabrirDecision(rev.id, o.id);
+        void mutate<DecisionRegistrada[]>(claveDecisiones(rev.id), (prev = []) => prev.filter((x) => x.observacion !== o.id));
+        void mutate(["agentes/revisiones", rev.proyecto_id]);
+        alActualizar(r.revision);
+      }
+      setConfirmar(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo reabrir.");
+    } finally {
+      setEnviando(false);
+    }
+  };
+
+  if (!o.decision) {
+    return (
+      <button type="button" onClick={(e) => alDecidir(e.currentTarget)} className="shrink-0 text-meta font-medium text-acento hover:underline">Decidir</button>
+    );
+  }
+  if (confirmar) {
+    return (
+      <span role="group" aria-label={`Reabrir ${o.id}`} className="flex flex-wrap items-baseline justify-end gap-x-3 gap-y-1 text-meta"
+        onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); cancelar(); } }}>
+        <span className="text-texto-2">¿Vuelve a sin decidir? El historial se conserva.</span>
+        <button ref={si} type="button" onClick={reabrirYa} disabled={enviando} className="font-medium text-peligro hover:underline disabled:opacity-50">
+          {enviando ? "Reabriendo…" : "Reabrir"}
+        </button>
+        <button type="button" onClick={cancelar} disabled={enviando} className="font-medium text-texto-2 hover:text-texto">Cancelar</button>
+        {error && <span role="alert" className="basis-full text-right text-peligro">{error}</span>}
+      </span>
+    );
+  }
+  return (
+    <span className="flex shrink-0 items-baseline gap-3 text-meta">
+      {alActualizar && (
+        <button ref={reabrirBtn} type="button" onClick={() => setConfirmar(true)} title="Deshace la decisión: la observación vuelve a sin decidir"
+          className="font-medium text-texto-2 hover:text-texto hover:underline">Reabrir</button>
+      )}
+      <button type="button" onClick={(e) => alDecidir(e.currentTarget)} className="font-medium text-acento hover:underline">Editar decisión</button>
+    </span>
   );
 }
 
