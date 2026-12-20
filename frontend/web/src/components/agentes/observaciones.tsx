@@ -11,6 +11,7 @@ import { numero } from "@/lib/formato";
 import { cx } from "@/components/ui";
 import { movimientoReducido } from "@/lib/movimiento";
 import { CicloObs } from "./ciclo";
+import { conObs } from "./enlace-revision";
 import { ResumenDecision, textoDecision, useDatosDecision } from "./decision";
 import { COLOR, SEVERIDAD } from "./estado";
 import { POSTURA } from "./mesa-revision";
@@ -113,6 +114,7 @@ export function TarjetaObservacion({ rev, o, activa, t, linea, alElegir, pid, al
             </ul>
           )}
           <Traza rev={rev} o={o} linea={linea} t={t} plano={plano} alIr={alIr} pid={pid} compacta />
+          <CopiarEnlace id={o.id} />
           {o.decision && <ResumenDecision rev={rev} o={o} />}
         </div>
       )}
@@ -123,6 +125,29 @@ export function TarjetaObservacion({ rev, o, activa, t, linea, alElegir, pid, al
         </button>
       </div>
     </li>
+  );
+}
+
+/** Copia el enlace directo a esta observación (la misma página con ?obs=) y lo confirma 1,5 s. */
+function CopiarEnlace({ id }: { id: string }) {
+  const [copiado, setCopiado] = useState(false);
+  const reloj = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(reloj.current), []);
+  const copiar = async () => {
+    const { origin, pathname, search } = window.location;
+    try {
+      await navigator.clipboard.writeText(`${origin}${pathname}${conObs(search, id)}`);
+    } catch {
+      return;
+    }
+    setCopiado(true);
+    clearTimeout(reloj.current);
+    reloj.current = setTimeout(() => setCopiado(false), 1500);
+  };
+  return (
+    <button type="button" onClick={copiar} className="enlace text-meta font-medium" aria-live="polite">
+      {copiado ? "Copiado" : "Copiar enlace"}
+    </button>
   );
 }
 

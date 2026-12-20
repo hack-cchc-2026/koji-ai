@@ -3,6 +3,7 @@
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { type KeyboardEvent as EventoTecla, type MouseEvent as EventoRaton, type PointerEvent as EventoPuntero, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { detenerRevision, enCurso, NOMBRE, ROLES, urlIfc } from "@/api/agentes";
@@ -26,6 +27,7 @@ import { Conclusion, InformeDetalle } from "./informe";
 import { ChipsLectura, TextoLectura } from "./lectura";
 import { TarjetaObservacion } from "./observaciones";
 import { capasDeRol } from "./disciplinas";
+import { conObs, leerEnlace } from "./enlace-revision";
 import { activos, armarLinea, hastaAhora, llegada, ORDEN_GRAVEDAD, ubicarObs } from "./reproduccion";
 
 /**
@@ -145,16 +147,21 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
   // El modelo 3D es una vista opcional y preliminar: la escena parte siempre en el plano 2D
   // (o en la mesa si no hay plano) hasta que el 3D esté probado de punta a punta.
   const con3d = !vivo && !ejemplo;
-  const [grande, setGrande] = useState<"plano" | "modelo" | "mesa">(con3d && MODELO_3D_PRINCIPAL ? "modelo" : "plano");
+  // Enlace directo (?obs=…&vista=…): se lee una sola vez, al abrir. Un id que no existe no hace nada.
+  const params = useSearchParams();
+  const router = useRouter();
+  const ruta = usePathname();
+  const [enlace] = useState(() => leerEnlace(params, { ids: rev.observaciones.map((o) => o.id), con3d, conPlano: !!ex }));
+  const [grande, setGrande] = useState<"plano" | "modelo" | "mesa">(enlace.vista ?? (con3d && MODELO_3D_PRINCIPAL ? "modelo" : "plano"));
   // Con el plano en grande, la mesa chica se puede plegar a su barra para despejar el plano.
   // Parte plegada para no tapar el plano; se abre sola al reproducir.
   const [mesaPlegada, setMesaPlegada] = useState(true);
   // Terminada, lo primero son las observaciones (el entregable); en vivo, la conversación.
-  const [pestana, setPestana] = useState<"hilo" | "observaciones">(vivo ? "hilo" : "observaciones");
+  const [pestana, setPestana] = useState<"hilo" | "observaciones">(vivo && !enlace.obs ? "hilo" : "observaciones");
   // Qué traza está abierta en la tabla. La primera grave parte abierta: así se entiende sin explicarla.
-  const [traza, setTraza] = useState<string | null>(() => rev.observaciones.find((o) => o.severidad === "alta")?.id ?? rev.observaciones[0]?.id ?? null);
+  const [traza, setTraza] = useState<string | null>(() => enlace.obs ?? rev.observaciones.find((o) => o.severidad === "alta")?.id ?? rev.observaciones[0]?.id ?? null);
   const [filtro, setFiltro] = useState<Autor | null>(null);
-  const [elegida, setElegidaSolo] = useState<string | null>(null);
+  const [elegida, setElegidaSolo] = useState<string | null>(enlace.obs);
   // Las observaciones se ven una sola vez: en la lista junto al plano (principal) o, como vista
   // alternativa, en la tabla con su trazabilidad, en el mismo marco.
   const [vista, setVista] = useState<"lista" | "tabla">("lista");
@@ -183,6 +190,8 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
   // observación en todas partes (su tarjeta, su pin y su traza), sin mover la página.
   const setElegida = (id: string | null) => {
     setElegidaSolo(id);
+    // La URL sigue a la elección (sin recargar ni sumar historial): así el enlace se puede copiar.
+    if (id !== elegida) router.replace(`${ruta}${conObs(window.location.search, id)}`, { scroll: false });
     if (id) {
       setTraza(id);
       setPestana("observaciones");
@@ -268,6 +277,17 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
     salirDelModelo();
     requestAnimationFrame(() => r.jugar());
   };
+
+  // Con un enlace directo, la página baja una sola vez hasta la escena (el plano ya parte posado).
+  const bajado = useRef(false);
+  useEffect(() => {
+    if (bajado.current || (!enlace.obs && !enlace.vista)) return;
+    const id = requestAnimationFrame(() => {
+      bajado.current = true;
+      escena.current?.scrollIntoView({ block: "center", behavior: movimientoReducido() ? "auto" : "smooth" });
+    });
+    return () => cancelAnimationFrame(id);
+  }, [enlace]);
 
   // ---- La mesa flotante: arrastrable desde su cabecera, sin salir del lienzo ----
   const [tamEscena, setTamEscena] = useState({ w: 0, h: 0 });
