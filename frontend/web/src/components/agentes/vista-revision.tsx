@@ -5,7 +5,7 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { type KeyboardEvent as EventoTecla, type MouseEvent as EventoRaton, type PointerEvent as EventoPuntero, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
-import { detenerRevision, enCurso, NOMBRE, urlIfc } from "@/api/agentes";
+import { detenerRevision, enCurso, NOMBRE, ROLES, urlIfc } from "@/api/agentes";
 import type { Autor, Revision, Rol } from "@/api/agentes-tipos";
 import type { Documento, PlanoExtraccion } from "@/api/archivos-tipos";
 import { useContextos, useRevision } from "@/hooks/use-agentes";
@@ -25,7 +25,8 @@ import { HojaDecision } from "./decision";
 import { Conclusion, InformeDetalle } from "./informe";
 import { ChipsLectura, TextoLectura } from "./lectura";
 import { TarjetaObservacion } from "./observaciones";
-import { armarLinea, hastaAhora, ORDEN_GRAVEDAD } from "./reproduccion";
+import { capasDeRol } from "./disciplinas";
+import { activos, armarLinea, hastaAhora, llegada, ORDEN_GRAVEDAD, ubicarObs } from "./reproduccion";
 
 /**
  * Mientras el modelo 3D no esté probado de punta a punta, es una vista opcional (última pestaña, "beta").
@@ -191,6 +192,13 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
   const escena = useRef<HTMLDivElement>(null);
   const { data: contextos } = useContextos(ejemplo ? null : pid);
   const gris = useCallback(() => ({ id: "base", color: "var(--color-texto-3)" }), []);
+  // Mientras un especialista trabaja, sus capas se prenden en su color sobre el gris. Solo cambia
+  // cuando cambia quién está activo (no en cada cuadro), así el plano no se redibuja de más.
+  const claveActivos = activos(ROLES, r.t, linea, rev).join(",");
+  const resaltes = useMemo(
+    () => (ex && claveActivos ? (claveActivos.split(",") as Rol[]).map((rol) => ({ capas: capasDeRol(ex, rol), color: TINTA[rol] })) : undefined),
+    [ex, claveActivos],
+  );
 
   // Esc cierra lo último que se abrió: el texto de un especialista, la tarjeta de contexto o la observación elegida.
   // (El panel de decisión atiende su propio Esc antes que la página.)
@@ -252,7 +260,7 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
       const paso = linea.pasos.find((p) => p.obs?.id === obs && p.m.tipo === "observacion");
       setElegida(obs);
       setPestana("observaciones");
-      if (paso) r.ir(paso.t + 1.2);
+      if (paso) r.ir(llegada(linea, linea.pasos.indexOf(paso)));
       return;
     }
     r.ir(0);
@@ -507,21 +515,24 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
                 estiloDe={gris}
                 recintos={ex.recintos}
                 unidades={unidadesReales(ex)}
-                titulo="Plano · gris base · agentes en color"
+                titulo="Plano · gris base · en color, las capas de quien trabaja"
                 capasAbiertas={false}
                 alto="h-full border-0"
                 compacto={grande === "mesa"}
                 mapaAbierto={false}
                 capa={capa}
                 reserva={grande === "plano" ? RESERVA_MESA : undefined}
+                resaltes={resaltes}
               />
             </motion.div>
           )}
-          {/* La mesa: chica arriba a la izquierda, o en grande */}
+          {/* La mesa: chica abajo a la izquierda, o en grande. Flotante va sobre todo lo del lienzo
+              (selector de vista y "Reproducir la revisión"): lo que la persona movió nunca queda tapado.
+              Solo la tarjeta de contexto, que se abre desde la mesa, va por encima. */}
           <motion.div ref={mesaRef} layout={!arrastre} transition={transicion}
             data-sobre-lienzo={flotante || undefined}
             style={cajaMesa ? { left: cajaMesa.x, top: cajaMesa.y } : undefined}
-            className={cx("absolute z-10 flex flex-col border-borde-fuerte bg-lienzo", grande === "modelo" ? "hidden" : !conPlano ? "inset-0 border-0 p-6" : grande === "mesa" ? "inset-0 border-0 px-6 pt-6 pb-58" : cx("border transition-opacity duration-(--dur-corto) motion-reduce:transition-none", mesaPlegada ? "w-max max-w-[min(28rem,calc(100%-1rem))]" : "h-64 w-76", !cajaMesa && "bottom-11 left-12", bajoMesa.activo && !arrastre && "opacity-35 hover:opacity-100"))}>
+            className={cx("absolute flex flex-col border-borde-fuerte bg-lienzo", flotante ? "z-40" : "z-10", grande === "modelo" ? "hidden" : !conPlano ? "inset-0 border-0 p-6" : grande === "mesa" ? "inset-0 border-0 px-6 pt-6 pb-58" : cx("border transition-opacity duration-(--dur-corto) motion-reduce:transition-none", mesaPlegada ? "w-max max-w-[min(28rem,calc(100%-1rem))]" : "h-64 w-76", !cajaMesa && "bottom-11 left-12", bajoMesa.activo && !arrastre && "opacity-35 hover:opacity-100"))}>
             {flotante && (
               <div className={cx("flex touch-none select-none items-center whitespace-nowrap", !mesaPlegada && "border-b border-borde", arrastre ? "cursor-grabbing" : "cursor-grab")}
                 onPointerDown={tomarMesa} onPointerMove={moverMesa} onPointerUp={soltarMesa} onPointerCancel={soltarMesa} onClickCapture={clicMesa}>
@@ -535,7 +546,9 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
                   title={bajoMesa.pines > 0 ? `Mesa · quién habla con quién · ${bajoMesa.pines} ${bajoMesa.pines === 1 ? "pin" : "pines"} debajo` : undefined}
                   className="rotulo flex min-w-0 flex-1 cursor-[inherit] items-center gap-2 whitespace-nowrap px-2 py-1.5 text-left hover:text-texto-2">
                   <svg viewBox="0 0 10 10" className={cx("size-2.5 shrink-0 transition-transform duration-(--dur-corto) motion-reduce:transition-none", mesaPlegada && "-rotate-90")} fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden><path d="m2 3.5 3 3 3-3" /></svg>
-                  <span className="min-w-0 truncate">Mesa · quién habla con quién</span>
+                  {/* Con el aviso de pines, el rótulo se acorta a "Mesa" para que la cabecera quepa en una línea
+                      (el título completo queda en el title). */}
+                  <span className="min-w-0 truncate">{bajoMesa.pines > 0 ? "Mesa" : "Mesa · quién habla con quién"}</span>
                   {bajoMesa.pines > 0 && <span className="shrink-0 normal-case tracking-normal text-aviso">· {bajoMesa.pines} {bajoMesa.pines === 1 ? "pin" : "pines"} debajo</span>}
                 </button>
                 <button type="button" onClick={() => setGrande("mesa")} title="Ver la mesa en grande" aria-label="Ver la mesa en grande"
@@ -620,7 +633,8 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
               <ul className="divide-y divide-borde">
                 {visibles.map((o) => (
                   <TarjetaObservacion key={o.id} rev={rev} o={o} activa={elegida === o.id} t={r.t} linea={linea} alElegir={() => setElegida(elegida === o.id ? null : o.id)}
-                    pid={pid} alConsultar={alDecidir} alDecidir={(desde) => abrirDecision(o.id, desde)} plano={nombrePlano} alIr={irAlMomento} />
+                    pid={pid} alConsultar={alDecidir} alDecidir={(desde) => abrirDecision(o.id, desde)} plano={nombrePlano} alIr={irAlMomento}
+                    ubicada={ex ? ubicarObs(o, ex) : undefined} />
                 ))}
               </ul>
             )}
@@ -629,8 +643,8 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
         </aside>
       </div>
 
-      <div title="Tiempo comprimido: cada mensaje ocupa lo mismo, en el orden real. Espacio reproduce o pausa · flechas avanzan de mensaje en mensaje · clic en un mensaje para ir a ese momento.">
-        <LineaTiempo linea={linea} r={{ ...r, jugar: reproducir }} vivo={vivo} />
+      <div title="Tiempo comprimido: avanza de mensaje en mensaje, en el orden real, y la revisión completa dura entre 60 y 90 s a 1×. Espacio reproduce o pausa · flechas avanzan de mensaje en mensaje · Fin va al final · clic en un mensaje para ir a ese momento.">
+        <LineaTiempo linea={linea} r={{ ...r, jugar: reproducir }} vivo={vivo} en3d={grande === "modelo"} />
       </div>
         </div>
 

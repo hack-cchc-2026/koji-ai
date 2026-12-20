@@ -10,6 +10,7 @@ import type { Observacion, Rol } from "@/api/agentes-tipos";
 import { errorDeRespuesta } from "@/api/client";
 import { MensajeError } from "@/components/ui";
 import { leerModelo } from "@/lib/ifc";
+import { curva, EASE, movimientoReducido } from "@/lib/movimiento";
 
 /**
  * Visor del IFC de una revisión: el mismo archivo que se descarga, así que muestra lo que recibe
@@ -89,6 +90,12 @@ interface Escena {
   /** Muestra solo un piso (null = todos). */
   piso: (nombre: string | null) => void;
 }
+
+/** Viaje de la cámara a un cruce: entre --dur-largo y --dur-escena, porque recorre la maqueta. */
+const VIAJE_MS = 600;
+
+/** Escalón de la ficha: cada línea entra 50 ms después de la anterior (DESIGN.md, "Movimiento"). */
+const linea = (i: number) => ({ animationDelay: `${i * 50}ms` });
 
 export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, alto = "h-140" }: Props) {
   const caja = useRef<HTMLDivElement>(null);
@@ -471,21 +478,33 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
       renderer.domElement.addEventListener("pointerup", subir);
       renderer.domElement.addEventListener("pointermove", mover);
 
-      // Al elegir una observación, la cámara se acerca a su pin (sin animar si se pidió menos movimiento).
-      const quieto = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      // Al elegir una observación, la cámara viaja al cruce: posición y objetivo juntos, ~600 ms con
+      // curva que llega suave (DESIGN.md, "Movimiento"). Con menos movimiento, corte directo.
+      const quieto = movimientoReducido();
+      const suave = curva(EASE.estandar);
       let vuelo = 0;
       let latido = 0;
       let ultimo: string | null = null;
       const cruce = new THREE.Vector3();
       let encuadre: { eje: boolean | null } = { eje: null };
+      // Si la persona arrastra o hace zoom durante el viaje, el viaje se corta y manda ella.
+      controles.addEventListener("start", () => cancelAnimationFrame(vuelo));
       const volarA = (destino: THREE.Vector3, haciaC: THREE.Vector3) => {
         cancelAnimationFrame(vuelo);
+        if (quieto || movimientoReducido()) {
+          controles.target.copy(destino);
+          camara.position.copy(haciaC);
+          controles.update();
+          dibujar();
+          return;
+        }
         const desdeT = controles.target.clone();
         const desdeC = camara.position.clone();
-        const t0 = performance.now();
+        let t0: number | null = null;
         const paso = (t: number) => {
-          const k = quieto ? 1 : Math.min((t - t0) / 450, 1);
-          const e = 1 - Math.pow(1 - k, 3);
+          t0 ??= t;
+          const k = Math.min((t - t0) / VIAJE_MS, 1);
+          const e = suave(k);
           controles.target.lerpVectors(desdeT, destino, e);
           camara.position.lerpVectors(desdeC, haciaC, e);
           controles.update();
@@ -730,27 +749,29 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
               </label>
             ))}
           </div>
+          {/* Las líneas entran escalonadas en orden de lectura, con turnos fijos: los elementos del
+              punto llegan un render después y no deben correr a las líneas que ya entraron. */}
           {elegida && (
-            <aside className="absolute right-6 top-16 grid max-h-[calc(100%-6rem)] w-72 gap-2 overflow-y-auto border bg-superficie p-3" style={{ borderColor: tonoElegida }}>
-              <p className="rotulo" style={{ color: tonoElegida }}>{elegida.categoria3d ?? "Observación"} {elegida.id} · {SEVERIDAD[elegida.severidad] ?? elegida.severidad}</p>
-              <p className="text-texto">{elegida.titulo}</p>
-              {elementos.length > 0 ? (
-                <div className="grid gap-0.5">
-                  <p className="rotulo">Elementos en el punto</p>
-                  {elementos.map((e, i) => (
-                    <p key={e} className="text-meta text-texto">{i > 0 && <span className="text-peligro">× </span>}{e}</p>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-meta text-texto-2">No hay elementos del modelo en este punto: la observación está ubicada en su recinto.</p>
-              )}
-              <dl className="grid grid-cols-[auto_1fr] gap-x-3 text-meta">
-                {elegida.ubicacion?.recinto && <><dt className="text-texto-2">Recinto</dt><dd className="text-texto">{elegida.ubicacion.recinto}</dd></>}
-                {elegida.ubicacion?.x != null && elegida.ubicacion?.y != null && <><dt className="text-texto-2">Punto en planta</dt><dd className="font-mono text-texto">x {num(elegida.ubicacion.x)} · y {num(elegida.ubicacion.y)} m</dd></>}
-                <dt className="text-texto-2">Detectó</dt><dd className="text-texto">Agente {elegida.rol}</dd>
-              </dl>
-              {elegida.detalle && <p className="text-meta text-texto-2">{elegida.detalle}</p>}
-            </aside>
+              <aside key={elegida.id} className="absolute right-6 top-16 grid max-h-[calc(100%-6rem)] w-72 gap-2 overflow-y-auto border bg-superficie p-3" style={{ borderColor: tonoElegida }}>
+                <p className="ficha-linea rotulo" style={{ ...linea(0), color: tonoElegida }}>{elegida.categoria3d ?? "Observación"} {elegida.id} · {SEVERIDAD[elegida.severidad] ?? elegida.severidad}</p>
+                <p style={linea(1)} className="ficha-linea text-texto">{elegida.titulo}</p>
+                {elementos.length > 0 ? (
+                  <div className="grid gap-0.5">
+                    <p style={linea(2)} className="ficha-linea rotulo">Elementos en el punto</p>
+                    {elementos.map((e, i) => (
+                      <p key={e} style={linea(Math.min(3 + i, 5))} className="ficha-linea text-meta text-texto">{i > 0 && <span className="text-peligro">× </span>}{e}</p>
+                    ))}
+                  </div>
+                ) : (
+                  <p style={linea(2)} className="ficha-linea text-meta text-texto-2">No hay elementos del modelo en este punto: la observación está ubicada en su recinto.</p>
+                )}
+                <dl style={linea(6)} className="ficha-linea grid grid-cols-[auto_1fr] gap-x-3 text-meta">
+                  {elegida.ubicacion?.recinto && <><dt className="text-texto-2">Recinto</dt><dd className="text-texto">{elegida.ubicacion.recinto}</dd></>}
+                  {elegida.ubicacion?.x != null && elegida.ubicacion?.y != null && <><dt className="text-texto-2">Punto en planta</dt><dd className="font-mono text-texto">x {num(elegida.ubicacion.x)} · y {num(elegida.ubicacion.y)} m</dd></>}
+                  <dt className="text-texto-2">Detectó</dt><dd className="text-texto">Agente {elegida.rol}</dd>
+                </dl>
+                {elegida.detalle && <p style={linea(7)} className="ficha-linea text-meta text-texto-2">{elegida.detalle}</p>}
+              </aside>
           )}
 
           {pisos.length > 1 && (
