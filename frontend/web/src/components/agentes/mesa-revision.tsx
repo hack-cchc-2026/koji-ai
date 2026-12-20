@@ -663,7 +663,7 @@ export function TarjetaContexto({ rol, ctx, pid, x, y, alCerrar }: { rol: Rol; c
       initial={{ opacity: 0, y: 4 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: DUR.corto, ease: EASE.entrada }}
-      className="absolute z-20 w-80 cursor-default border border-borde-fuerte bg-superficie text-meta text-texto shadow-lg"
+      className="absolute z-50 w-80 cursor-default border border-borde-fuerte bg-superficie text-meta text-texto shadow-lg"
       style={{ left: x, top: y }}
       role="dialog"
       aria-label={`Contexto de ${NOMBRE[rol]}`}
