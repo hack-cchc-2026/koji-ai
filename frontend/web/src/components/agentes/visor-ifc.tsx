@@ -58,6 +58,32 @@ const NOMBRE_GRUPO: Record<string, string> = {
   sanitario: "Cañería sanitaria", electrico: "Circuito eléctrico", estructura: "Elemento de estructura",
   arquitectura: "Trazo de arquitectura", otros: "Trazo CAD",
 };
+/** Nombre corto del rótulo 3D sobre cada elemento del choque. */
+const NOMBRE_CORTO: Partial<Record<Grupo, string>> = {
+  aguaFria: "Agua fría", aguaCaliente: "Agua caliente", alcantarillado: "Alcantarillado", sanitario: "Artefacto sanitario",
+  electrico: "Circuito eléctrico", estructura: "Estructura", arquitectura: "Arquitectura", otros: "Trazo CAD",
+};
+/** Cómo se dice cada red en una frase simple. */
+const RED_SIMPLE: Record<string, string> = {
+  aguaFria: "la cañería de agua fría", aguaCaliente: "la cañería de agua caliente", alcantarillado: "la tubería de alcantarillado",
+  sanitario: "la cañería sanitaria", electrico: "el circuito eléctrico",
+};
+
+/**
+ * Primera línea de la ficha en palabras simples, armada solo con lo que se encontró en el punto
+ * (redes y muros o vigas). La pasada se nombra solo si la observación habla de ella.
+ */
+function fraseSimple(h: Pick<Hallazgo, "capas" | "muros" | "vigas">, texto: string): string | null {
+  const redes = [...new Set(h.capas.map((c) => RED_SIMPLE[c.grupo] ?? RED_SIMPLE[grupoDeCapa(c.capa)]).filter(Boolean))];
+  const obstaculo = h.muros.length ? "el muro" : h.vigas.length ? "la viga" : null;
+  const mayus = (t: string) => t[0].toUpperCase() + t.slice(1);
+  if (redes.length && obstaculo) {
+    const pasada = /pasada|abertura|perforaci|sin vano|sleeve/i.test(texto) ? " y no hay pasada (abertura) dibujada" : "";
+    return `${mayus(redes.join(" y "))} ${redes.length > 1 ? "cruzan" : "cruza"} ${obstaculo}${pasada}.`;
+  }
+  if (redes.length > 1) return `${mayus(redes.slice(0, -1).join(", "))} y ${redes.at(-1)} se cruzan en el mismo punto.`;
+  return null;
+}
 const SEVERIDAD: Record<string, string> = { alta: "Alta", media: "Media", baja: "Baja" };
 /** Color del pin por gravedad: lo grave se reconoce sin hacer clic. */
 const TOKEN_SEVERIDAD: Record<string, string> = { alta: "peligro", media: "aviso", baja: "texto-2" };
@@ -66,7 +92,7 @@ const ORDEN_SEVERIDAD = ["alta", "media", "baja"];
 const MAX_BOTONES = 6;
 
 /** Lo que se encontró en el punto de la interferencia elegida. */
-interface Hallazgo { id: string; muros: string[]; capas: { capa: string; grupo: string }[]; porGuid: boolean; x: number; y: number; z: number }
+interface Hallazgo { id: string; muros: string[]; vigas: string[]; capas: { capa: string; grupo: string }[]; porGuid: boolean; x: number; y: number; z: number }
 
 interface Props {
   url: string;
@@ -149,6 +175,22 @@ function CuerpoFicha({ texto }: { texto: string }) {
           {abierto ? "Ver menos" : "Ver más"}
         </button>
       )}
+    </div>
+  );
+}
+
+/** Mientras se descarga y se lee el IFC: rótulo y una barra que corre, para que el panel no quede vacío. */
+function CargaModelo() {
+  return (
+    <div role="status" aria-live="polite" className="absolute inset-0 grid place-items-center">
+      <div className="grid w-56 gap-2">
+        <p className="rotulo text-texto-2">Cargando modelo 3D…</p>
+        <div className="h-0.5 overflow-hidden bg-borde">
+          <div className="h-full w-1/3 animate-[carga-modelo_1.1s_ease-in-out_infinite] bg-acento motion-reduce:w-full motion-reduce:animate-none" />
+        </div>
+        <p className="text-meta text-texto-3">Descargando el IFC y armando la maqueta.</p>
+      </div>
+      <style>{"@keyframes carga-modelo{from{transform:translateX(-100%)}to{transform:translateX(300%)}}"}</style>
     </div>
   );
 }
@@ -292,6 +334,7 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
         const mv = new THREE.Mesh(malla(v), viga);
         muros.push(mv);
         mv.userData.capa = v.capa;
+        mv.userData.viga = true;
         objetos.vigas.push(mv);
         enPiso(v.piso, mv);
         scene.add(mv);
@@ -459,7 +502,25 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
       };
       const foco = new THREE.Group();
       scene.add(foco);
+      // Rótulos sobre los elementos del choque («Agua fría», «Muro»), con el estilo de los rótulos del
+      // plano 2D: fondo lienzo y mono pequeño. CSS2DObject saca su elemento del DOM al quitarlo.
+      const rotulos: CSS2DObject[] = [];
+      const rotular = (texto: string, pos: THREE.Vector3, token: string) => {
+        const envoltura = document.createElement("div");
+        const r = document.createElement("div");
+        r.className = "rotulo whitespace-nowrap border bg-lienzo/90 px-1.5 py-0.5 font-mono";
+        r.style.color = `var(--color-${token})`;
+        r.style.borderColor = `var(--color-${token})`;
+        r.textContent = texto;
+        envoltura.appendChild(r);
+        const o = new CSS2DObject(envoltura);
+        o.center.set(0.5, 1.4);
+        o.position.copy(pos);
+        rotulos.push(o);
+        scene.add(o);
+      };
       const limpiarResaltado = () => {
+        for (const r of rotulos.splice(0)) scene.remove(r);
         for (const o of [...resaltado.children, ...foco.children]) {
           o.parent!.remove(o);
           const m = o as THREE.Mesh;
@@ -511,8 +572,18 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
       camara.position.copy(centro).add(new THREE.Vector3(0.55, 0.7, 0.85).normalize().multiplyScalar(d * 0.8));
       const inicioCam = camara.position.clone();
       const controles = new OrbitControls(camara, renderer.domElement);
-      // La rueda no atrapa el scroll de la página: el zoom se activa al hacer clic en el modelo.
+      // Ni horizontal ni bajo el suelo: la maqueta siempre se mira desde arriba, entre 10° y 80°.
+      controles.minPolarAngle = THREE.MathUtils.degToRad(10);
+      controles.maxPolarAngle = THREE.MathUtils.degToRad(80);
+      controles.minDistance = 0.8;
+      controles.maxDistance = d * 3;
+      controles.zoomSpeed = 1.6;
+      controles.zoomToCursor = true;
+      // La rueda no atrapa el scroll de la página: si el visor llena la pantalla acerca al pasar el
+      // cursor; si es una tarjeta dentro de la página, después de un clic en el modelo.
+      const lleno = () => el.getBoundingClientRect().height >= window.innerHeight * 0.6;
       controles.enableZoom = false;
+      renderer.domElement.addEventListener("pointerenter", () => (controles.enableZoom = lleno()));
       renderer.domElement.addEventListener("pointerdown", () => (controles.enableZoom = true));
       renderer.domElement.addEventListener("pointerleave", () => (controles.enableZoom = false));
       controles.target.copy(centro);
@@ -629,6 +700,11 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
           if (punto && elegido) {
             const cerca = 0.15;
             const murosEn: string[] = [];
+            const vigasEn: string[] = [];
+            // Dónde va el rótulo de cada elemento: en la red, a ~0,9 m del cruce; el del muro o la viga,
+            // al lado del cruce sobre el mismo elemento.
+            const enRed = new Map<Grupo, THREE.Vector3>();
+            const obstaculos: { nombre: string; caja: THREE.Box3; enX: boolean }[] = [];
             let ejeX: boolean | null = null;
             let alto: number | null = null;
             let mejor = Infinity;
@@ -639,6 +715,7 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
             for (const e of elegidos) {
               if (e.clase === "aparato") {
                 capas.set(e.capa,e.grupo);
+                if (!enRed.has(e.grupo)) enRed.set(e.grupo, e.malla.geometry.boundingBox!.getCenter(new THREE.Vector3()));
                 resaltado.add(new THREE.Mesh(e.malla.geometry.clone(), new THREE.MeshLambertMaterial({color: coloresGrupo.get(e.grupo)})));
               } else if (e.clase === "tuberia" && e.eje) {
                 capas.set(e.capa, e.grupo);
@@ -646,10 +723,13 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
                 const t = l.closestPointToPointParameter(punto, true);
                 alto = e.eje.a.y + (e.eje.b.y - e.eje.a.y) * t;
                 const k = Math.min(1.5 / Math.max(e.eje.a.distanceTo(e.eje.b), 1e-6), 1);
+                if (!enRed.has(e.grupo)) enRed.set(e.grupo, e.eje.a.clone().lerp(e.eje.b, Math.min(t + k * 0.6, 1)));
                 tubo(e.eje.a.clone().lerp(e.eje.b, Math.max(t - k, 0)), e.eje.a.clone().lerp(e.eje.b, Math.min(t + k, 1)), coloresGrupo.get(e.grupo)!);
               } else {
-                murosEn.push(e.capa);
-                ejeX ??= tramoChoque(e.malla, punto);
+                (e.clase === "viga" ? vigasEn : murosEn).push(e.capa);
+                const enX = tramoChoque(e.malla, punto);
+                ejeX ??= enX;
+                obstaculos.push({ nombre: e.clase === "viga" ? "Viga" : "Muro", caja: e.malla.geometry.boundingBox!, enX });
               }
             }
             // Sin GUID, por cercanía: muros y vigas que contienen el punto y tuberías o trazos a 15 cm.
@@ -657,8 +737,10 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
               const b = m.geometry.boundingBox!;
               const toca = m.visible !== false && punto.x >= b.min.x - 0.25 && punto.x <= b.max.x + 0.25 && punto.z >= b.min.z - 0.25 && punto.z <= b.max.z + 0.25;
               if (toca) {
-                murosEn.push(String(m.userData.capa ?? ""));
-                ejeX ??= tramoChoque(m, punto);
+                (m.userData.viga ? vigasEn : murosEn).push(String(m.userData.capa ?? ""));
+                const enX = tramoChoque(m, punto);
+                ejeX ??= enX;
+                obstaculos.push({ nombre: m.userData.viga ? "Viga" : "Muro", caja: b, enX });
               }
             }
             if (!elegidos.length) for (const s of segmentos) {
@@ -677,18 +759,29 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
               const k = Math.min(1.5 / Math.max(largo, 1e-6), 1);
               const a = s.a.clone().lerp(s.b, Math.max(t - k, 0));
               const b = s.a.clone().lerp(s.b, Math.min(t + k, 1));
+              if (!enRed.has(s.grupo)) enRed.set(s.grupo, s.a.clone().lerp(s.b, Math.min(t + k * 0.6, 1)));
               tubo(a, b, coloresGrupo.get(s.grupo)!);
             }
             // La mira va en el cruce real (a la altura de la cañería), no en el pin.
             const zIfc = obsRef.current.get(elegido)?.posicion?.[2];
             cruce.set(punto.x, zIfc ?? alto ?? pin!.position.y, punto.z);
             encuadre = { eje: ejeX };
+            for (const [g, pos] of enRed) {
+              const def = GRUPOS.find((x) => x.id === g);
+              if (def) rotular(NOMBRE_CORTO[g] ?? def.nombre, pos, def.token);
+            }
+            // Un rótulo por tipo de obstáculo, corrido 0,8 m a lo largo del elemento y sobre el cruce.
+            for (const o of obstaculos.filter((x, i, xs) => xs.findIndex((y) => y.nombre === x.nombre) === i)) {
+              const y = Math.min(o.caja.max.y, cruce.y + 0.9);
+              const pos = new THREE.Vector3(cruce.x - (o.enX ? 0.8 : 0), y, cruce.z - (o.enX ? 0 : 0.8));
+              rotular(o.nombre, pos, "peligro");
+            }
             const h: Hallazgo = {
-              id: elegido, muros: [...new Set(murosEn)].sort(), porGuid: elegidos.length > 0,
+              id: elegido, muros: [...new Set(murosEn)].sort(), vigas: [...new Set(vigasEn)].sort(), porGuid: elegidos.length > 0,
               capas: [...capas].map(([capa, grupo]) => ({ capa, grupo })).sort((a, b) => a.capa.localeCompare(b.capa)),
               x: punto.x, y: -punto.z, z: zIfc ?? pin!.position.y,
             };
-            const clave = (x: Hallazgo) => `${x.id}|${x.muros.join()}|${x.capas.map((c) => c.capa).join()}`;
+            const clave = (x: Hallazgo) => `${x.id}|${x.muros.join()}|${x.vigas.join()}|${x.capas.map((c) => c.capa).join()}`;
             // Solo actualiza si cambió: el padre puede pasar un arreglo nuevo en cada render.
             setHallazgo((prev) => (prev && clave(prev) === clave(h) ? prev : h));
           } else {
@@ -724,11 +817,29 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
             // Encuadre del choque: de costado al muro, ~30° de elevación, a la distancia que llena
             // el lienzo con 1,6 m alrededor del cruce.
             const fov = THREE.MathUtils.degToRad(camara.fov);
-            const dist = (1.6 / Math.sin(fov / 2)) * 1.4;
+            const dist = (1.6 / Math.sin(fov / 2)) * 1.9;
             const lado = encuadre.eje === null ? null : encuadre.eje ? Math.sign(camara.position.z - cruce.z) || 1 : Math.sign(camara.position.x - cruce.x) || 1;
             const dir = lado === null ? new THREE.Vector3(0.6, 0.75, 0.9)
               : encuadre.eje ? new THREE.Vector3(0.35, 0.58, lado) : new THREE.Vector3(lado, 0.58, 0.35);
-            volarA(cruce.clone(), cruce.clone().add(dir.setLength(dist)));
+            const destino = cruce.clone();
+            const desde = cruce.clone().add(dir.setLength(dist));
+            // La ficha ocupa el costado derecho y los botones el izquierdo: el objetivo se corre para
+            // que el cruce quede al centro de la franja libre entre ambos, no detrás de la ficha.
+            const caja = el.getBoundingClientRect();
+            const ficha = el.querySelector("aside")?.getBoundingClientRect();
+            const botones = [...(el.querySelector("[data-barra]")?.children ?? [])].map((b) => b.getBoundingClientRect().right - caja.left);
+            const izq = botones.length ? Math.max(...botones) : 0;
+            const der = ficha ? ficha.left - caja.left : caja.width;
+            if (ficha && der - izq > 120) {
+              const adelante = destino.clone().sub(desde).normalize();
+              const derecha = adelante.cross(new THREE.Vector3(0, 1, 0)).normalize();
+              const medioAncho = dist * Math.tan(fov / 2) * camara.aspect;
+              // Píxeles que el cruce debe moverse a la izquierda desde el centro del lienzo.
+              const corrimiento = ((caja.width / 2 - (izq + der) / 2) / (caja.width / 2)) * medioAncho;
+              destino.addScaledVector(derecha, corrimiento);
+              desde.addScaledVector(derecha, corrimiento);
+            }
+            volarA(destino, desde);
           }
           if (!pin && ultimo) volarA(centro.clone(), inicioCam.clone());
           ultimo = elegido;
@@ -779,8 +890,9 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
     escena.current?.grupo(g, !n.has(g));
   };
   const elementos = hallazgo && hallazgo.id === seleccion
-    ? [...new Set(hallazgo.capas.map((c) => `${NOMBRE_GRUPO[c.grupo] ?? NOMBRE_GRUPO[grupoDeCapa(c.capa)]} (${c.capa})`)), ...hallazgo.muros.map((c) => `Muro (${c})`)]
+    ? [...new Set(hallazgo.capas.map((c) => `${NOMBRE_GRUPO[c.grupo] ?? NOMBRE_GRUPO[grupoDeCapa(c.capa)]} (${c.capa})`)), ...hallazgo.muros.map((c) => `Muro (${c})`), ...hallazgo.vigas.map((c) => `Viga (${c})`)]
     : [];
+  const frase = elegida && hallazgo && hallazgo.id === elegida.id ? fraseSimple(hallazgo, `${elegida.titulo} ${elegida.detalle ?? ""}`) : null;
   const num = (v: number) => v.toLocaleString("es-CL", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   return (
@@ -801,27 +913,27 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
                 : "Planta extruida a una altura de referencia, no medida: muros 2,5 m · cañerías a 0,3 m · circuitos a 2,3 m."}
             </p>
           </div>
-            <div className="flex flex-wrap gap-1">
+            <div data-barra className="flex flex-wrap items-center gap-x-1 gap-y-1.5">
             {/* Toda la lista, alcanzable desde el visor: sobre el modelo solo caben las más graves. */}
             <button type="button" onClick={() => setLista((v) => !v)} aria-expanded={lista} aria-controls="visor-lista"
-              className={cx("rotulo cursor-pointer border px-2 py-1 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-acento",
+              className={cx("rotulo shrink-0 cursor-pointer whitespace-nowrap border px-2 py-1 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-acento",
                 lista ? "border-acento bg-acento-fondo text-acento" : "border-borde-fuerte bg-superficie text-texto hover:bg-superficie-2")}>
               {nombreLista} · <span className="font-mono">{observaciones.length}</span>
             </button>
             {visibles.map((o) => (
               <button key={o.id} type="button" onClick={() => onSeleccion(o.id === seleccion ? null : o.id)} aria-pressed={o.id === seleccion}
                 style={o.id === seleccion ? { borderColor: `var(--color-${TOKEN_SEVERIDAD[o.severidad] ?? "texto-2"})` } : undefined}
-                className={`rotulo cursor-pointer border px-2 py-1 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-acento ${o.id === seleccion ? "bg-superficie text-texto" : "border-borde bg-superficie/80 text-texto-2 hover:border-borde-fuerte hover:text-texto"}`}>
+                className={`rotulo shrink-0 cursor-pointer whitespace-nowrap border px-2 py-1 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-acento ${o.id === seleccion ? "bg-superficie text-texto" : "border-borde bg-superficie/80 text-texto-2 hover:border-borde-fuerte hover:text-texto"}`}>
                 <span className="mr-1 inline-block size-2" style={{ background: `var(--color-${TOKEN_SEVERIDAD[o.severidad] ?? "texto-2"})` }} />
                 {o.id} · {SEVERIDAD[o.severidad] ?? o.severidad}
               </button>
             ))}
             {ocultas > 0 && (
-              <button type="button" onClick={() => setLista(true)} className="rotulo cursor-pointer px-1 py-1 text-texto-2 underline-offset-2 hover:text-texto hover:underline">
+              <button type="button" onClick={() => setLista(true)} className="rotulo shrink-0 cursor-pointer whitespace-nowrap px-1 py-1 text-texto-2 underline-offset-2 hover:text-texto hover:underline">
                 +{ocultas} más
               </button>
             )}
-            <button type="button" onClick={() => { onSeleccion(null); escena.current?.general(); }} className="rotulo border border-borde bg-superficie/80 px-2 py-1 text-texto-2 hover:text-texto">Vista general</button>
+            <button type="button" onClick={() => { onSeleccion(null); escena.current?.general(); }} className="rotulo ml-2 shrink-0 cursor-pointer whitespace-nowrap border border-borde bg-superficie/80 px-2 py-1 text-texto-2 hover:text-texto">Vista general</button>
           </div>
           </div>
           {lista && (
@@ -868,12 +980,19 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
               punto llegan un render después y no deben correr a las líneas que ya entraron. */}
           {elegida && (
               <aside key={elegida.id} aria-label={`Observación ${elegida.id}`}
-                className="absolute right-6 top-16 z-30 grid max-h-[calc(100%-6rem)] w-[min(23rem,calc(100%-3rem))] content-start gap-3 overflow-y-auto border bg-superficie p-4" style={{ borderColor: tonoElegida }}>
+                className="absolute right-4 top-16 z-30 grid max-h-[calc(100%-6rem)] w-[min(20rem,calc(100%-3rem))] content-start gap-3 overflow-y-auto border bg-superficie p-4" style={{ borderColor: tonoElegida }}>
                 <div className="grid gap-1">
                   <p className="ficha-linea rotulo" style={linea(0)}>
                     Detectó agente {elegida.rol} · <span style={{ color: tonoElegida }}>{elegida.id} · {SEVERIDAD[elegida.severidad] ?? elegida.severidad}</span>
                   </p>
-                  <p style={linea(1)} className="ficha-linea max-w-[52ch] text-cuerpo font-semibold leading-snug text-texto">{elegida.titulo}</p>
+                  {frase ? (
+                    <>
+                      <p style={linea(1)} className="ficha-linea max-w-[52ch] text-cuerpo font-semibold leading-snug text-texto">{frase}</p>
+                      <p style={linea(1)} className="ficha-linea max-w-[52ch] text-meta font-medium leading-snug text-texto-2">{elegida.titulo}</p>
+                    </>
+                  ) : (
+                    <p style={linea(1)} className="ficha-linea max-w-[52ch] text-cuerpo font-semibold leading-snug text-texto">{elegida.titulo}</p>
+                  )}
                 </div>
                 {elegida.detalle && <div style={linea(2)} className="ficha-linea"><CuerpoFicha key={elegida.id} texto={elegida.detalle} /></div>}
                 <div style={linea(3)} className="ficha-linea grid gap-2 border-t border-borde pt-3">
@@ -912,7 +1031,7 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
           <p className="rotulo pointer-events-none absolute bottom-2 left-6">Clic en un pin o en la lista para ver la observación · Arrastra para girar · Clic en el modelo y rueda para acercar · Esc para salir</p>
         </>
       )}
-      {estado.fase === "cargando" && <p className="absolute inset-0 grid place-items-center text-meta text-texto-2">Cargando modelo IFC…</p>}
+      {estado.fase === "cargando" && <CargaModelo />}
       {estado.fase === "error" && (
         <div className="absolute inset-0 grid place-items-center p-6">
           <MensajeError error={estado.error} className="max-w-prose" />

@@ -6,6 +6,7 @@ import type { EntidadPlano, Geo, GrupoChoque, NivelChoque, PlanoExtraccion, Zona
 import { cx } from "@/components/ui";
 import { numero } from "@/lib/formato";
 import { recto } from "@/lib/cad";
+import { curva, DUR, EASE, movimientoReducido } from "@/lib/movimiento";
 
 /**
  * Lienzo CAD: dibuja las entidades del plano en un <canvas>, desde la extracción (no desde una
@@ -77,6 +78,15 @@ interface Props {
    * de un agente que está trabajando). Pásalo memorizado: cada cambio redibuja el plano.
    */
   resaltes?: { capas: ReadonlySet<string>; color: string }[];
+  /** Margen en píxeles al encuadrar el dibujo completo (en vez del 4 % de aire). */
+  margen?: number;
+  /**
+   * Pedido de encuadre desde afuera (animado; sin animación con movimiento reducido). Cambia `n`
+   * para volver a pedirlo. Sin `punto`, encuadra el dibujo completo. Con `punto` (coordenadas del
+   * dibujo), lo lleva a la vista solo si está fuera de ella o tapado por `evitar` (rectángulo en
+   * coordenadas de la ventana, p. ej. un panel flotante).
+   */
+  foco?: { n: number; punto?: [number, number]; evitar?: () => DOMRect | null | undefined } | null;
 }
 
 // ---------- Colores ACI (AutoCAD Color Index) ----------
@@ -410,7 +420,7 @@ const SOBRE_LIENZO = "[data-sobre-lienzo], button, a, input";
 const esInterfaz = (t: EventTarget | null) => t instanceof Element && !!t.closest(SOBRE_LIENZO);
 
 export function LienzoCad({
-  entidades, capas, estiloDe, estilosOcultos = [], recintos = [], unidades, titulo, zonas = [], elegida = null, alElegir, alto = "h-[calc(100dvh-17rem)] min-h-[440px]", capasAbiertas = true, choques, cargandoChoques = false, totalChoques, choquesPorNivel, capa, compacto = false, mapaAbierto = false, reserva, resaltes,
+  entidades, capas, estiloDe, estilosOcultos = [], recintos = [], unidades, titulo, zonas = [], elegida = null, alElegir, alto = "h-[calc(100dvh-17rem)] min-h-[440px]", capasAbiertas = true, choques, cargandoChoques = false, totalChoques, choquesPorNivel, capa, compacto = false, mapaAbierto = false, reserva, resaltes, margen, foco,
 }: Props) {
   const marco = useRef<HTMLDivElement>(null);
   const lienzo = useRef<HTMLCanvasElement>(null);
@@ -515,6 +525,15 @@ export function LienzoCad({
     },
     [caja, tam, reserva],
   );
+  /** El dibujo completo: con `margen`, ocupa el lienzo dejando esos píxeles a cada lado. */
+  const completo = useCallback((): Vista | null => {
+    if (!caja || !tam.w) return null;
+    if (margen == null) return encuadrar(caja, 1.04);
+    const w = Math.max(caja[2] - caja[0], 1e-9);
+    const h = Math.max(caja[3] - caja[1], 1e-9);
+    const s = Math.min(Math.max(tam.w - 2 * margen, 40) / w, Math.max(tam.h - 2 * margen, 40) / h);
+    return { cx: (caja[0] + caja[2]) / 2, cy: (caja[1] + caja[3]) / 2, s };
+  }, [caja, tam, margen, encuadrar]);
   const sTodo = caja && tam.w ? Math.min(tam.w / (caja[2] - caja[0]), tam.h / (caja[3] - caja[1])) / 1.04 : 1;
 
   const inicial = useMemo(() => {
@@ -523,8 +542,8 @@ export function LienzoCad({
       const u = zonas.map((z) => z.caja).reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]);
       if (((u[2] - u[0]) * (u[3] - u[1])) / ((caja[2] - caja[0]) * (caja[3] - caja[1])) < 0.33) return encuadrar(u, 1.6);
     }
-    return encuadrar(caja, 1.04);
-  }, [caja, tam.w, zonas, encuadrar]);
+    return completo();
+  }, [caja, tam.w, zonas, encuadrar, completo]);
   const vista = vistaUsuario ?? inicial;
 
   const [elegidaPrevia, setElegidaPrevia] = useState(elegida);
@@ -547,7 +566,10 @@ export function LienzoCad({
       }),
     [tam, inicial, sTodo],
   );
-  const verTodo = useCallback(() => caja && setVista(encuadrar(caja, 1.04)), [caja, encuadrar]);
+  const verTodo = useCallback(() => {
+    const v = completo();
+    if (v) setVista(v);
+  }, [completo]);
   const elegirChoque = useCallback(
     (i: number) => {
       const g = choques?.[i];
@@ -560,12 +582,71 @@ export function LienzoCad({
     [choques, caja, encuadrar],
   );
 
+  // ---- encuadre pedido desde afuera (animado) ----
+  const animacion = useRef(0);
+  const vistaActual = useRef(vista);
+  useEffect(() => {
+    vistaActual.current = vista;
+  });
+  const animarA = useCallback((destino: Vista) => {
+    cancelAnimationFrame(animacion.current);
+    const desde = vistaActual.current;
+    if (!desde || movimientoReducido()) return setVista(destino);
+    const t0 = performance.now();
+    const dur = DUR.largo * 1000;
+    const suave = curva(EASE.estandar);
+    const paso = (ahora: number) => {
+      const k = suave(Math.min(1, (ahora - t0) / dur));
+      // La escala se interpola en logaritmo: el acercamiento se siente parejo.
+      const s = Math.exp(Math.log(desde.s) + (Math.log(destino.s) - Math.log(desde.s)) * k);
+      setVista({ cx: desde.cx + (destino.cx - desde.cx) * k, cy: desde.cy + (destino.cy - desde.cy) * k, s });
+      if (k < 1) animacion.current = requestAnimationFrame(paso);
+    };
+    animacion.current = requestAnimationFrame(paso);
+  }, []);
+  useEffect(() => () => cancelAnimationFrame(animacion.current), []);
+  const focoPrevio = useRef(foco?.n);
+  useEffect(() => {
+    if (!foco || foco.n === focoPrevio.current || !tam.w) return;
+    focoPrevio.current = foco.n;
+    const v = vistaActual.current;
+    const todo = completo();
+    if (!v || !todo) return;
+    if (!foco.punto) return animarA(todo);
+    // Zona segura: lejos de los bordes (título arriba, controles abajo) y fuera del panel a evitar.
+    const seguro = { x0: 24, y0: 64, x1: tam.w - 48, y1: tam.h - 64 };
+    const m = marco.current?.getBoundingClientRect();
+    const r = foco.evitar?.();
+    const tapa = m && r && r.width > 0 ? { x0: r.left - m.left - 40, y0: r.top - m.top - 16, x1: r.right - m.left + 16, y1: r.bottom - m.top + 40 } : null;
+    const s = Math.max(v.s, todo.s);
+    const [px, py] = aPantalla(foco.punto[0], foco.punto[1], { ...v, s });
+    const dentro = px >= seguro.x0 && px <= seguro.x1 && py >= seguro.y0 && py <= seguro.y1;
+    const tapado = tapa && px >= tapa.x0 && px <= tapa.x1 && py >= tapa.y0 && py <= tapa.y1;
+    if (dentro && !tapado && s <= v.s * 1.001) return;
+    // Destino: el centro de la zona segura; si el panel lo tapa, el centro del espacio a su derecha o encima.
+    let [ox, oy] = [(seguro.x0 + seguro.x1) / 2, (seguro.y0 + seguro.y1) / 2];
+    if (tapa && ox >= tapa.x0 && ox <= tapa.x1 && oy >= tapa.y0 && oy <= tapa.y1) {
+      if (seguro.x1 - tapa.x1 > 80) ox = (tapa.x1 + seguro.x1) / 2;
+      else oy = (seguro.y0 + Math.max(seguro.y0 + 40, tapa.y0)) / 2;
+    }
+    animarA({ s, cx: foco.punto[0] - (ox - tam.w / 2) / s, cy: foco.punto[1] + (oy - tam.h / 2) / s });
+  }, [foco, tam, completo, aPantalla, animarA]);
+
   useEffect(() => {
     const el = marco.current;
     if (!el) return;
     const rueda = (e: WheelEvent) => {
-      if (e.target instanceof Element && e.target.closest("[data-sobre-lienzo]")) return;
+      // Sobre lo que flota encima del plano, la rueda solo desplaza si eso se puede desplazar; nunca la página.
+      const sobre = e.target instanceof Element ? e.target.closest("[data-sobre-lienzo]") : null;
+      if (sobre && !sobre.hasAttribute("data-pin")) {
+        for (let n = e.target as Element | null; n && n !== el; n = n.parentElement) {
+          if (n.scrollHeight > n.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(n).overflowY)) return;
+        }
+        e.preventDefault();
+        return;
+      }
       e.preventDefault();
+      cancelAnimationFrame(animacion.current);
       const r = el.getBoundingClientRect();
       zoomEn(Math.exp(-e.deltaY * 0.0018), e.clientX - r.left, e.clientY - r.top);
     };
@@ -857,6 +938,7 @@ export function LienzoCad({
           )}
           onPointerDown={(e) => {
             if (esInterfaz(e.target)) return;
+            cancelAnimationFrame(animacion.current);
             e.currentTarget.setPointerCapture(e.pointerId);
             if (vista) arrastre.current = { x: e.clientX, y: e.clientY, v: vista, movio: false };
           }}

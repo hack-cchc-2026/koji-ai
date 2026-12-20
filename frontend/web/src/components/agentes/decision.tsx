@@ -409,6 +409,11 @@ export function HojaDecision({ rev, o, ejemplo, alDecidir, alCerrar, alVerMoment
   const discrepancia = hayDiscrepancia(o);
   const idTitulo = `hoja-${o.id}`;
   return (
+    <>
+    {/* Fondo: oscurece la página detrás del panel; un clic cierra igual que Cancelar (con su confirmación). */}
+    <motion.div aria-hidden className="fixed inset-0 z-50 bg-black/40" onClick={() => intentarCerrar()}
+      initial={reducido ? false : { opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: reducido ? 0 : DUR.corto } }}
+      transition={{ duration: reducido ? 0 : DUR.medio, ease: EASE.entrada }} />
     <motion.aside ref={panel} role="dialog" aria-modal="false" aria-labelledby={idTitulo} onKeyDown={teclas}
       initial={reducido ? false : { opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} exit={reducido ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, x: 16 }}
       transition={{ duration: reducido ? 0 : DUR.medio, ease: EASE.entrada }}
@@ -550,6 +555,7 @@ export function HojaDecision({ rev, o, ejemplo, alDecidir, alCerrar, alVerMoment
         </footer>
       </form>
     </motion.aside>
+    </>
   );
 }
 
