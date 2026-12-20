@@ -407,10 +407,10 @@ export function CapaAgentes({
         type="button"
         data-sobre-lienzo
         onClick={() => alElegir(activa ? null : obs.id)}
-        className={cx("pointer-events-auto absolute grid h-6 min-w-6 cursor-pointer place-items-center px-1.5 font-mono text-meta font-medium text-sobre-claro ring-2", activa ? "ring-acento" : "ring-lienzo")}
+        className={cx("pointer-events-auto absolute grid h-6 min-w-6 cursor-pointer place-items-center px-1.5 font-mono text-meta font-medium text-sobre-claro ring-2 transition-transform duration-(--dur-corto) before:absolute before:-inset-2.5 before:content-[''] hover:scale-110 hover:ring-acento motion-reduce:transition-none", activa ? "ring-acento" : "ring-lienzo")}
         style={{ left: c.x, top: c.y, background: TINTA[p.m.de] }}
         aria-label={`Observación ${i}: ${obs.titulo}${aprox ? " (ubicación aproximada: centro del recinto que nombra)" : ""}`}
-        title={aprox ? "Ubicación aproximada: la observación no trae coordenadas y va al centro del recinto que nombra" : undefined}
+        title={`${obs.id} · ${obs.titulo}${aprox ? " · ubicación aproximada (centro del recinto que nombra)" : ""} · clic para abrir`}
       >
         {nueva && (
           <span className="pointer-events-none absolute -inset-1.5 border" style={{ borderColor: TINTA[p.m.de], opacity: 1 - (t - p.t) / 2.5, transform: `scale(${1 + 0.3 * (1 - enfasis(Math.min(1, (t - p.t) / 0.6)))})` }} />
@@ -490,9 +490,10 @@ export function CapaAgentes({
           const activo = forma === "nombre";
           return (
             <span key={r}
-              className={cx("group rotulo pointer-events-auto absolute flex items-center gap-1.5 whitespace-nowrap border bg-lienzo px-2 py-1 transition-opacity duration-(--dur-corto) motion-reduce:transition-none",
-                activo ? "opacity-100" : "border-borde-fuerte opacity-70 hover:opacity-100")}
-              style={{ ...sitio, ...TEXTO_PLANO, color: activo ? "var(--color-texto)" : "var(--color-texto-2)", borderColor: activo ? TINTA[r] : undefined }}>
+              className={cx("group rotulo absolute flex cursor-default select-none items-center gap-1.5 whitespace-nowrap bg-lienzo/85 px-1.5 py-0.5 transition-opacity duration-(--dur-corto) motion-reduce:transition-none",
+                activo ? "pointer-events-none opacity-100" : "pointer-events-auto opacity-70 hover:opacity-100")}
+              title={activo ? undefined : NOMBRE[r]}
+              style={{ ...sitio, ...TEXTO_PLANO, color: activo ? TINTA[r] : "var(--color-texto-2)" }}>
               {cuadro}
               {activo ? NOMBRE[r] : (
                 <>
