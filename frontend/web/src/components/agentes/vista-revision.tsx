@@ -85,7 +85,8 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
 }) {
   const vivo = enCurso(rev.estado);
   const auditoria=rev.auditoriaCAD?.at(-1);
-  const enlaceIfc=urlIfc(rid)+(auditoria?.cambios?"?cad="+encodeURIComponent(auditoria.fecha):"");
+  const ultimaCorreccion = rev.auditoriaCAD?.slice().reverse().find(a => a.cambios?.length);
+  const enlaceIfc = urlIfc(rid) + (ultimaCorreccion ? "?cad=" + encodeURIComponent(ultimaCorreccion.fecha) : "");
   const linea = useMemo(() => armarLinea(rev), [rev]);
   const r = useReproduccion(linea, vivo);
   // Lo que ya pasó en el instante actual: una sola vez por cuadro, para cifras e informe.

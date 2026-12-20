@@ -126,7 +126,9 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
         return revisada;
       };
       if(soloCAD)return await verificar();
-      const decisiones=await this.decisiones();
+      const vigentes=new Set(s.observaciones.map(x=>x.decision).filter(Boolean));
+      const decisiones=(await this.decisiones()).filter(d=>vigentes.has(d.id)||d.restriccion);
+      const limpiar=(texto:string)=>sinHistorial(texto,s.modelo3d!.docs);
       for(const rol of ["arquitecto","sanitario"] as const){
         const actual=this.state.observaciones.find(x=>x.id===id)!;
         if(actual.decision) break;
@@ -136,14 +138,19 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
           return actual.respuestas.length>o.respuestas.length ? this.state : "Presupuesto de agentes agotado. Las respuestas recibidas quedan guardadas.";
         const contexto=await leerContexto(this.env.DB,s.proyecto_id,rol);
         const normas=await normasParaRol(this.env.FILES,s.proyecto_id,rol);
-        const material=sinHistorial(JSON.stringify({
+        const material=JSON.stringify({
           informeCAD:this.state.auditoriaCAD?.filter(x=>x.hallazgo===id).at(-1)?.informe,
           hallazgo:actual,criterios:contexto?.markdown.slice(0,LIMITES.max_contexto_md),
           decisiones:decisionesMd(decisiones,rol),normas:normas.md
-        }),s.modelo3d.docs);
+        },(_clave,valor)=>typeof valor==="string"?limpiar(valor):valor);
         const stub=await getAgentByName(this.env.EspecialistaAgent,nombreEspecialista(s.id,rol));
         const {respuesta,uso}=await stub.contrastarModelo(rol,material);
-        if(respuesta)respuesta.texto=sinHistorial(respuesta.texto,s.modelo3d.docs);
+        if(respuesta){
+          respuesta.texto=limpiar(respuesta.texto);
+          if(!respuesta.texto){
+            respuesta.texto="Falta evidencia del plano vigente para emitir una opinión sobre el hallazgo.";
+          }
+        }
 
         this.setState({...this.state,tokens:this.state.tokens+uso.tokens,
           agentes:this.state.agentes.map(a=>a.rol!==rol?a:{...a,estado:respuesta?"entregó":"error",tokens:a.tokens+uso.tokens,llamadas:a.llamadas+uso.llamadas}),
@@ -207,7 +214,7 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
         if (version.estado !== "listo") throw new Error("El plano todavía no está procesado.");
         this.setState({ ...this.state, plano: version.archivo, archivos: versiones.map(v=>v.archivo) });
         await this.env.DB.prepare(`UPDATE revisiones SET plano = ? WHERE id = ?`).bind(version.archivo, s.id).run();
-        this.decir("todos", "nota", `Empiezo la revisión de ${version.archivo} con ${ROLES.length} especialistas, hasta ${LIMITES.max_rondas} rondas.`);
+        this.decir("todos", "nota", `Empiezo la revisión del plano vigente con ${ROLES.length} especialistas, hasta ${LIMITES.max_rondas} rondas.`);
         const planos: { nombre: string; x: Awaited<ReturnType<typeof leerExtraccion>> }[] = [];
         for (const v of versiones) {
           const x = await leerExtraccion(this.env.FILES, v.id);
@@ -215,7 +222,7 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
           planos.push({ nombre: v.archivo, x });
         }
         const evidencia = planos.length === 2 ? compararPlanos(planos[0], planos[1], s.puntos) : "";
-        if (evidencia) this.decir("todos", "nota", evidencia);
+        if (evidencia) this.decir("todos", "nota", sinHistorial(evidencia,planos.map(p=>({nombre:p.nombre,id:"",rol:"plano"}))));
         const metro = planos[0] && aMetros(planos[0].x.unidades);
         this.setState({
           ...this.state,
@@ -263,6 +270,11 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
     const s = this.state;
     if (TERMINALES.has(s.estado) || e.ronda !== s.ronda) return;
 
+    const limpiar = (t:string)=>sinHistorial(t,(s.archivos??[]).map(nombre=>({nombre,id:"",rol:"plano"})));
+    e = {...e,
+      respuestas: e.respuestas.map(r=>({...r,texto:limpiar(r.texto)})).filter(r=>r.texto),
+      observaciones: e.observaciones.map(o=>({...o,titulo:limpiar(o.titulo)||"Verificación del plano",detalle:limpiar(o.detalle)||"Verificar la evidencia del hallazgo en el plano vigente."}))
+    };
     const conRespuestas = s.observaciones.map((o) => {
       const rs = e.respuestas.filter((r) => r.observacion === o.id).map((r) => ({ rol: e.rol, postura: r.postura, texto: r.texto }));
       return rs.length ? { ...o, respuestas: [...o.respuestas, ...rs] } : o;
@@ -345,10 +357,10 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
             {
               sistema:
                 `Eres el orquestador de una revisión de un proyecto de construcción en Chile. Con las observaciones ` +
-                `de los especialistas y sus respuestas, escribe un resumen ejecutivo en Markdown (español): ` +
+                `de los especialistas y sus respuestas, habla solo del plano vigente sin mencionar archivos ni versiones. Escribe un resumen ejecutivo en Markdown (español): ` +
                 `"## Prioridades" (lo que hay que corregir primero, citando los ids), "## Interferencias entre ` +
                 `especialidades" y "## Puntos en discusión" (donde hubo objeciones). Si te paso decisiones del ` +
-                `coordinador, agrega "## Relación con decisiones anteriores": qué observaciones ya están resueltas por ` +
+                `coordinador, agrega "## Decisiones vigentes": qué observaciones ya están resueltas por ` +
                 `una decisión o la contradicen (con sus ids). No inventes nada que no esté en las observaciones.\n\n` +
                 `Además, en "sugerencias", propón al coordinador una decisión por cada observación que no esté ya ` +
                 `resuelta por una decisión vigente: qué queda (la solución concreta, apoyada en lo que propusieron los ` +
@@ -360,8 +372,9 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
             uso,
           ),
         );
-        resumen = r.markdown;
-        sugerencias = r.sugerencias;
+        const limpiar = (texto:string)=>sinHistorial(texto,(this.state.archivos??[]).map(nombre=>({nombre,id:"",rol:"plano"})));
+        resumen = limpiar(r.markdown) || resumen;
+        sugerencias = r.sugerencias.map(s=>({...s,decision:limpiar(s.decision),motivo:limpiar(s.motivo)})).filter(s=>s.decision && s.motivo);
       } catch (e) {
         this.decir("todos", "error", `No pude escribir el resumen con el LLM (${mensajeDe(e)}); queda el resumen simple.`);
       }

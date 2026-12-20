@@ -30,7 +30,8 @@ export function TarjetaObservacion({ rev, o, activa, t, linea, alElegir, pid, al
     try {
       const nueva=await (soloCAD?revisarPlanoCAD:consultarModelo)(rev.id,o.id);
       alConsultar?.(nueva);
-      if(!soloCAD && (nueva.observaciones.find(x=>x.id===o.id)?.respuestas.length??0)<2) setAviso("Consulta incompleta. Revisa el registro antes de reintentar.");
+      const vigente = nueva.observaciones.find(x => x.id === o.id);
+      if (!soloCAD && vigente && vigente.respuestas.length < 2) setAviso("Consulta incompleta. Revisa el registro antes de reintentar.");
     } catch(e) {setAviso(e instanceof Error?e.message:"No se pudo consultar la mesa.");}
     finally {setConsultando(false);}
   }

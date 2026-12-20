@@ -11,7 +11,7 @@ export function revisionGeometrica(
   unidad: string | undefined,
   resultados: Resultado[],
   control: ReturnType<typeof controlInterno> = { pendientes: [], avisos: [] },
-  recalculo=false,
+  recalculo = false,
 ): Revision {
   const abiertos = resultados.filter(paraMesa);
   const observaciones = abiertos.map(({ a, b, posicion, motivo, regla }, i): Observacion => {
@@ -59,7 +59,7 @@ export function revisionGeometrica(
     if (p.categoria === "Descartados") continue;
     const { a, b, punto } = p.grupo;
     observaciones.push({
-      controlCAD:{doc:p.version,handles:[...a.handles,...b.handles]},
+      controlCAD: { doc: p.version, handles: [...a.handles, ...b.handles] },
       id: "cad-" + (observaciones.length + 1),
       rol: [a, b].some((l) => l.disciplina === "sanitaria") ? "sanitario" : "arquitecto",
       ronda: 1,
@@ -67,7 +67,7 @@ export function revisionGeometrica(
       titulo: "Control CAD · " + a.capa + " / " + b.capa,
       detalle: [
         p.motivo,
-        modelo.docs.find(d=>d.id===p.version)?.rol ?? "Plano",
+        modelo.docs.find((d) => d.id === p.version)?.rol ?? "Plano",
         "Referencias CAD",
         a.handles.join(", "),
         "/",
