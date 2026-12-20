@@ -11,6 +11,9 @@
 // GET  /api/agentes/revisiones/:rid/revision.ifc           resultado en IFC4
 // POST /api/agentes/revisiones/:rid/decisiones             {observacion, decision, motivo, cede?, restriccion?, reemplaza?}
 //      el coordinador decide sobre una observación: queda en la tabla decisiones y marcada en la revisión
+// POST /api/agentes/revisiones/:rid/plan-v2                "Generar v2 con IA": el planificador propone un
+//      paso por decisión y el código lo valida (planificador-v2.ts); máx. LIMITES.max_planes_v2 por revisión
+// GET  /api/agentes/revisiones/:rid/plan-v2                el último plan, o null
 // GET  /api/agentes/revisiones/:rid/decisiones             decisión vigente de cada observación decidida:
 //      [{observacion, id, decision, motivo, cede?, restriccion?, decidido_por, decidido_en}]
 // DELETE /api/agentes/revisiones/:rid/decisiones/:obs       {motivo?} reabre la observación: no borra nada,
@@ -247,6 +250,13 @@ async function manejar(req: Request, env: Env): Promise<Response> {
       const resultado = await orq.consultarModelo(observacion,b==="revisar-cad");
       if(typeof resultado==="string") throw new ErrorHttp(409,resultado);
       return json(resultado);
+    }
+    if (b === "plan-v2" && !c && (m === "GET" || m === "POST")) {
+      if (m === "GET") return json((await orq.ver()).planV2 ?? null);
+      if (!usuario) throw new ErrorHttp(401, "Inicia sesión para generar la v2.");
+      const plan = await orq.planificarV2(usuario);
+      if (typeof plan === "string") throw new ErrorHttp(409, plan);
+      return json(plan);
     }
     if (m === "GET" && b === "decisiones" && !c) {
       const rev = await orq.ver();

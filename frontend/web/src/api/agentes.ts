@@ -1,4 +1,4 @@
-import type { Contexto, Revision, RevisionFila, Rol } from "./agentes-tipos";
+import type { Contexto, PlanV2, Revision, RevisionFila, Rol } from "./agentes-tipos";
 import { apiFetch } from "./client";
 
 /** Cliente de la granja de agentes (Worker koji-ai-agentes, /api/agentes/*). */
@@ -24,6 +24,8 @@ export const iniciarRevision = (pid: string, versionId: string, segundo?: string
   enviar<Revision>("POST", `/proyectos/${pid}/revisiones`, { puntos, unidad_ifc, version_ids: segundo ? [versionId, segundo] : [versionId] });
 export const getRevision = (rid: string) => apiFetch<Revision>(`${BASE}/revisiones/${rid}`);
 export const detenerRevision = (rid: string) => enviar<Revision>("POST", `/revisiones/${rid}/detener`);
+/** "Generar v2 con IA": el planificador propone y el backend valida. Máximo 3 por revisión. */
+export const generarPlanV2 = (rid: string) => enviar<PlanV2>("POST", `/revisiones/${encodeURIComponent(rid)}/plan-v2`);
 export const urlIfc = (rid: string) => `/api${BASE}/revisiones/${rid}/revision.ifc`;
 
 /** Lo que decide el coordinador sobre una observación. `reemplaza` = id de la decisión anterior, si cambia de opinión. */
