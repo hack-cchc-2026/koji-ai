@@ -181,8 +181,10 @@ function FilaRevision({ pid, r, version }: { pid: string; r: RevisionFila; versi
   return (
     <li>
       <Link href={`/proyectos/${pid}/revisiones/${r.id}`} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 px-4 py-3 hover:bg-superficie-2">
-        <span className="truncate text-cuerpo text-texto">
-          {r.plano || "…"}
+        <span className="min-w-0 text-cuerpo text-texto [overflow-wrap:anywhere]" title={r.plano || undefined}>
+          {(r.plano || "…").split(" + ").map((nombre, i) => (
+            <span key={i} className="block">{i > 0 && <span className="text-texto-3">+ </span>}{nombre}</span>
+          ))}
           {version != null && <span className="ml-1.5 font-mono text-meta text-texto-2">v{version}</span>}
         </span>
         <PildoraRevision estado={r.estado} />
