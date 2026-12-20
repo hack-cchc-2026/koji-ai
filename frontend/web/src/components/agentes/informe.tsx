@@ -3,70 +3,20 @@
 import { motion } from "motion/react";
 import { Fragment, useLayoutEffect, useRef, useState } from "react";
 
-import { NOMBRE } from "@/api/agentes";
+import { enCurso, NOMBRE } from "@/api/agentes";
 import type { Observacion, Postura, Revision, Rol } from "@/api/agentes-tipos";
-import { numero } from "@/lib/formato";
 import { DUR, EASE } from "@/lib/movimiento";
 import { boton, cx, Tarjeta } from "@/components/ui";
 import { SEVERIDAD } from "./estado";
 import { POSTURA } from "./mesa-revision";
-import { FormularioDecision, SelloDecision, textoDecision } from "./decision";
-import { exportarCsv, NormaCitada, SinContraste, TINTA_POSTURA } from "./observaciones";
+import { ResumenDecision, SelloDecision } from "./decision";
+import { exportarCsv, SinContraste, TINTA_POSTURA, Traza } from "./observaciones";
 import type { HastaAhora, Linea } from "./reproduccion";
 
 // ---------- Informe: el resultado, sin animación ----------
 
-const ORDEN_SEV: Record<Observacion["severidad"], number> = { alta: 0, media: 1, baja: 2 };
 export const ROLES_INF: Rol[] = ["arquitecto", "electrico", "sanitario", "gas"];
 export const ABREV: Record<Rol, string> = { arquitecto: "Arq.", electrico: "Eléc.", sanitario: "San.", gas: "Gas" };
-/** Cifras como tablero de instrumentos; suben a medida que llegan los mensajes. */
-export function Cifras({ ahora, alReproducir, jugando, alVerInterferencia }: { ahora: HastaAhora; alReproducir: () => void; jugando: boolean; alVerInterferencia?: (id: string) => void }) {
-  const { obs, respuestas, cuenta, fin } = ahora;
-  const objeciones = respuestas.filter((r) => r.postura === "objeta").length;
-  // Una opinión o un título del CAD no acredita volumen compartido.
-  const choques = new Set(obs.filter(o => o.categoria3d === "Conflictos 3D" && (o.elementos?.length ?? 0) >= 2).map(o=>o.id));
-  const interferencias = choques.size;
-  // La primera interferencia por gravedad: a ella lleva el clic en la cifra.
-  const primera = obs.filter((o) => choques.has(o.id)).sort((a, b) => ORDEN_SEV[a.severidad] - ORDEN_SEV[b.severidad])[0]?.id;
-  return (
-    <div className="grid border border-borde bg-superficie sm:grid-cols-[repeat(5,minmax(0,1fr))_auto]">
-      {/* Lo que vende va primero: interferencias, luego lo grave y las discrepancias. Las cifras en 0 se atenúan. */}
-      {([
-        ["Conflictos 3D", interferencias, "text-aviso", "Solapes clasificados por el motor 3D. Los pendientes de verificación se cuentan solo en observaciones."],
-        ["Gravedad alta", cuenta.alta, "text-peligro", "Observaciones de gravedad alta: incumplen la norma o impiden construir."],
-        ["Discrepancias", objeciones, "text-peligro", "Veces que un especialista no estuvo de acuerdo con la observación de otro."],
-        ["Observaciones", obs.length, "text-texto", "Problemas que un especialista encontró al revisar el plano contra la norma."],
-        ["Media · baja", `${cuenta.media} · ${cuenta.baja}`, "text-texto", "Observaciones de gravedad media o baja: conviene corregirlas, pero no bloquean."],
-      ] as const).map(([k, v, c, ayuda]) => {
-        const vacia = v === 0;
-        const enlace = k === "Conflictos 3D" && primera && alVerInterferencia;
-        const cuerpo = (<>
-          <p className="rotulo cursor-help">{k}</p>
-          <motion.p key={String(v)} initial={{ opacity: 0.3, y: -4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: DUR.medio, ease: EASE.enfasis }}
-            className={cx("font-mono text-titulo", vacia ? "text-texto-3" : c)}>{v}</motion.p>
-        </>);
-        const marco = "border-b border-borde px-4 py-3 text-left sm:border-b-0 sm:border-r";
-        return enlace ? (
-          <button key={k} type="button" title={ayuda} onClick={() => alVerInterferencia(primera)}
-            className={cx(marco, "hover:bg-superficie-2 focus-visible:outline-acento")}>{cuerpo}</button>
-        ) : (
-          <div key={k} className={marco} title={ayuda}>{cuerpo}</div>
-        );
-      })}
-      <div className="flex items-center px-4 py-3">
-        {jugando ? (
-          <span className="flex items-center gap-2 text-meta text-acento"><span className="size-1.5 bg-acento" aria-hidden />Reproduciendo…</span>
-        ) : (
-          <button type="button" onClick={alReproducir} className={cx(boton.secundario, "flex items-center gap-2 whitespace-nowrap")}>
-            <svg viewBox="0 0 10 10" className="size-2.5" aria-hidden><path d="M2 1v8l7-4z" fill="currentColor" /></svg>
-            {fin ? "Ver cómo llegaron a esto" : "Seguir reproduciendo"}
-          </button>
-        )}
-      </div>
-    </div>
-  );
-}
-
 /** La síntesis del orquestador: va arriba, junto a las cifras, porque es el veredicto. */
 // ---------- Conclusión: el Markdown del orquestador, legible y enlazado ----------
 
@@ -118,7 +68,8 @@ const ITEMS_VISIBLES = 3;
 
 export function Conclusion({ ahora, rev, alVer }: { ahora: HastaAhora; rev: Revision; alVer?: (id: string) => void }) {
   const [completa, setCompleta] = useState(false);
-  if (!ahora.fin || !rev.resumen) return null;
+  // Con la revisión terminada, la conclusión queda fija aunque se reproduzca: así nada salta debajo.
+  if (!rev.resumen || (!ahora.fin && enCurso(rev.estado))) return null;
   const bloques = bloquesConclusion(rev.resumen);
   const ids = new Set(rev.observaciones.map((o) => o.id));
   const items = bloques.filter((b) => b.tipo === "numerado" || b.tipo === "vineta").length;
@@ -131,8 +82,8 @@ export function Conclusion({ ahora, rev, alVer }: { ahora: HastaAhora; rev: Revi
   });
   let n = 0;
   return (
-    <section className="border border-borde bg-superficie px-4 py-3">
-      <h2 className="rotulo mb-2">Conclusión del orquestador</h2>
+    <section className="space-y-3 border border-borde bg-superficie p-4">
+      <h2 className="rotulo">Conclusión del orquestador</h2>
       <div className="grid max-w-[80ch] gap-2 text-cuerpo text-texto-2">
         {mostrados.map((b, i) => {
           if (b.tipo === "titulo") return <h3 key={i} className="rotulo pt-1 text-texto">{b.texto}</h3>;
@@ -149,7 +100,7 @@ export function Conclusion({ ahora, rev, alVer }: { ahora: HastaAhora; rev: Revi
         })}
       </div>
       {items > ITEMS_VISIBLES && (
-        <button type="button" onClick={() => setCompleta((c) => !c)} className="mt-2 text-meta text-acento hover:underline">
+        <button type="button" onClick={() => setCompleta((c) => !c)} className="text-meta text-acento hover:underline">
           {completa ? "Ver menos" : `Ver la conclusión completa · ${items} puntos`}
         </button>
       )}
@@ -164,12 +115,12 @@ const APILADA = "order-2 basis-full";
 const POSTURA_CORTA: Record<Postura, string> = { de_acuerdo: "de acuerdo", objeta: "objeta", interferencia: "interfiere" };
 
 /** Debajo de la escena: la tabla de observaciones con su trazabilidad y, plegado, quién respondió a quién. */
-export function InformeDetalle({ ahora, rev, linea, t, alVer, alIr, plano, pid, abierta, setAbierta, ejemplo, alDecidir, pedido, alAtender }: {
+export function InformeDetalle({ ahora, rev, linea, t, alVer, alIr, plano, pid, abierta, setAbierta, alAbrirDecision }: {
   ahora: HastaAhora; rev: Revision; linea: Linea; t: number; alVer: (obs?: string) => void;
   pid: string; abierta: string | null; setAbierta: (id: string | null) => void;
-  alIr: (t: number) => void; plano: string; ejemplo: boolean; alDecidir: (r: Revision) => void;
-  /** Pedido de decidir una observación desde la lista lateral (`n` distingue pedidos repetidos). */
-  pedido?: { id: string; n: number } | null; alAtender?: () => void;
+  alIr: (t: number) => void; plano: string;
+  /** Abre el panel de decisión; recibe el botón que lo abrió (vuelve ahí el foco). */
+  alAbrirDecision: (id: string, desde: HTMLElement) => void;
 }) {
   const [severidad, setSeveridad] = useState<Observacion["severidad"] | null>(null);
   const [rol, setRol] = useState<Rol | null>(null);
@@ -179,7 +130,7 @@ export function InformeDetalle({ ahora, rev, linea, t, alVer, alIr, plano, pid, 
   // si hay algo más importante: así lo primero que se lee son las interferencias y lo grave.
   const [verBajas, setVerBajas] = useState(false);
   const plegarBajas = !verBajas && severidad !== "baja" && cuenta.baja > 0 && cuenta.alta + cuenta.media > 0;
-  // La observación abierta nunca se esconde por un filtro: si se pidió decidirla, su formulario debe existir.
+  // La observación abierta nunca se esconde por un filtro.
   const lista = obs.filter((o) => o.id === abierta || (!severidad || o.severidad === severidad) && (!rol || o.rol === rol) && (!pendientes || !o.decision) && !(plegarBajas && o.severidad === "baja"));
   const bajasOcultas = plegarBajas ? obs.filter((o) => o.severidad === "baja" && (!rol || o.rol === rol) && (!pendientes || !o.decision)).length : 0;
   const sinDecidir = obs.filter((o) => !o.decision).length;
@@ -276,15 +227,19 @@ export function InformeDetalle({ ahora, rev, linea, t, alVer, alIr, plano, pid, 
                   <td className={cx(CELDA, APILADA, "min-w-0 overflow-hidden")}>
                     <SelloDecision rev={rev} o={o} apilado />
                   </td>
-                  <td className={cx(CELDA, "order-1 ml-auto text-right")}><button type="button" onClick={(e) => { e.stopPropagation(); alVer(o.id); }} className="whitespace-nowrap text-acento hover:underline">Ubicar ↑</button></td>
+                  <td className={cx(CELDA, "order-1 ml-auto text-right")}><button type="button" onClick={(e) => { e.stopPropagation(); alVer(o.id); }} className="whitespace-nowrap text-acento hover:underline" title="Ver en el plano, junto a la lista">Ver en el plano</button></td>
                 </tr>
                 {abierta === o.id && (
                   <tr className="block bg-superficie-2 @min-[66rem]:table-row">
-                    <td colSpan={8} className="block px-4 pb-4 pt-1 @min-[66rem]:table-cell">
-                      <div className="min-w-0 space-y-3">
+                    <td colSpan={8} className="block px-4 pb-4 pt-2 @min-[66rem]:table-cell">
+                      <div className="min-w-0 space-y-4">
                         <Traza rev={rev} o={o} linea={linea} t={t} plano={plano} alIr={alIr} pid={pid} />
-                        <FormularioDecision key={o.decision ?? "nueva"} rev={rev} o={o} ejemplo={ejemplo} alDecidir={alDecidir}
-                          pedido={pedido?.id === o.id ? pedido.n : undefined} alAtender={alAtender} />
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <ResumenDecision rev={rev} o={o} />
+                          <button type="button" className={o.decision ? boton.secundario : boton.primario} onClick={(e) => alAbrirDecision(o.id, e.currentTarget)}>
+                            {o.decision ? "Editar decisión" : "Decidir"}
+                          </button>
+                        </div>
                       </div>
                     </td>
                   </tr>
@@ -354,71 +309,5 @@ export function InformeDetalle({ ahora, rev, linea, t, alVer, alIr, plano, pid, 
         </details>
       )}
     </div>
-  );
-}
-
-/**
- * La cadena de una observación, para que quien coordina compruebe que quedó bien hecha:
- * qué se leyó, contra qué norma, quién la levantó, quién respondió, qué decidió el coordinador
- * y qué decidió una persona. Cada paso lleva a su momento en la reproducción.
- */
-export function Traza({ rev, o, linea, t, plano, alIr, pid }: { rev: Revision; o: Observacion; linea: Linea; t: number; plano: string; alIr: (t: number) => void; pid: string }) {
-  const pasoObs = linea.pasos.find((p) => p.m.tipo === "observacion" && p.obs?.id === o.id);
-  const pasosResp = linea.pasos.filter((p) => p.m.tipo === "respuesta" && p.obs?.id === o.id);
-  const pasoResumen = linea.pasos.find((p) => p.m.tipo === "resumen");
-  const enResumen = !!pasoResumen && (pasoResumen.m.texto.includes(o.id) || pasoResumen.m.texto.toLowerCase().includes(o.titulo.toLowerCase().split(" ").slice(0, 3).join(" ")));
-  const xy = o.ubicacion && o.ubicacion.x != null && o.ubicacion.y != null ? `x ${numero(o.ubicacion.x, 2)} · y ${numero(o.ubicacion.y, 2)}` : null;
-
-  const pasos: { rotulo: string; texto: React.ReactNode; detalle?: React.ReactNode; t?: number; estado: "ok" | "pendiente" | "falta" }[] = [
-    { rotulo: "1 · Leyó", texto: plano, detalle: [o.ubicacion?.recinto, xy].filter(Boolean).join(" · ") || "sin ubicación en el plano", estado: o.ubicacion ? "ok" : "falta" },
-    { rotulo: "2 · Norma", texto: o.norma ? <NormaCitada pid={pid} norma={o.norma} /> : "Sin norma citada", detalle: o.norma ? "clic para ver el párrafo exacto" : "conviene pedir la fuente", estado: o.norma ? "ok" : "falta" },
-    { rotulo: "3 · Observó", texto: NOMBRE[o.rol], detalle: pasoObs ? `ronda ${pasoObs.ronda}` : undefined, t: pasoObs?.t, estado: pasoObs && pasoObs.t <= t ? "ok" : "pendiente" },
-    {
-      rotulo: "4 · Respondieron",
-      texto: pasosResp.length === 0 ? "Nadie" : `${pasosResp.length} ${pasosResp.length === 1 ? "especialista" : "especialistas"}`,
-      detalle: pasosResp.length === 0 ? "sin contraste de otra especialidad" : (
-        <span className="flex flex-wrap gap-x-2">
-          {pasosResp.map((p, i) => (
-            <span key={i} className="flex items-center gap-1"><span className={cx("size-2", p.postura && TINTA_POSTURA[p.postura])} />{NOMBRE[p.m.de as Rol]}</span>
-          ))}
-        </span>
-      ),
-      t: pasosResp[0]?.t,
-      estado: pasosResp.length === 0 ? "falta" : pasosResp.every((p) => p.t <= t) ? "ok" : "pendiente",
-    },
-    {
-      rotulo: "5 · Orquestador",
-      texto: enResumen ? "La incluyó en la conclusión" : "Consolidó",
-      t: pasoResumen?.t,
-      estado: pasoResumen && pasoResumen.t <= t ? "ok" : "pendiente",
-    },
-    { rotulo: "6 · Coordinador", texto: o.decision ? "Decidió" : "Sin decisión", detalle: o.decision ? textoDecision(rev, o) ?? o.decision : "falta tu decisión", estado: o.decision ? "ok" : "pendiente" },
-  ];
-
-  return (
-    <ol className="grid gap-px border border-borde bg-borde sm:grid-cols-3 xl:grid-cols-6">
-      {pasos.map((p) => {
-        const contenido = (
-          <>
-            <span className="flex items-center justify-between gap-2">
-              <span className="rotulo">{p.rotulo}</span>
-              <span className={cx("size-1.5", p.estado === "ok" ? "bg-ok" : p.estado === "falta" ? "bg-aviso" : "bg-texto-3")} title={p.estado === "ok" ? "Hecho" : p.estado === "falta" ? "Falta o es débil" : "Aún no ocurre en la reproducción"} aria-hidden />
-            </span>
-            <span className="text-cuerpo text-texto">{p.texto}</span>
-            {p.detalle && <span className="text-meta text-texto-2">{p.detalle}</span>}
-            {p.t != null && <span className="mt-auto pt-1 text-meta text-acento group-hover:underline">Ver ese momento</span>}
-          </>
-        );
-        return (
-          <li key={p.rotulo} className="flex bg-superficie">
-            {p.t != null ? (
-              <button type="button" onClick={() => alIr(p.t! + 0.3)} className="group flex w-full flex-col items-start gap-1 p-3 text-left hover:bg-acento-fondo">{contenido}</button>
-            ) : (
-              <div className="flex w-full flex-col gap-1 p-3">{contenido}</div>
-            )}
-          </li>
-        );
-      })}
-    </ol>
   );
 }

@@ -3,7 +3,7 @@
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { Fragment, type KeyboardEvent as EventoTecla, type MouseEvent as EventoRaton, type PointerEvent as EventoPuntero, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type KeyboardEvent as EventoTecla, type MouseEvent as EventoRaton, type PointerEvent as EventoPuntero, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { detenerRevision, enCurso, NOMBRE, urlIfc } from "@/api/agentes";
 import type { Autor, Revision, Rol } from "@/api/agentes-tipos";
@@ -15,12 +15,15 @@ import { DUR, EASE, movimientoReducido } from "@/lib/movimiento";
 import { PLANO_EJEMPLO, REVISION_EJEMPLO } from "@/lib/revision-ejemplo";
 import { colorAci, LienzoCad } from "@/components/archivos/lienzo-cad";
 import { Migas } from "@/components/archivos/migas";
-import { MaterialPlano, unidadesReales } from "@/components/archivos/panel-agente";
+import { unidadesReales } from "@/components/archivos/panel-agente";
 import { boton, cx, FilasEsqueleto, MensajeError } from "@/components/ui";
 import { PildoraRevision } from "./estado";
 import type { Caja } from "./colocar-rotulos";
 import { type BajoMesa, CapaAgentes, Hilo, LineaTiempo, Mesa, TarjetaContexto, TINTA, useReproduccion } from "./mesa-revision";
-import { Cifras, Conclusion, InformeDetalle } from "./informe";
+import { FranjaCiclo, type PasoCiclo, pasosCiclo } from "./ciclo";
+import { HojaDecision } from "./decision";
+import { Conclusion, InformeDetalle } from "./informe";
+import { ChipsLectura, TextoLectura } from "./lectura";
 import { TarjetaObservacion } from "./observaciones";
 import { armarLinea, hastaAhora, ORDEN_GRAVEDAD } from "./reproduccion";
 
@@ -149,21 +152,32 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
   const [pestana, setPestana] = useState<"hilo" | "observaciones">(vivo ? "hilo" : "observaciones");
   // Qué traza está abierta en la tabla. La primera grave parte abierta: así se entiende sin explicarla.
   const [traza, setTraza] = useState<string | null>(() => rev.observaciones.find((o) => o.severidad === "alta")?.id ?? rev.observaciones[0]?.id ?? null);
-  const verTraza = (id: string) => {
-    setTraza(id);
-    requestAnimationFrame(() => document.getElementById(`traza-${id}`)?.scrollIntoView({ block: "center", behavior: movimientoReducido() ? "auto" : "smooth" }));
-  };
   const [filtro, setFiltro] = useState<Autor | null>(null);
   const [elegida, setElegidaSolo] = useState<string | null>(null);
-  // "Decidir" en la lista lateral abre el formulario de esa observación en la tabla y lo trae a la vista.
-  const [pedido, setPedido] = useState<{ id: string; n: number } | null>(null);
-  const pedidos = useRef(0);
-  const pedirDecision = (id: string) => {
-    setTraza(id);
-    setElegidaSolo(id);
-    setPedido({ id, n: ++pedidos.current });
+  // Las observaciones se ven una sola vez: en la lista junto al plano (principal) o, como vista
+  // alternativa, en la tabla con su trazabilidad, en el mismo marco.
+  const [vista, setVista] = useState<"lista" | "tabla">("lista");
+  // El panel de decisión (a la derecha, no tapa el plano). Al cerrarse, el foco vuelve a quien lo abrió.
+  const [decidiendo, setDecidiendo] = useState<string | null>(null);
+  const abridor = useRef<HTMLElement | null>(null);
+  const abrirDecision = (id: string, desde?: HTMLElement | null) => {
+    abridor.current = desde ?? (document.activeElement as HTMLElement | null);
+    setElegida(id);
+    setDecidiendo(id);
   };
-  const atenderPedido = useCallback(() => setPedido(null), []);
+  const cerrarDecision = () => {
+    setDecidiendo(null);
+    const el = abridor.current;
+    requestAnimationFrame(() => el?.isConnected && el.focus({ preventScroll: true }));
+  };
+  // "Qué leyó cada especialista": el texto ocupa la columna de la lista; al cerrarlo, el foco vuelve al chip.
+  const [lectura, setLectura] = useState<Rol | null>(null);
+  const chipLectura = useRef<HTMLElement | null>(null);
+  const cerrarLectura = () => {
+    setLectura(null);
+    const el = chipLectura.current;
+    requestAnimationFrame(() => el?.isConnected && el.focus({ preventScroll: true }));
+  };
   // Una sola selección: elegir en la lista, en el plano, en el 3D o en la tabla abre la misma
   // observación en todas partes (su tarjeta, su pin y su traza), sin mover la página.
   const setElegida = (id: string | null) => {
@@ -178,10 +192,17 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
   const { data: contextos } = useContextos(ejemplo ? null : pid);
   const gris = useCallback(() => ({ id: "base", color: "var(--color-texto-3)" }), []);
 
+  // Esc cierra lo último que se abrió: el texto de un especialista, la tarjeta de contexto o la observación elegida.
+  // (El panel de decisión atiende su propio Esc antes que la página.)
+  const alEscape = useEffectEvent(() => {
+    if (lectura) return cerrarLectura();
+    setCtx(null);
+    setElegida(null);
+  });
   // Atajos: espacio reproduce o pausa; flechas avanzan de mensaje en mensaje.
   useEffect(() => {
     const tecla = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).closest("input, textarea, select, button, [role=slider]")) return;
+      if ((e.target as HTMLElement).closest("input, textarea, select, button, a, [role=slider], [role=dialog]")) return;
       if (e.code === "Space") {
         e.preventDefault();
         if (r.jugando) r.pausar();
@@ -190,10 +211,7 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
           r.jugar();
         }
       }
-      if (e.key === "Escape") {
-        setCtx(null);
-        setElegida(null);
-      }
+      if (e.key === "Escape") alEscape();
     };
     window.addEventListener("keydown", tecla);
     return () => window.removeEventListener("keydown", tecla);
@@ -338,8 +356,70 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
   // Mientras se arrastra la mesa no hay animación de layout (seguiría al puntero con retraso).
   const transicion = arrastre || movimientoReducido() ? { duration: 0 } : { duration: DUR.largo, ease: EASE.enfasis };
 
+  // ---- El ciclo: leyó → midió → discutieron → decidiste → verificó en v2 ----
+  const lateral = useRef<HTMLElement>(null);
+  const nombrePlano = `${rev.plano}${vPlano ? ` v${vPlano}` : ""}`;
+  const conLectura = !ejemplo && !vivo;
+  const obsDecidiendo = decidiendo ? rev.observaciones.find((o) => o.id === decidiendo) : undefined;
+  // Una versión del plano subida después de la revisión: ahí se verifican las decisiones.
+  const v2 = docPlano && docPlano.ultima_version.id !== rev.version_id ? { numero: docPlano.ultima_version.numero } : null;
+  const siguiente = (vPlano ?? 1) + 1;
+  const hrefPlano = docPlano ? `/proyectos/${pid}/documentos/${docPlano.id}` : undefined;
+  /** Lleva a la evidencia de un paso y la marca un segundo. */
+  const marcar = (el: () => HTMLElement | null | undefined) => requestAnimationFrame(() => {
+    const e = el();
+    if (!e) return;
+    e.scrollIntoView({ block: "center", behavior: movimientoReducido() ? "auto" : "smooth" });
+    e.dataset.marcado = "";
+    setTimeout(() => delete e.dataset.marcado, 1000);
+  });
+  const enLista = (p?: typeof pestana) => {
+    setVista("lista");
+    if (p) setPestana(p);
+    setLectura(null);
+  };
+  /** Elige una observación y lleva la vista al plano, junto a la lista. */
+  const verEnPlano = (id?: string) => {
+    enLista("observaciones");
+    if (id) setElegida(id);
+    marcar(() => escena.current);
+  };
+  const irAlMomento = (t: number) => {
+    r.pausar();
+    r.ir(t);
+  };
+  const datos = pasosCiclo({ rev, ex, v2, siguiente });
+  const medidas = rev.observaciones
+    .filter((o) => (o.categoria3d ? o.categoria3d === "Conflictos 3D" && (o.elementos?.length ?? 0) >= 2 : o.respuestas.some((x) => x.postura === "interferencia")))
+    .sort((a, b) => ORDEN_GRAVEDAD[a.severidad] - ORDEN_GRAVEDAD[b.severidad]);
+  const acciones: Pick<PasoCiclo, "ir" | "href">[] = [
+    conLectura
+      ? { ir: () => { enLista("observaciones"); marcar(() => document.getElementById("lectura-especialistas")); } }
+      : hrefPlano ? { href: hrefPlano } : { ir: () => verEnPlano() },
+    { ir: () => { if (conPlano) setGrande("plano"); verEnPlano(medidas[0]?.id); } },
+    { ir: () => { enLista("hilo"); marcar(() => lateral.current); } },
+    { ir: () => { enLista("observaciones"); marcar(() => lateral.current); } },
+    hrefPlano ? { href: `${hrefPlano}?vista=revisiones` } : {},
+  ];
+  const pasos: PasoCiclo[] = datos.pasos.map((p, i) => ({ ...p, ...acciones[i] }));
+  const proxima = rev.observaciones.filter((o) => !o.decision).sort((a, b) => ORDEN_GRAVEDAD[a.severidad] - ORDEN_GRAVEDAD[b.severidad])[0];
+  const accionTexto = "text-meta font-medium text-acento hover:underline";
+  const llamado = datos.vivo ? (
+    <p className="text-meta text-texto-2">Los especialistas están revisando: podrás decidir cuando terminen.</p>
+  ) : proxima ? (
+    <button type="button" className={accionTexto} onClick={(e) => abrirDecision(proxima.id, e.currentTarget)}>
+      Decide {datos.pendientes} {datos.pendientes === 1 ? "observación" : "observaciones"} para cerrar el ciclo →
+    </button>
+  ) : datos.total === 0 ? (
+    <p className="text-meta text-texto-2">Sin observaciones: no hay nada que decidir.</p>
+  ) : hrefPlano ? (
+    <Link href={hrefPlano} className={accionTexto}>{v2 ? `Verifica las decisiones en la v${v2.numero} del plano →` : `Sube la versión ${siguiente} del plano para verificar las decisiones →`}</Link>
+  ) : (
+    <p className="text-meta text-texto-2">Todas decididas. Falta verificarlas en la versión {siguiente} del plano.</p>
+  );
+
   return (
-    <main className="mx-auto w-full max-w-pagina flex-1 space-y-4 px-4 py-6 sm:px-6">
+    <main className="mx-auto w-full max-w-pagina flex-1 space-y-6 px-4 py-6 sm:px-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="space-y-1">
           <Migas
@@ -347,7 +427,8 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
               { texto: "Proyectos", href: "/" },
               { rotulo: "Proy.", texto: proyecto?.nombre ?? "…", href: `/proyectos/${pid}` },
               ...(docPlano ? [{ rotulo: "Plano", texto: `${docPlano.nombre}${vPlano ? ` v${vPlano}` : ""}`, href: `/proyectos/${pid}/documentos/${docPlano.id}?vista=revisiones` }] : []),
-              { rotulo: "Rev.", texto: ejemplo ? "Ejemplo" : rev.iniciado_en ? new Date(rev.iniciado_en).toLocaleDateString("es-CL", { day: "numeric", month: "short" }) : `#${rev.id.slice(0, 6)}` },
+              // La revisión se nombra por su fecha: no es la lectura del plano (esa vive en "Plano").
+              { rotulo: "Rev.", texto: rev.iniciado_en ? new Date(rev.iniciado_en).toLocaleDateString("es-CL", { day: "numeric", month: "short", year: "numeric" }) : ejemplo ? "Ejemplo" : `#${rev.id.slice(0, 6)}` },
             ]}
           />
           <h1 className="flex flex-wrap items-center gap-3 text-titulo-l font-bold tracking-tight text-texto">
@@ -387,20 +468,28 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
         </div>
       </div>
 
-      {/* El informe se arma mientras los agentes trabajan: las cifras suben con la reproducción */}
-      <Cifras ahora={ahora} alReproducir={() => verComoLlegaron()} jugando={r.jugando} alVerInterferencia={(id) => {
-        setElegida(id);
-        escena.current?.scrollIntoView({ block: "center", behavior: movimientoReducido() ? "auto" : "smooth" });
-      }} />
-      <Conclusion ahora={ahora} rev={rev} alVer={(id) => {
-        setElegida(id);
-        escena.current?.scrollIntoView({ block: "center", behavior: movimientoReducido() ? "auto" : "smooth" });
-      }} />
+      <FranjaCiclo pasos={pasos} llamado={llamado} />
 
-      <h2 className="rotulo pt-2">Evidencia · plano y mesa de especialistas</h2>
-      <div className="-mt-2 grid border border-borde bg-superficie lg:h-[max(520px,calc(100vh-300px))] lg:grid-cols-[minmax(0,1fr)_360px]">
+      <Conclusion ahora={ahora} rev={rev} alVer={(id) => verEnPlano(id)} />
+
+      <section className="space-y-3" aria-labelledby="evidencia">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 id="evidencia" className="rotulo">Hallazgos sobre el plano · {vista === "lista" ? "plano, mesa y observaciones" : "observaciones y su trazabilidad"}</h2>
+          <div className="flex border border-borde-fuerte" role="group" aria-label="Cómo ver las observaciones">
+            {(["lista", "tabla"] as const).map((v) => (
+              <button key={v} type="button" aria-pressed={vista === v} onClick={() => setVista(v)}
+                className={cx("px-3 py-1.5 text-meta", vista === v ? "bg-superficie-2 text-texto" : "text-texto-2 hover:text-texto")}>
+                {v === "lista" ? "Lista" : "Tabla"}
+              </button>
+            ))}
+          </div>
+        </div>
+        {/* La tabla reemplaza al plano y la lista en el mismo marco. El plano solo se esconde (no se
+            desmonta): la reproducción, la mesa y el encuadre siguen donde estaban al volver. */}
+        <div className={cx("space-y-3", vista === "tabla" && "hidden")}>
+      <div className="grid border border-borde bg-superficie lg:h-[max(520px,calc(100vh-300px))] lg:grid-cols-[minmax(0,1fr)_360px]">
         {/* isolate: lo que flota sobre la escena nunca pasa por encima de la barra de navegación */}
-        <div ref={escena} className="lienzo relative isolate min-h-120 overflow-hidden">
+        <div ref={escena} className="lienzo relative isolate min-h-120 overflow-hidden data-marcado:outline-2 data-marcado:-outline-offset-2 data-marcado:outline-acento">
           {con3d && grande === "modelo" && (
             <div className="absolute inset-0">
               <VisorIfc key={enlaceIfc} url={enlaceIfc} plano={rev.plano} alto="h-full"
@@ -493,24 +582,31 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
           </AnimatePresence>
         </div>
 
-        <aside className="flex min-h-0 flex-col border-t border-borde lg:border-l lg:border-t-0" aria-label="Hilo y observaciones">
+        <aside ref={lateral} className="flex min-h-0 flex-col border-t border-borde data-marcado:outline-2 data-marcado:-outline-offset-2 data-marcado:outline-acento lg:border-l lg:border-t-0" aria-label="Registro y observaciones">
           <div className="flex border-b border-borde" role="tablist">
             {(["hilo", "observaciones"] as const).map((v) => (
               <button key={v} type="button" role="tab" aria-selected={pestana === v} onClick={() => setPestana(v)}
-                className={cx("rotulo flex-1 border-b-2 px-3 py-2.5 text-left", pestana === v ? "border-acento text-texto" : "border-transparent text-texto-3 hover:text-texto-2")}>
+                className={cx("rotulo flex-1 border-b-2 px-4 py-3 text-left", pestana === v ? "border-acento text-texto" : "border-transparent text-texto-3 hover:text-texto-2")}>
                 {v === "hilo" ? `Registro · ${linea.pasos.filter((p) => p.t <= r.t).length}` : `Observaciones · ${visibles.length}`}
               </button>
             ))}
           </div>
-          {auditoria && <details key={auditoria.fecha} open className="max-h-40 overflow-auto border-b border-borde p-3 text-meta">
+          {auditoria && <details key={auditoria.fecha} open className="max-h-40 overflow-auto border-b border-borde p-4 text-meta">
             <summary className="cursor-pointer font-medium">Coordinador · revisión CAD</summary>
             {rev.auditoriaCAD?.slice().reverse().map((a,i)=><p key={i} className="mt-2">{a.hallazgo} · {a.informe} {a.cambios?.map(c=>c.antes.join(" / ")+" → "+c.despues.join(" / ")+" m").join(", ")}</p>)}
           </details>}
+          {pestana === "observaciones" && conLectura && (
+            <ChipsLectura roles={rev.agentes.map((a) => a.rol)} abierta={lectura}
+              alAbrir={(rol, desde) => { chipLectura.current = desde; setLectura(lectura === rol ? null : rol); }} />
+          )}
+          {pestana === "observaciones" && lectura ? (
+            <TextoLectura rid={rid} rol={lectura} alCerrar={cerrarLectura} />
+          ) : (<>
           {pestana==="observaciones" && rev.observaciones.some(o=>o.categoria3d) && (
-            <input type="search" value={busqueda} onChange={e=>setBusqueda(e.target.value)} className="w-full border-b border-borde bg-superficie px-3 py-2 text-meta" aria-label="Buscar hallazgos" placeholder="Buscar por capa, regla, nivel o GUID"/>
+            <input type="search" value={busqueda} onChange={e=>setBusqueda(e.target.value)} className="w-full border-b border-borde bg-superficie px-4 py-2.5 text-meta" aria-label="Buscar hallazgos" placeholder="Buscar por capa, regla, nivel o GUID"/>
           )}
           {filtro && (
-            <div className="flex items-center justify-between border-b border-borde px-3 py-1.5 text-meta text-texto-2">
+            <div className="flex items-center justify-between border-b border-borde px-4 py-3 text-meta text-texto-2">
               <span className="flex items-center gap-2"><span className="size-2" style={{ background: TINTA[filtro] }} aria-hidden />Solo {NOMBRE[filtro]}</span>
               <button type="button" className="text-acento hover:underline" onClick={() => setFiltro(null)}>Ver todos</button>
             </div>
@@ -524,23 +620,33 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
               <ul className="divide-y divide-borde">
                 {visibles.map((o) => (
                   <TarjetaObservacion key={o.id} rev={rev} o={o} activa={elegida === o.id} t={r.t} linea={linea} alElegir={() => setElegida(elegida === o.id ? null : o.id)}
-                    pid={pid} alConsultar={alDecidir} alDecidir={() => pedirDecision(o.id)} alVerDecision={() => verTraza(o.id)} />
+                    pid={pid} alConsultar={alDecidir} alDecidir={(desde) => abrirDecision(o.id, desde)} plano={nombrePlano} alIr={irAlMomento} />
                 ))}
               </ul>
             )}
           </div>
+          </>)}
         </aside>
       </div>
 
       <div title="Tiempo comprimido: cada mensaje ocupa lo mismo, en el orden real. Espacio reproduce o pausa · flechas avanzan de mensaje en mensaje · clic en un mensaje para ir a ese momento.">
         <LineaTiempo linea={linea} r={{ ...r, jugar: reproducir }} vivo={vivo} />
       </div>
+        </div>
 
-      {!ejemplo && !vivo && <MaterialPlano ruta={"/agentes/revisiones/" + rid + "/material"} titulo="Texto del plano preparado para cada especialista en esta revisión" />}
+        {vista === "tabla" && (
+          <InformeDetalle ahora={ahora} rev={rev} linea={linea} t={r.t} alVer={verEnPlano} pid={pid} abierta={traza} setAbierta={(id) => { setTraza(id); if (id) setElegidaSolo(id); }}
+            plano={nombrePlano} alAbrirDecision={abrirDecision}
+            alIr={(t) => { setVista("lista"); r.pausar(); r.ir(t); requestAnimationFrame(() => escena.current?.scrollIntoView({ block: "center", behavior: movimientoReducido() ? "auto" : "smooth" })); }} />
+        )}
+      </section>
 
-      <InformeDetalle ahora={ahora} rev={rev} linea={linea} t={r.t} alVer={verComoLlegaron} pid={pid} abierta={traza} setAbierta={(id) => { setTraza(id); if (id) setElegidaSolo(id); }}
-        plano={`${rev.plano}${vPlano ? ` v${vPlano}` : ""}`} ejemplo={ejemplo} alDecidir={alDecidir} pedido={pedido} alAtender={atenderPedido}
-        alIr={(t) => { escena.current?.scrollIntoView({ block: "center", behavior: movimientoReducido() ? "auto" : "smooth" }); r.pausar(); r.ir(t); }} />
+      <AnimatePresence>
+        {obsDecidiendo && (
+          <HojaDecision key={obsDecidiendo.id} rev={rev} o={obsDecidiendo} ejemplo={ejemplo} alDecidir={alDecidir} alCerrar={cerrarDecision}
+            alVerMomento={linea.pasos.some((p) => p.obs?.id === obsDecidiendo.id && p.m.tipo === "observacion") ? () => verComoLlegaron(obsDecidiendo.id) : undefined} />
+        )}
+      </AnimatePresence>
     </main>
   );
 }
