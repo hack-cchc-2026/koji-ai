@@ -1,5 +1,8 @@
+import type { Metadata } from "next";
 import { HealthStatus } from "@/components/health-status";
 import { ListaProyectos } from "@/components/archivos/lista-proyectos";
+
+export const metadata: Metadata = { title: "Proyectos" };
 
 export default function Home() {
   return (

@@ -65,4 +65,6 @@ export interface Aplicacion {
   roles: { rol: RolAgente; criterios: number }[];
   aprobado_por: string;
   aprobado_en: string;
+  /** Claves que esta aprobación retiró respecto de la anterior del mismo proyecto (las calcula el backend al listar). */
+  retirados?: string[];
 }

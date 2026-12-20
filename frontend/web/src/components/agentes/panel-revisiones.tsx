@@ -13,6 +13,7 @@ import { boton, campo, cx, MensajeError, Tarjeta } from "@/components/ui";
 import { useProyecto } from "@/hooks/use-archivos";
 import { PildoraRevision } from "./estado";
 import { DescargaModelo3d } from "./descarga-modelo-3d";
+import { QueEsEsto } from "@/components/texto-recortable";
 
 /** En la página del proyecto: iniciar una revisión de un plano con la granja de agentes. */
 export function PanelRevisiones({ pid, planos }: { pid: string; planos: Documento[] }) {
@@ -27,6 +28,11 @@ export function PanelRevisiones({ pid, planos }: { pid: string; planos: Document
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const version = elegido || listos[0]?.ultima_version.id || "";
+  /** Nombre completo del plano elegido, para el title del select (el select lo corta con "…"). */
+  const nombreDe = (vid: string) => {
+    const d = listos.find((x) => x.ultima_version.id === vid);
+    return d ? `${d.nombre} (v${d.ultima_version.numero})` : undefined;
+  };
 
   const iniciar = async () => {
     setEnviando(true);
@@ -44,86 +50,111 @@ export function PanelRevisiones({ pid, planos }: { pid: string; planos: Document
     <Tarjeta
       titulo="Revisión con agentes"
       accion={
-        <Link href={`/proyectos/${pid}/agentes`} className="text-meta font-medium text-acento hover:underline">
+        <Link href={`/proyectos/${pid}/agentes`} className="enlace text-meta font-medium">
           Contextos
         </Link>
       }
     >
-      <div className="space-y-2 p-4">
-        <p className="text-meta text-texto-2">Cuatro especialistas revisan el plano contra las normas y tú decides sobre lo que encuentren.</p>
-        {revisiones.data?.length === 0 && <VerEjemplo pid={pid} />}
+      <div className="space-y-6 p-4">
+        <div className="space-y-2">
+          <p className="text-meta text-texto-2">Cuatro especialistas revisan el plano contra las normas. Tú decides.</p>
+          {revisiones.data?.length === 0 && <VerEjemplo pid={pid} />}
+        </div>
         {listos.length === 0 ? (
           <p className="text-cuerpo text-texto-2">Sube un plano y espera que esté listo para revisarlo.</p>
         ) : (
           <>
-            <DescargaModelo3d pid={pid} planos={listos} />
-            <select className={campo} value={version} onChange={(e) => { setElegido(e.target.value); setAnclas({}); setUnidad(""); setOtro(""); setPuntos(""); }} aria-label="Plano a revisar">
-              {listos.map((d) => (
-                <option key={d.id} value={d.ultima_version.id}>
-                  {d.nombre} (v{d.ultima_version.numero})
-                </option>
-              ))}
-            </select>
-            {listos.length > 1 && (
-              <label className="block text-meta text-texto-2">
-                Comparar con otro plano
-                <select className={campo} value={otro} onChange={e => { setOtro(e.target.value); setPuntos(""); }}>
-                  <option value="">Solo el plano principal</option>
-                  {listos.filter(d => d.ultima_version.id !== version).map(d => (
-                    <option key={d.id} value={d.ultima_version.id}>{d.nombre} (v{d.ultima_version.numero})</option>
+            <div className="space-y-3">
+              <label className="block min-w-0 space-y-1 text-meta text-texto-2">
+                <span>Plano principal</span>
+                <select className={campo} title={nombreDe(version)} value={version} onChange={(e) => { setElegido(e.target.value); setAnclas({}); setUnidad(""); setOtro(""); setPuntos(""); }} aria-label="Plano a revisar">
+                  {listos.map((d) => (
+                    <option key={d.id} value={d.ultima_version.id}>
+                      {d.nombre} (v{d.ultima_version.numero})
+                    </option>
                   ))}
                 </select>
               </label>
-            )}
-            {otro && <details className="text-meta text-texto-2">
-              <summary className="cursor-pointer">Alineación manual opcional</summary>
-              <label>Dos puntos comunes, primero en el plano principal y luego en el otro, en el mismo orden. Usa punto decimal y separa los ocho valores con espacios.
-                <input className={campo} placeholder="x1 y1 x2 y2 X1 Y1 X2 Y2" value={puntos} onChange={e=>setPuntos(e.target.value)} />
-              </label>
-            </details>}
-            <label className="block text-meta text-texto-2">
-              Unidad real del plano principal para el IFC
-              <select className={campo} value={unidad} onChange={e => setUnidad(e.target.value)}>
-                <option value="">Automática para el proyecto</option>
-                <option value="cm">Centímetros</option>
-                <option value="m">Metros</option>
-                <option value="mm">Milímetros</option>
-              </select>
-              Selecciona arquitectura como principal. El IFC del proyecto estima la unidad con los arcos de puertas y conserva la declarada si faltan datos. Cada grupo explica su alineación en Muzubi_Coordinacion. Los planos sin ajuste fiable quedan como referencias 2D independientes.
-            </label>
-            {listos.length > 1 && <details className="text-meta text-texto-2">
-              <summary className="cursor-pointer">Ajustar planos del IFC del proyecto</summary>
-              Solo si conoces dos puntos comunes. Escribe sus coordenadas en el principal y luego en cada plano, en el mismo orden. Deja en blanco para alinear automáticamente.
-              {listos.filter(d => d.ultima_version.id !== version).map(d => {
-                const vid = d.ultima_version.id;
-                return <label key={vid} className="block">{d.nombre}
-                  <input className={campo} placeholder="x1 y1 x2 y2 X1 Y1 X2 Y2" value={anclas[vid] ?? ""} onChange={e => setAnclas({...anclas,[vid]:e.target.value})} />
-                </label>;
-              })}
-            </details>}
-            <button type="button" className={boton.secundario} disabled={enviando || !version} onClick={async () => {
-              setEnviando(true);
-              setError(null);
-              try {
-                const params = new URLSearchParams({ principal: version, unidad });
-                for (const [vid, valor] of Object.entries(anclas)) {
-                  if (valor.trim()) params.set("anclas." + vid, valor.trim());
-                }
-                const res = await fetch("/api/agentes/proyectos/" + encodeURIComponent(pid) + "/proyecto.ifc?" + params);
-                if (!res.ok) throw new Error((await res.json()).error || "No se pudo generar el IFC");
-                const blob = await res.blob();
-                if (!(await blob.slice(-64).text()).includes("END-ISO-10303-21;")) throw new Error("IFC incompleto. Revisa las extracciones.");
-                const link = document.createElement("a");
-                link.href = URL.createObjectURL(blob);
-                link.download = "proyecto.ifc";
-                link.click();
-                setTimeout(() => URL.revokeObjectURL(link.href), 30000);
-              } catch (e) { setError(e); } finally { setEnviando(false); }
-            }}>Descargar referencias 2D del proyecto (IFC)</button>
-            <button className={`${boton.primario} w-full`} onClick={iniciar} disabled={enviando || !version}>
-              {enviando ? "Iniciando…" : "Iniciar revisión"}
-            </button>
-            <AntesDeRevisar pid={pid} />
+              {listos.length > 1 && (
+                <label className="block min-w-0 space-y-1 text-meta text-texto-2">
+                  <span>Comparar con otro plano</span>
+                  <select className={campo} title={nombreDe(otro) ?? "Solo el plano principal"} value={otro} onChange={e => { setOtro(e.target.value); setPuntos(""); }}>
+                    <option value="">Solo el plano principal</option>
+                    {listos.filter(d => d.ultima_version.id !== version).map(d => (
+                      <option key={d.id} value={d.ultima_version.id}>{d.nombre} (v{d.ultima_version.numero})</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {otro && <details className="text-meta text-texto-2">
+                <summary className="cursor-pointer">Alineación manual <span className="text-texto-3">(opcional)</span></summary>
+                <label className="mt-2 block space-y-1">
+                  <span className="block">Dos puntos comunes: primero en el principal, luego en el otro.</span>
+                  <span className="block text-texto-3">Punto decimal, ocho valores separados por espacios.</span>
+                  <input className={campo} placeholder="x1 y1 x2 y2 X1 Y1 X2 Y2" value={puntos} onChange={e=>setPuntos(e.target.value)} />
+                </label>
+              </details>}
+              <div className="space-y-1">
+                <label className="block min-w-0 space-y-1 text-meta text-texto-2">
+                  <span>Unidad real del plano principal</span>
+                  <select className={campo} value={unidad} onChange={e => setUnidad(e.target.value)}>
+                    <option value="">Automática para el proyecto</option>
+                    <option value="cm">Centímetros</option>
+                    <option value="m">Metros</option>
+                    <option value="mm">Milímetros</option>
+                  </select>
+                </label>
+                <QueEsEsto titulo="¿Cómo se usa en el IFC?">
+                  <ul className="list-disc space-y-1 pl-4">
+                    <li>Elige arquitectura como plano principal.</li>
+                    <li><span className="font-medium text-texto">Automática:</span> estima la unidad con los arcos de puertas; si faltan datos, conserva la declarada.</li>
+                    <li>Cada grupo explica su alineación en <span className="font-mono">Muzubi_Coordinacion</span>.</li>
+                    <li>Los planos sin ajuste fiable quedan como referencias 2D independientes.</li>
+                  </ul>
+                </QueEsEsto>
+              </div>
+            </div>
+            <div className="space-y-3">
+              <button className={`${boton.primario} w-full`} onClick={iniciar} disabled={enviando || !version}>
+                {enviando ? "Iniciando…" : "Iniciar revisión"}
+              </button>
+              <AntesDeRevisar pid={pid} />
+            </div>
+            <section className="space-y-3 border-t border-borde pt-4" aria-label="Exportar a IFC">
+              <p className="rotulo">Exportar a IFC</p>
+              <DescargaModelo3d pid={pid} planos={listos} />
+              {listos.length > 1 && <details className="text-meta text-texto-2">
+                <summary className="cursor-pointer">Ajustar planos del IFC del proyecto <span className="text-texto-3">(opcional)</span></summary>
+                <div className="mt-2 space-y-2">
+                  <p className="text-texto-3">Solo si conoces dos puntos comunes: coordenadas en el principal y luego en cada plano, en el mismo orden. En blanco se alinea solo.</p>
+                  {listos.filter(d => d.ultima_version.id !== version).map(d => {
+                    const vid = d.ultima_version.id;
+                    return <label key={vid} className="block space-y-1"><span className="block">{d.nombre}</span>
+                      <input className={campo} placeholder="x1 y1 x2 y2 X1 Y1 X2 Y2" value={anclas[vid] ?? ""} onChange={e => setAnclas({...anclas,[vid]:e.target.value})} />
+                    </label>;
+                  })}
+                </div>
+              </details>}
+              <button type="button" className={`${boton.secundario} w-full`} disabled={enviando || !version} onClick={async () => {
+                setEnviando(true);
+                setError(null);
+                try {
+                  const params = new URLSearchParams({ principal: version, unidad });
+                  for (const [vid, valor] of Object.entries(anclas)) {
+                    if (valor.trim()) params.set("anclas." + vid, valor.trim());
+                  }
+                  const res = await fetch("/api/agentes/proyectos/" + encodeURIComponent(pid) + "/proyecto.ifc?" + params);
+                  if (!res.ok) throw new Error((await res.json()).error || "No se pudo generar el IFC");
+                  const blob = await res.blob();
+                  if (!(await blob.slice(-64).text()).includes("END-ISO-10303-21;")) throw new Error("IFC incompleto. Revisa las extracciones.");
+                  const link = document.createElement("a");
+                  link.href = URL.createObjectURL(blob);
+                  link.download = "proyecto.ifc";
+                  link.click();
+                  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+                } catch (e) { setError(e); } finally { setEnviando(false); }
+              }} title="Referencias 2D de todos los planos del proyecto">Descargar referencias 2D (IFC)</button>
+            </section>
           </>
         )}
         {error != null && (
@@ -149,7 +180,7 @@ export function PanelRevisiones({ pid, planos }: { pid: string; planos: Document
 function FilaRevision({ pid, r, version }: { pid: string; r: RevisionFila; version?: number }) {
   return (
     <li>
-      <Link href={`/proyectos/${pid}/revisiones/${r.id}`} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 px-4 py-2 hover:bg-superficie-2">
+      <Link href={`/proyectos/${pid}/revisiones/${r.id}`} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 px-4 py-3 hover:bg-superficie-2">
         <span className="truncate text-cuerpo text-texto">
           {r.plano || "…"}
           {version != null && <span className="ml-1.5 font-mono text-meta text-texto-2">v{version}</span>}
@@ -222,7 +253,7 @@ export function RevisionesDelPlano({ pid, versiones, version }: { pid: string; v
 /** Entrada a la revisión de ejemplo: muestra cómo se ve una revisión sin gastar tokens. */
 export function VerEjemplo({ pid }: { pid: string }) {
   return (
-    <Link href={`/proyectos/${pid}/revisiones/ejemplo`} className="group inline-flex items-center gap-2 text-meta text-acento hover:underline">
+    <Link href={`/proyectos/${pid}/revisiones/ejemplo`} className="group inline-flex items-center gap-2 enlace text-meta">
       <svg viewBox="0 0 10 10" className="size-2.5" aria-hidden><path d="M2 1v8l7-4z" fill="currentColor" /></svg>
       Ver una revisión de ejemplo
       <span className="rotulo text-texto-3 no-underline">Ejemplo</span>
@@ -235,14 +266,19 @@ function AntesDeRevisar({ pid }: { pid: string }) {
   const { data } = useProyecto(pid);
   const normas = data?.documentos.filter((d) => d.tipo === "norma") ?? [];
   return (
-    <p className="text-meta text-texto-2">
-      4 especialistas y un orquestador · contra{" "}
-      {normas.length === 0 ? (
-        <span className="text-aviso">ninguna norma del proyecto (solo normas generales)</span>
-      ) : (
-        <span className="text-texto">{normas.map((n) => `${n.nombre} v${n.ultima_version.numero}`).join(", ")}</span>
-      )}{" "}
-      · unos minutos · la puedes detener cuando quieras.
-    </p>
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-meta">
+      <dt className="text-texto-3">Revisan</dt>
+      <dd className="text-texto-2">4 especialistas y un orquestador</dd>
+      <dt className="text-texto-3">Normas</dt>
+      <dd>
+        {normas.length === 0 ? (
+          <span className="text-aviso">Ninguna del proyecto (solo generales)</span>
+        ) : (
+          <span className="text-texto">{normas.map((n) => `${n.nombre} v${n.ultima_version.numero}`).join(", ")}</span>
+        )}
+      </dd>
+      <dt className="text-texto-3">Tiempo</dt>
+      <dd className="text-texto-2">Unos minutos · la puedes detener cuando quieras</dd>
+    </dl>
   );
 }

@@ -96,6 +96,8 @@ export class RegistroDecisiones {
     if (f.disciplina) { donde.push("EXISTS (SELECT 1 FROM json_each(d.disciplinas) WHERE value = ?)"); valores.push(f.disciplina); }
     if (f.handle) { donde.push("EXISTS (SELECT 1 FROM json_each(d.handles) WHERE value = ?)"); valores.push(f.handle); }
     if (!f.incluir_reemplazadas) donde.push("NOT EXISTS (SELECT 1 FROM decisiones r WHERE r.reemplaza = d.id)");
+    // Una reapertura desde la web (koji-ai-agentes) es una fila que deja la observación sin decisión vigente.
+    if (!f.incluir_reemplazadas) { donde.push("d.decision <> ?"); valores.push("(reabierta: sin decisión vigente)"); }
     const { results } = await this.base()
       .prepare(`${SELECT} WHERE ${donde.join(" AND ")} ORDER BY d.decidido_en DESC, d.rowid DESC`)
       .bind(...valores)

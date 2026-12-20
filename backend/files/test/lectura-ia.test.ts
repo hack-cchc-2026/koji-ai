@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { extraerJson, leerConIA, normalizarLectura, promptLectura } from "../src/lectura-ia";
+import { avisoSinIA, extraerJson, leerConIA, normalizarLectura, promptLectura } from "../src/lectura-ia";
 import type { PlanoExtraccion } from "../src/tipos";
 
 const x = {
@@ -70,5 +70,15 @@ describe("leerConIA", () => {
   });
   it("extraerJson devuelve null si no hay JSON", () => {
     expect(extraerJson("sin json")).toBeNull();
+  });
+});
+
+describe("avisoSinIA", () => {
+  it("dice en español que la IA no respondió a tiempo", () => {
+    const e = new DOMException("The operation was aborted due to timeout", "TimeoutError");
+    expect(avisoSinIA(e)).toBe("La clasificación con IA no respondió a tiempo; se usaron los nombres de capa. Puedes reprocesar el plano.");
+  });
+  it("y que falló si el error es otro", () => {
+    expect(avisoSinIA(new Error("401"))).toBe("La clasificación con IA falló; se usaron los nombres de capa. Puedes reprocesar el plano.");
   });
 });

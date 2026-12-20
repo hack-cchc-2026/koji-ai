@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aplicarSugerencias, decisionDesdeObservacion, decisionesDeRevision, decisionesMd, type Decision, type DecisionLeida } from "../src/decisiones";
+import { aplicarSugerencias, decisionDesdeObservacion, decisionesDeRevision, decisionesMd, REABIERTA, vigenteDeObservacion, type Decision, type DecisionLeida } from "../src/decisiones";
 import { obs } from "./fixtures";
 
 const dec = (d: Partial<Decision> & Pick<Decision, "id">): Decision => ({
@@ -97,5 +97,30 @@ describe("decisionesDeRevision", () => {
 
   it("omite observaciones cuya decisión no está en el registro", () => {
     expect(decisionesDeRevision([{ id: "san-1", decision: "cesion-electrico-gas" }], [])).toEqual([]);
+  });
+});
+
+describe("reabrir una decisión", () => {
+  const leida = (id: string, extra: Partial<DecisionLeida> = {}): DecisionLeida => ({
+    id, decision: `Queda ${id}`, motivo: "Porque sí", decidido_por: "ana@obra.cl", decidido_en: "t", ...extra,
+  });
+  const historial = [leida("dec-1", { reemplazada_por: "dec-2" }), leida("dec-2", { decision: REABIERTA })];
+
+  it("la observación reabierta vuelve a estar sin decidir, aunque el historial siga en el registro", () => {
+    expect(decisionesDeRevision([{ id: "san-1", decision: "dec-1" }], historial)).toEqual([]);
+    expect(vigenteDeObservacion({ id: "san-1", decision: "dec-1" }, historial)).toBeNull();
+  });
+
+  it("una decisión nueva que reemplaza a la reapertura vuelve a quedar vigente", () => {
+    const r = decisionesDeRevision([{ id: "san-1", decision: "dec-3" }], [
+      leida("dec-1", { reemplazada_por: "dec-2" }), leida("dec-2", { decision: REABIERTA, reemplazada_por: "dec-3" }), leida("dec-3"),
+    ]);
+    expect(r.map((d) => d.id)).toEqual(["dec-3"]);
+    expect(vigenteDeObservacion({ id: "san-1", decision: "dec-1" }, [leida("dec-1")])?.id).toBe("dec-1");
+  });
+
+  it("las reaperturas no llegan a los especialistas ni al coordinador", () => {
+    expect(decisionesMd([dec({ id: "dec-2", decision: REABIERTA, disciplinas: ["gas"] })])).toBe("");
+    expect(decisionesMd([dec({ id: "dec-2", decision: REABIERTA }), dec({ id: "dec-3" })])).toContain("- dec-3:");
   });
 });
