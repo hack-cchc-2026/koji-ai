@@ -11,6 +11,7 @@ import { SEVERIDAD } from "./estado";
 import { POSTURA } from "./mesa-revision";
 import { ResumenDecision, SelloDecision } from "./decision";
 import { describirId, especialidadDeId } from "./disciplinas";
+import { estructurarConclusion, type LineaConclusion } from "./conclusion-estructurada";
 import { IconoEspecialidad } from "./icono-especialidad";
 import { chipFiltro, exportarCsv, SinContraste, TINTA_POSTURA, Traza } from "./observaciones";
 import type { HastaAhora, Linea } from "./reproduccion";
@@ -129,6 +130,48 @@ function ParrafoResumen({ texto }: { texto: string }) {
   );
 }
 
+/** La cifra de graves en coral: el único acento del titular. */
+function ConGraves({ texto }: { texto: string }) {
+  const partes = texto.split(/(\d+\s+graves?)/);
+  return <>{partes.map((p, i) => (i % 2 ? <span key={i} className="text-peligro">{p}</span> : <EnLinea key={i} texto={p} />))}</>;
+}
+
+const ROTULO_LINEA = "rotulo sm:pt-[0.3rem]";
+
+/** Una línea con rótulo: el rótulo en su columna fija a la izquierda, el texto a la derecha. */
+function LineaConRotulo({ l }: { l: Exclude<LineaConclusion, { tipo: "titular" }> }) {
+  const rotulo = l.tipo === "urgente" ? <span className="text-peligro">Urgente</span>
+    : l.tipo === "propuesta" ? <span className="inline-flex items-center gap-1.5"><IconoEspecialidad esp={l.rol} />Propuesta ({NOMBRE[l.rol]})</span>
+    : l.tipo === "ademas" ? "Además" : null;
+  return (
+    <div className="grid gap-x-4 gap-y-1 sm:grid-cols-[10.5rem_minmax(0,1fr)]">
+      <span className={cx(ROTULO_LINEA, !rotulo && "hidden sm:block")}>{rotulo}</span>
+      <p className="text-cuerpo text-texto-2">
+        {l.tipo === "urgente" && <span className="font-semibold text-texto">{l.tema}{l.texto && ":"}</span>}
+        {l.tipo === "urgente" && l.texto && " "}
+        <EnLinea texto={l.texto} />
+      </p>
+    </div>
+  );
+}
+
+/** El resumen partido en líneas: titular con la cifra de graves y, debajo, urgente, propuesta y además. */
+function ResumenEstructurado({ lineas }: { lineas: LineaConclusion[] }) {
+  return (
+    <div className="space-y-3">
+      {lineas.map((l, i) => l.tipo === "titular"
+        ? <p key={i} className="text-titulo-s font-semibold text-texto"><ConGraves texto={l.texto} /></p>
+        : <LineaConRotulo key={i} l={l} />)}
+    </div>
+  );
+}
+
+/** El primer párrafo: en líneas con rótulo si las reglas lo reconocen; si no, como párrafo. */
+function PrimerParrafo({ texto }: { texto: string }) {
+  const lineas = estructurarConclusion(texto);
+  return lineas ? <ResumenEstructurado lineas={lineas} /> : <ParrafoResumen texto={texto} />;
+}
+
 /** Un punto de la conclusión: número, título, dos líneas de cuerpo con "ver más" y los IDs. */
 function ItemConclusion({ texto, numero, primera, obs, alVer }: {
   texto: string; numero: number | null; primera: boolean; obs: Map<string, Observacion>; alVer?: (id: string) => void;
@@ -208,7 +251,7 @@ export function Conclusion({ ahora, rev, alVer }: { ahora: HastaAhora; rev: Revi
             const limpio = sinCodigo(g.texto).replace(/\*\*([A-Za-z]{2,4}-\d+)\*\*/g, "$1");
             return (
               <div key={i} className="space-y-2">
-                {i === 0 ? <ParrafoResumen texto={limpio} /> : <p className="text-cuerpo text-texto-2"><EnLinea texto={limpio} /></p>}
+                {i === 0 ? <PrimerParrafo texto={limpio} /> : <p className="text-cuerpo text-texto-2"><EnLinea texto={limpio} /></p>}
                 <ChipsIds lista={citadas} obs={obs} alVer={alVer} />
               </div>
             );
