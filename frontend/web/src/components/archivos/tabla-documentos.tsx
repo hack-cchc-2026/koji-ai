@@ -59,7 +59,8 @@ export function TablaDocumentos({
                     {d.alcance && <Insignia>{d.alcance === "general" ? "General" : "Local"}</Insignia>}
                     {v.conflicto && <Insignia tono="ambar">Conflicto</Insignia>}
                   </div>
-                  {v.mensaje && <p className="truncate text-meta text-texto-2">{v.mensaje}</p>}
+                  {/* «Versión N» es el mensaje por defecto y ya está en la columna Versión. */}
+                  {v.mensaje && !/^versi[oó]n \d+$/i.test(v.mensaje.trim()) && <p className="truncate text-meta text-texto-2">{v.mensaje}</p>}
                 </td>
                 <td className="px-3 py-2.5">
                   <span className="font-mono text-meta font-medium text-texto" title={`Versión ${v.numero}`}>

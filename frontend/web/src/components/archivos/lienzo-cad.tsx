@@ -65,7 +65,7 @@ interface Props {
   capa?: (aPantalla: (x: number, y: number) => [number, number], tam: { w: number; h: number }) => ReactNode;
   /** Solo el dibujo, sin herramientas, barra de estado, panel ni mapa (vista chica). */
   compacto?: boolean;
-  /** El mapa del plano parte abierto (por defecto) o cerrado. */
+  /** El mapa del plano parte abierto o cerrado (por defecto, para no tapar el encuadre inicial). */
   mapaAbierto?: boolean;
   /**
    * Zona del lienzo tapada por un panel fijo (en píxeles, medida desde la esquina inferior izquierda).
@@ -93,14 +93,19 @@ export function colorAci(i: number | null | undefined): string {
 }
 
 // ---------- Geometría ----------
-function cajaRobusta(es: EntidadPlano[]): Caja | null {
+/**
+ * Caja del dibujo sin puntos sueltos lejanos: toma los centros entre el percentil 2 y el 98 y les
+ * suma un margen (fracción del rango). Para encuadrar basta un margen chico; el índice de búsqueda
+ * usa uno amplio para que lo que queda en el borde siga pudiendo elegirse.
+ */
+function cajaRobusta(es: EntidadPlano[], margen = 0.08): Caja | null {
   const cs = es.map((e) => e.b).filter((b): b is Caja => !!b);
   if (!cs.length) return null;
   const rango = (v: number[]): [number, number] => {
     v.sort((a, b) => a - b);
     const lo = v[Math.floor(v.length * 0.02)];
     const hi = v[Math.max(0, Math.ceil(v.length * 0.98) - 1)];
-    const extra = Math.max(hi - lo, 1e-9) * 0.5;
+    const extra = Math.max(hi - lo, 1e-9) * margen;
     return [lo - extra, hi + extra];
   };
   const [x0, x1] = rango(cs.map((b) => (b[0] + b[2]) / 2));
@@ -400,7 +405,7 @@ const SOBRE_LIENZO = "[data-sobre-lienzo], button, a, input";
 const esInterfaz = (t: EventTarget | null) => t instanceof Element && !!t.closest(SOBRE_LIENZO);
 
 export function LienzoCad({
-  entidades, capas, estiloDe, estilosOcultos = [], recintos = [], unidades, titulo, zonas = [], elegida = null, alElegir, alto = "h-[72vh] min-h-[480px]", capasAbiertas = true, choques, cargandoChoques = false, totalChoques, choquesPorNivel, capa, compacto = false, mapaAbierto = true, reserva,
+  entidades, capas, estiloDe, estilosOcultos = [], recintos = [], unidades, titulo, zonas = [], elegida = null, alElegir, alto = "h-[calc(100dvh-17rem)] min-h-[440px]", capasAbiertas = true, choques, cargandoChoques = false, totalChoques, choquesPorNivel, capa, compacto = false, mapaAbierto = false, reserva,
 }: Props) {
   const marco = useRef<HTMLDivElement>(null);
   const lienzo = useRef<HTMLCanvasElement>(null);
@@ -460,7 +465,8 @@ export function LienzoCad({
     }
     return [...m.values()];
   }, [entidades, estilo]);
-  const buscar = useMemo(() => (caja ? indice(entidades, caja) : null), [entidades, caja]);
+  const cajaIndice = useMemo(() => cajaRobusta(entidades, 0.5), [entidades]);
+  const buscar = useMemo(() => (cajaIndice ? indice(entidades, cajaIndice) : null), [entidades, cajaIndice]);
   const porHandle = useMemo(() => {
     const m = new Map<string, number>();
     entidades.forEach((e, i) => m.set(e.h, i));
