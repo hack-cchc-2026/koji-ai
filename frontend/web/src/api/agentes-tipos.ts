@@ -37,10 +37,14 @@ export type DibujoV2 =
   | { k: "mover"; x0: number; y0: number; x: number; y: number; rotulo: string };
 export interface PasoV2 {
   id: string; x: number; y: number; severidad: Severidad;
+  /** Los planes anteriores a la mezcla no lo traen: eran todos de decisiones o todos de sugerencias. */
+  origen?: FuenteV2;
   accion: string; capa: string; aplicado: boolean; motivo: string | null; dibujo: DibujoV2; porque: string | null;
 }
 /** De dónde salen las órdenes del plan: decisiones del coordinador o, sin ninguna, sugerencias de los agentes. */
-export type OrigenV2 = "decisiones" | "sugerencias";
+export type OrigenV2 = "decisiones" | "sugerencias" | "mixto";
+/** De dónde sale un paso: la decisión del coordinador o, sin decisión, la sugerencia de los agentes. */
+export type FuenteV2 = "decision" | "sugerencia";
 export interface PlanV2 { n: number; origen: OrigenV2; fecha: string; usuario: string; modelo: string; tokens: number; pasos: PasoV2[] }
 
 export interface Revision {
