@@ -75,13 +75,14 @@ it("separa cambios de estado, motivo, solape, geometría, origen o puertos", () 
     expect(agruparPatrones([caso(0), b]).resumen.casos).toBe(2);
   }
 });
-it("conserva conexiones y falsos positivos fuera del total de casos abiertos", () => {
+it("solo excluye conexiones compatibles y mantiene abiertos los falsos positivos probables", () => {
   const a = caso(0),
     b = caso(1);
   a.estado = "Conexión directa";
+  a.a.clase = "IFCPIPEFITTING";
   b.estado = "Falso positivo probable";
   const r = agruparPatrones([a, b]);
   expect(r.pares).toHaveLength(2);
-  expect(r.resumen.abiertos).toBe(0);
-  expect(r.resumen.casos).toBe(0);
+  expect(r.resumen.abiertos).toBe(1);
+  expect(r.resumen.casos).toBe(1);
 });

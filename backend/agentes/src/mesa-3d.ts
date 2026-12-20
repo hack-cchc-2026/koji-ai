@@ -1,8 +1,8 @@
-import { categoria, paraMesa } from "../../../frontend/web/src/lib/control-3d";
+import { categoria, paraMesa, prioritario, type controlInterno } from "../../../frontend/web/src/lib/control-3d";
 import type { Observacion, Revision } from "./tipos";
 import type { Resultado } from "../../../frontend/web/src/lib/clasificar-3d";
 import { ErrorPlanoIfc } from "./ifc";
-import { ROLES } from "./config";
+import { LIMITES, ROLES } from "./config";
 
 export function revisionGeometrica(
   proyecto: string,
@@ -10,11 +10,10 @@ export function revisionGeometrica(
   modelo: NonNullable<Revision["modelo3d"]>,
   unidad: string | undefined,
   resultados: Resultado[],
+  control: ReturnType<typeof controlInterno> = { pendientes: [], avisos: [] },
 ): Revision {
-  const probables = resultados.filter(paraMesa);
-  if (!probables.length) throw new ErrorPlanoIfc("No hay conflictos probables para la mesa.");
-  if (probables.length > 250) throw new ErrorPlanoIfc("Más de 250 conflictos probables. Revisa por sectores.");
-  const observaciones = probables.map(({ a, b, posicion, motivo, regla }, i): Observacion => {
+  const abiertos = resultados.filter(paraMesa);
+  const observaciones = abiertos.map(({ a, b, posicion, motivo, regla }, i): Observacion => {
     if (!posicion || !posicion.every(Number.isFinite))
       throw new ErrorPlanoIfc("Falta la posición IFC de una observación.");
     return {
@@ -25,17 +24,26 @@ export function revisionGeometrica(
         ? "sanitario"
         : "arquitecto",
       ronda: 1,
-      categoria3d: categoria(probables[i]),
+      categoria3d: categoria(abiertos[i]),
       titulo:
-        (categoria(probables[i]) === "Conflictos 3D" ? "Conflicto 3D" : "Requiere verificación") +
+        (categoria(abiertos[i]) === "Conflictos 3D"
+          ? "Conflicto 3D"
+          : prioritario(abiertos[i])
+            ? "Prioritario · verificar elevación"
+            : "Requiere verificación") +
+        " · " +
+        regla +
         " · " +
         a.capa +
         " / " +
         b.capa,
       detalle: [
+        abiertos[i].soloPlanta
+          ? "Solo proyección en planta."
+          : "Solape del modelo de " + abiertos[i].mm.toFixed(1) + " mm.",
         motivo,
-        a.doc.nombre + " · " + a.h,
-        b.doc.nombre + " · " + b.h,
+        a.doc.nombre + " · " + a.h + " · nivel " + (a.nivel + 1) + ". " + a.criterio,
+        b.doc.nombre + " · " + b.h + " · nivel " + (b.nivel + 1) + ". " + b.criterio,
         "Regla " + regla + ". Verificar cotas y geometría estimada.",
       ].join(" "),
       severidad: "media",
@@ -46,6 +54,34 @@ export function revisionGeometrica(
       elementos: [a, b].map((p) => ({ guid: p.guid, clase: p.clase, handle: p.h })),
     };
   });
+  for (const p of control.pendientes) {
+    if (p.categoria === "Descartados") continue;
+    const { a, b, punto } = p.grupo;
+    observaciones.push({
+      id: "cad-" + (observaciones.length + 1),
+      rol: [a, b].some((l) => l.disciplina === "sanitaria") ? "sanitario" : "arquitecto",
+      ronda: 1,
+      categoria3d: "Requieren verificación",
+      titulo: "Control CAD · " + a.capa + " / " + b.capa,
+      detalle: [
+        p.motivo,
+        p.archivo,
+        p.version,
+        "Referencias CAD",
+        a.handles.join(", "),
+        "/",
+        b.handles.join(", "),
+        "Punto en coordenadas del dibujo",
+        punto.join(", "),
+      ].join(" "),
+      severidad: "media",
+      norma: null,
+      ubicacion: null,
+      respuestas: [],
+    });
+  }
+  if (!observaciones.length)
+    throw new ErrorPlanoIfc("No hay hallazgos abiertos para la mesa. " + control.avisos.join(" "));
   const ahora = new Date().toISOString();
   const conflictos = observaciones.filter((o) => o.categoria3d === "Conflictos 3D").length;
   const resumen =
@@ -53,7 +89,8 @@ export function revisionGeometrica(
     conflictos +
     " conflictos 3D y " +
     (observaciones.length - conflictos) +
-    " solapes por verificar. Los candidatos en planta quedan pendientes de cotas. Sin validación normativa.";
+    " hallazgos por verificar. Inventario preliminar. Consulta a los especialistas por hallazgo antes de decidir. " +
+    control.avisos.join(" ");
   return {
     id: "rev-" + crypto.randomUUID(),
     proyecto_id: proyecto,
@@ -68,7 +105,7 @@ export function revisionGeometrica(
     max_rondas: 1,
     agentes: ROLES.map((rol) => ({
       rol,
-      estado: observaciones.some((o) => o.rol === rol) ? "entregó" : "esperando",
+      estado: "esperando",
       llamadas: 0,
       tokens: 0,
     })),
@@ -76,10 +113,10 @@ export function revisionGeometrica(
       ...observaciones.map((o, i) => ({
         n: i + 1,
         t: ahora,
-        de: o.rol,
+        de: "orquestador" as const,
         para: "todos" as const,
         tipo: "observacion" as const,
-        texto: o.titulo + " · " + o.detalle,
+        texto: o.titulo,
         ref: o.id,
       })),
       {
@@ -95,7 +132,7 @@ export function revisionGeometrica(
     observaciones,
     resumen,
     tokens: 0,
-    max_tokens: 0,
+    max_tokens: LIMITES.max_tokens_revision,
     creado_por: usuario,
     iniciado_en: ahora,
     terminado_en: ahora,

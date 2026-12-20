@@ -23,7 +23,8 @@ import { ErrorAplicacion, guardarAplicacion, listarAplicaciones, planAplicacion 
 import { generarContexto, guardarContexto, leerContexto, listarContextos } from "./contextos";
 import { DISCIPLINA_DE_ROL, decisionDesdeObservacion, ErrorDecision, RegistroDecisiones, type CuerpoDecision } from "./decisiones";
 import { RegistroEstudios } from "../../mcp/src/estudios";
-import { leerExtraccion, leerProyecto, leerVersion, planoParaRol } from "./expediente";
+import { controlInterno } from "../../../frontend/web/src/lib/control-3d";
+import { leerControlCAD, leerExtraccion, leerProyecto, leerVersion, planoParaRol } from "./expediente";
 import { proyectoIfc } from "./proyecto-ifc";
 import { analizarSolidos, revisarPatrones } from "./patrones-3d";
 import { revisionGeometrica } from "./mesa-3d";
@@ -116,8 +117,13 @@ async function manejar(req: Request, env: Env): Promise<Response> {
       : proyectoIfc(id, proyecto.nombre, docs, leer, unidad, anclas);
     if (b === "patrones-3d.json") return json({ proyecto: id, versiones: seleccion, ...await revisarPatrones(partesIfc) });
     if (mesa) {
-      const { resultados } = await analizarSolidos(partesIfc);
-      const rev = revisionGeometrica(id, usuario, { docs: seleccion, altura: altura ? Number(altura) : undefined, anclas: Object.fromEntries(anclas) }, unidad, resultados);
+      const { piezas, resultados } = await analizarSolidos(partesIfc);
+      const fuentes = await Promise.all(seleccion.map(async ({id,nombre})=>{
+        const datos = await leerControlCAD(env.FILES,id).catch(()=>undefined);
+        return {id,nombre,datos:datos && Array.isArray(datos.grupos)?datos:undefined};
+      }));
+      const control=controlInterno(piezas,resultados,fuentes);
+      const rev = revisionGeometrica(id, usuario, { docs: seleccion, altura: altura ? Number(altura) : undefined, anclas: Object.fromEntries(anclas) }, unidad, resultados, control);
       await (await orquestador(env, rev.id)).registrarModelo(rev);
       await env.DB.prepare("INSERT INTO revisiones (id, proyecto_id, version_id, plano, estado, creado_por, creado_en, terminado_en, n_observaciones, tokens) VALUES (?, ?, ?, ?, 'terminada', ?, ?, ?, ?, 0)")
         .bind(rev.id, id, rev.version_id, rev.plano, usuario, rev.iniciado_en, rev.terminado_en, rev.observaciones.length).run();
@@ -228,6 +234,14 @@ async function manejar(req: Request, env: Env): Promise<Response> {
     if (m === "GET" && b === "material") return json(await orq.materialPlano());
     if (m === "GET" && !b) return json(await orq.ver());
     if (m === "POST" && b === "detener") return json(await orq.detener());
+    if (m === "POST" && b === "consultar-3d" && !c) {
+      if (!usuario) throw new ErrorHttp(401,"La consulta requiere sesión.");
+      const {observacion}=await cuerpo<{observacion?:string}>(req);
+      if(typeof observacion!=="string" || !observacion) throw new ErrorHttp(400,"Selecciona un hallazgo.");
+      const resultado = await orq.consultarModelo(observacion);
+      if(typeof resultado==="string") throw new ErrorHttp(409,resultado);
+      return json(resultado);
+    }
     if (m === "POST" && b === "decisiones") {
       const c = await cuerpo<Partial<CuerpoDecision>>(req);
       const texto = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);

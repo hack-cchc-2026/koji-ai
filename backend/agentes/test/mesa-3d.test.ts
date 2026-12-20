@@ -7,7 +7,7 @@ vi.mock("agents", () => ({ getAgentByName: () => ({ registrarModelo: mock.guarda
 vi.mock("../src/agentes/especialista", () => ({ EspecialistaAgent: class {} }));
 vi.mock("../src/agentes/orquestador", () => ({ OrquestadorAgent: class {} }));
 
-it("lleva solo probables a la mesa y sirve el IFC de las mismas versiones con ambos GUID", async () => {
+it("lleva también encuentros e incertidumbres a la mesa y sirve el IFC de las mismas versiones con ambos GUID", async () => {
   const linea = (c: string, h: string, p: number[]) => ({
     c,
     h,
@@ -57,10 +57,13 @@ it("lleva solo probables a la mesa y sirve el IFC de las mismas versiones con am
     ["b", "c", "d"].map((v) => "&anclas." + v + "=0+0+2000+0+0+0+2000+0").join("");
   const pedir = (recurso: string, method = "GET") =>
     worker.fetch(new Request("https://test/api/agentes/" + recurso, { method }), env);
+  expect((await pedir("revisiones/test/consultar-3d","POST")).status).toBe(401);
   const r = await pedir("proyectos/demo/revisiones-3d?" + query, "POST");
   expect(r.status).toBe(201);
   const rev = (await r.json()) as Revision;
-  expect(rev.observaciones).toHaveLength(3);
+  expect(rev.observaciones).toHaveLength(12);
+  expect(rev.agentes.every(a=>a.estado==="esperando" && !a.llamadas)).toBe(true);
+  expect(rev.observaciones.every(o=>!o.decision && !o.respuestas.length)).toBe(true);
   expect(mock.guardar).toHaveBeenCalledOnce();
   mock.ver.mockResolvedValue(rev);
   const ifc = await (await pedir("revisiones/" + rev.id + "/revision.ifc")).text();
@@ -71,6 +74,6 @@ it("lleva solo probables a la mesa y sirve el IFC de las mismas versiones con am
     expect(o.elementos).toHaveLength(2);
     for (const e of o.elementos!) expect(ifc).toContain(e.guid);
   }
-  expect(rev.observaciones.map((o) => o.posicion![2]).sort()).toEqual([0.3, 0.4, 0.55]);
-  expect(rev.observaciones.flatMap((o) => o.elementos!.map((e) => e.handle))).not.toContain("alc");
+  expect(rev.observaciones.map((o) => o.posicion![2]).sort()).toEqual(expect.arrayContaining([0.3, 0.4, 0.55]));
+  expect(rev.observaciones.flatMap((o) => o.elementos!.map((e) => e.handle))).toContain("alc");
 });
