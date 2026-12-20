@@ -5,7 +5,7 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { type KeyboardEvent as EventoTecla, type MouseEvent as EventoRaton, type PointerEvent as EventoPuntero, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
-import { detenerRevision, enCurso, NOMBRE, urlIfc } from "@/api/agentes";
+import { detenerRevision, enCurso, NOMBRE, ROLES, urlIfc } from "@/api/agentes";
 import type { Autor, Revision, Rol } from "@/api/agentes-tipos";
 import type { Documento, PlanoExtraccion } from "@/api/archivos-tipos";
 import { useContextos, useRevision } from "@/hooks/use-agentes";
@@ -25,7 +25,8 @@ import { HojaDecision } from "./decision";
 import { Conclusion, InformeDetalle } from "./informe";
 import { ChipsLectura, TextoLectura } from "./lectura";
 import { TarjetaObservacion } from "./observaciones";
-import { armarLinea, hastaAhora, ORDEN_GRAVEDAD } from "./reproduccion";
+import { capasDeRol } from "./disciplinas";
+import { activos, armarLinea, hastaAhora, llegada, ORDEN_GRAVEDAD, ubicarObs } from "./reproduccion";
 
 /**
  * Mientras el modelo 3D no esté probado de punta a punta, es una vista opcional (última pestaña, "beta").
@@ -191,6 +192,13 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
   const escena = useRef<HTMLDivElement>(null);
   const { data: contextos } = useContextos(ejemplo ? null : pid);
   const gris = useCallback(() => ({ id: "base", color: "var(--color-texto-3)" }), []);
+  // Mientras un especialista trabaja, sus capas se prenden en su color sobre el gris. Solo cambia
+  // cuando cambia quién está activo (no en cada cuadro), así el plano no se redibuja de más.
+  const claveActivos = activos(ROLES, r.t, linea, rev).join(",");
+  const resaltes = useMemo(
+    () => (ex && claveActivos ? (claveActivos.split(",") as Rol[]).map((rol) => ({ capas: capasDeRol(ex, rol), color: TINTA[rol] })) : undefined),
+    [ex, claveActivos],
+  );
 
   // Esc cierra lo último que se abrió: el texto de un especialista, la tarjeta de contexto o la observación elegida.
   // (El panel de decisión atiende su propio Esc antes que la página.)
@@ -252,7 +260,7 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
       const paso = linea.pasos.find((p) => p.obs?.id === obs && p.m.tipo === "observacion");
       setElegida(obs);
       setPestana("observaciones");
-      if (paso) r.ir(paso.t + 1.2);
+      if (paso) r.ir(llegada(linea, linea.pasos.indexOf(paso)));
       return;
     }
     r.ir(0);
@@ -507,13 +515,14 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
                 estiloDe={gris}
                 recintos={ex.recintos}
                 unidades={unidadesReales(ex)}
-                titulo="Plano · gris base · agentes en color"
+                titulo="Plano · gris base · en color, las capas de quien trabaja"
                 capasAbiertas={false}
                 alto="h-full border-0"
                 compacto={grande === "mesa"}
                 mapaAbierto={false}
                 capa={capa}
                 reserva={grande === "plano" ? RESERVA_MESA : undefined}
+                resaltes={resaltes}
               />
             </motion.div>
           )}
@@ -620,7 +629,8 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
               <ul className="divide-y divide-borde">
                 {visibles.map((o) => (
                   <TarjetaObservacion key={o.id} rev={rev} o={o} activa={elegida === o.id} t={r.t} linea={linea} alElegir={() => setElegida(elegida === o.id ? null : o.id)}
-                    pid={pid} alConsultar={alDecidir} alDecidir={(desde) => abrirDecision(o.id, desde)} plano={nombrePlano} alIr={irAlMomento} />
+                    pid={pid} alConsultar={alDecidir} alDecidir={(desde) => abrirDecision(o.id, desde)} plano={nombrePlano} alIr={irAlMomento}
+                    ubicada={ex ? ubicarObs(o, ex) : undefined} />
                 ))}
               </ul>
             )}
@@ -629,8 +639,8 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
         </aside>
       </div>
 
-      <div title="Tiempo comprimido: cada mensaje ocupa lo mismo, en el orden real. Espacio reproduce o pausa · flechas avanzan de mensaje en mensaje · clic en un mensaje para ir a ese momento.">
-        <LineaTiempo linea={linea} r={{ ...r, jugar: reproducir }} vivo={vivo} />
+      <div title="Tiempo comprimido: avanza de mensaje en mensaje, en el orden real, y la revisión completa dura entre 60 y 90 s a 1×. Espacio reproduce o pausa · flechas avanzan de mensaje en mensaje · Fin va al final · clic en un mensaje para ir a ese momento.">
+        <LineaTiempo linea={linea} r={{ ...r, jugar: reproducir }} vivo={vivo} en3d={grande === "modelo"} />
       </div>
         </div>
 

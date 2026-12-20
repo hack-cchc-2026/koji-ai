@@ -72,6 +72,11 @@ interface Props {
    * Al encuadrar, el dibujo se ajusta al espacio libre: el panel no se mueve, el plano le deja lugar.
    */
   reserva?: { izquierda: number; abajo: number; ancho: number; alto: number };
+  /**
+   * Capas que se repintan encima con otro color y opacidad moderada (p. ej. las de la disciplina
+   * de un agente que está trabajando). Pásalo memorizado: cada cambio redibuja el plano.
+   */
+  resaltes?: { capas: ReadonlySet<string>; color: string }[];
 }
 
 // ---------- Colores ACI (AutoCAD Color Index) ----------
@@ -405,7 +410,7 @@ const SOBRE_LIENZO = "[data-sobre-lienzo], button, a, input";
 const esInterfaz = (t: EventTarget | null) => t instanceof Element && !!t.closest(SOBRE_LIENZO);
 
 export function LienzoCad({
-  entidades, capas, estiloDe, estilosOcultos = [], recintos = [], unidades, titulo, zonas = [], elegida = null, alElegir, alto = "h-[calc(100dvh-17rem)] min-h-[440px]", capasAbiertas = true, choques, cargandoChoques = false, totalChoques, choquesPorNivel, capa, compacto = false, mapaAbierto = false, reserva,
+  entidades, capas, estiloDe, estilosOcultos = [], recintos = [], unidades, titulo, zonas = [], elegida = null, alElegir, alto = "h-[calc(100dvh-17rem)] min-h-[440px]", capasAbiertas = true, choques, cargandoChoques = false, totalChoques, choquesPorNivel, capa, compacto = false, mapaAbierto = false, reserva, resaltes,
 }: Props) {
   const marco = useRef<HTMLDivElement>(null);
   const lienzo = useRef<HTMLCanvasElement>(null);
@@ -600,6 +605,18 @@ export function LienzoCad({
     }
     ctx.setLineDash([]);
 
+    // Capas resaltadas: encima del gris, con el color pedido y opacidad moderada.
+    if (resaltes?.length) {
+      mundo();
+      ctx.globalAlpha = 0.55;
+      ctx.lineWidth = 1.5 / vista.s;
+      for (const r of resaltes) {
+        ctx.strokeStyle = resolver(r.color);
+        for (const l of lotes) if (r.capas.has(l.capa) && !apagadas.has(l.capa) && !ocultosEst.has(l.est.id)) ctx.stroke(l.path);
+      }
+      ctx.globalAlpha = 1;
+    }
+
     // Textos: solo los que se leen (≥ 5 px), como hace CAD al alejarse.
     if (textos) {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -691,7 +708,7 @@ export function LienzoCad({
       }
       ctx.textAlign = "start";
     }
-  }, [lotes, vista, tam, apagadas, ocultosEst, textos, sobre, elegidaEnt, verRecintos, recintos, entidades, unidades, visiblesChoque, choqueSel, choques, porHandle]);
+  }, [lotes, vista, tam, apagadas, ocultosEst, textos, sobre, elegidaEnt, verRecintos, recintos, entidades, unidades, visiblesChoque, choqueSel, choques, porHandle, resaltes]);
 
   // ---- interacción ----
   const cercana = useCallback(

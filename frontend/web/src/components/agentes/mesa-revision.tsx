@@ -10,7 +10,7 @@ import { cx } from "@/components/ui";
 import { numero } from "@/lib/formato";
 import { curva, DUR, EASE, movimientoReducido } from "@/lib/movimiento";
 import { type Caja, chocan, colocar, type Pieza } from "./colocar-rotulos";
-import { destinos, estado, type Linea, PASO, posicion, ubicar, VIAJE, VUELO } from "./reproduccion";
+import { destinos, estado, type Linea, llegada, posicion, ubicar, ubicarObs, VIAJE, VIVO, VUELO } from "./reproduccion";
 
 /**
  * La revisión como escena: la mesa (quién habla con quién), los agentes sobre el plano, el hilo y
@@ -240,7 +240,8 @@ const LETRA = 7.4;
 const ALTO_ROTULO = 26;
 /** Caja del rótulo: cuadrado de 8 + 6 de separación + 16 de relleno + 2 de borde. */
 const anchoRotulo = (texto: string) => texto.length * LETRA + 32;
-const anchoPin = (i: number) => Math.max(24, String(i).length * 8 + 12);
+/** Ancho del pin: el número y, si la ubicación es aproximada (el centro de un recinto), "aprox.". */
+const anchoPin = (i: number, aprox = false) => Math.max(24, String(i).length * 8 + 12) + (aprox ? 44 : 0);
 /** Los rótulos sobre el plano: 12 px y texto-2 para leerse proyectados (la clase .rotulo da 11). */
 const TEXTO_PLANO = { fontSize: 12 } as const;
 
@@ -303,29 +304,31 @@ export function CapaAgentes({
   const mirando = linea.pasos.filter((p) => p.obs && t >= p.t - VIAJE && t < p.t + 1.6 && p.m.de !== "orquestador");
   // Quién habla: el emisor del paso vivo (hasta el mensaje siguiente).
   const ultimo = [...linea.pasos].reverse().find((p) => p.t <= t);
-  const habla = ultimo && t - ultimo.t < PASO && ultimo.m.de !== "orquestador" ? (ultimo.m.de as Rol) : null;
+  const habla = ultimo && t - ultimo.t < VIVO && ultimo.m.de !== "orquestador" ? (ultimo.m.de as Rol) : null;
 
   // ---- Geometría de cada pieza ----
+  // Una observación sin nada ubicable no va al plano (queda en la lista, "sin ubicación").
   const pines = vistas.flatMap((p) => {
-    const u = ubicar(p.obs, ex);
+    const u = ubicarObs(p.obs, ex);
     if (!u || !p.obs) return [];
-    const [x, y] = aPantalla(u[0], u[1]);
+    const [x, y] = aPantalla(u.x, u.y);
     const i = rev.observaciones.findIndex((o) => o.id === p.obs!.id) + 1;
-    return [{ p, obs: p.obs, i, x, y }];
+    return [{ p, obs: p.obs, i, x, y, aprox: u.aprox }];
   });
+  const ultimaRespuesta = respuestas.at(-1);
   const lineas = respuestas.flatMap((p) => {
     // De quien responde al pin de la observación que responde.
     const a = pos[p.m.de as Rol];
     const u = ubicar(p.obs, ex);
     const b = u ? aPantalla(u[0], u[1]) : undefined;
     if (!a || !b) return [];
-    const viva = t - p.t < PASO; // la etiqueta vive hasta el mensaje siguiente: una a la vez
+    const viva = p === ultimaRespuesta && t - p.t < VIVO; // una a la vez: la última, mientras está recién dicha
     const etiqueta = viva && p.postura ? POSTURA[p.postura].toUpperCase() : "";
     return [{ p, a, b, viva, etiqueta }];
   });
   const formas: Partial<Record<Rol, Forma[]>> = {};
   const piezas: Pieza[] = [
-    ...pines.map(({ obs, i, x, y }): Pieza => ({ id: `p${obs.id}`, tipo: "pin", caja: { x: x + 14, y: y - 32, w: anchoPin(i), h: 24 } })),
+    ...pines.map(({ obs, i, x, y, aprox }): Pieza => ({ id: `p${obs.id}`, tipo: "pin", caja: { x: x + 14, y: y - 32, w: anchoPin(i, aprox), h: 24 } })),
     ...lineas.filter((l) => l.etiqueta).map(({ p, a, b, etiqueta }): Pieza => ({
       id: `e${p.m.n}`, tipo: "postura", a, b, w: etiqueta.length * LETRA + 20, h: 22, corta: { w: etiqueta.length * LETRA + 4, h: 16 },
     })),
@@ -347,7 +350,7 @@ export function CapaAgentes({
   // Los pines no se mueven por la mesa (están anclados al plano): se cuenta cuáles quedan debajo
   // para avisar, y si alguno está en juego (nuevo, elegido, mirado o el que habla) la mesa se
   // aclara mientras tanto.
-  const enJuego = new Set([...mirando, ...respuestas.filter((p) => t - p.t < PASO)].flatMap((p) => (p.obs ? [p.obs.id] : [])));
+  const enJuego = new Set([...mirando, ...respuestas.filter((p) => t - p.t < VIVO)].flatMap((p) => (p.obs ? [p.obs.id] : [])));
   let debajo = 0;
   let activo = false;
   if (mesa) {
@@ -364,7 +367,7 @@ export function CapaAgentes({
     alBajoMesa?.({ pines: debajo, activo });
   }, [alBajoMesa, debajo, activo]);
 
-  const pin = ({ p, obs, i, x, y }: (typeof pines)[number]) => {
+  const pin = ({ p, obs, i, x, y, aprox }: (typeof pines)[number]) => {
     const c = lugar.get(`p${obs.id}`)?.caja ?? { x: x + 14, y: y - 32 };
     const nueva = t - p.t < 2.5;
     const activa = elegida === obs.id;
@@ -376,12 +379,13 @@ export function CapaAgentes({
         onClick={() => alElegir(activa ? null : obs.id)}
         className={cx("pointer-events-auto absolute grid h-6 min-w-6 cursor-pointer place-items-center px-1.5 font-mono text-meta font-medium text-sobre-claro ring-2", activa ? "ring-acento" : "ring-lienzo")}
         style={{ left: c.x, top: c.y, background: TINTA[p.m.de] }}
-        aria-label={`Observación ${i}: ${obs.titulo}`}
+        aria-label={`Observación ${i}: ${obs.titulo}${aprox ? " (ubicación aproximada: centro del recinto que nombra)" : ""}`}
+        title={aprox ? "Ubicación aproximada: la observación no trae coordenadas y va al centro del recinto que nombra" : undefined}
       >
         {nueva && (
           <span className="pointer-events-none absolute -inset-1.5 border" style={{ borderColor: TINTA[p.m.de], opacity: 1 - (t - p.t) / 2.5, transform: `scale(${1 + 0.3 * (1 - enfasis(Math.min(1, (t - p.t) / 0.6)))})` }} />
         )}
-        {i}
+        {aprox ? <span className="flex items-baseline gap-1">{i}<span className="text-rotulo font-normal">aprox.</span></span> : i}
       </button>
     );
   };
@@ -546,7 +550,7 @@ export function Hilo({ linea, t, filtro, alIr }: { linea: Linea; t: number; filt
             <motion.li key={p.m.n} data-n={p.m.n} initial={{ opacity: 0, y: 4 }} animate={{ opacity: futuro ? 0.32 : 1, y: 0 }} transition={{ duration: DUR.corto, ease: EASE.entrada }}>
               <button
                 type="button"
-                onClick={() => alIr(p.t + VUELO)}
+                onClick={() => alIr(llegada(linea, linea.pasos.indexOf(p)))}
                 className={cx("grid w-full grid-cols-[10px_1fr_auto] gap-x-2.5 gap-y-1 border-l-2 px-3 py-2.5 text-left hover:bg-superficie-2", actual?.m.n === p.m.n ? "border-acento bg-superficie-2" : "border-transparent")}
               >
                 <span className="mt-1.5 size-2.5" style={{ background: TINTA[p.m.de] }} aria-hidden />
@@ -579,21 +583,28 @@ const mmss = (s: number) => {
   return `${String(Math.floor(n / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`;
 };
 
-export function LineaTiempo({ linea, r, vivo }: { linea: Linea; r: ReturnType<typeof useReproduccion>; vivo: boolean }) {
+/** `en3d`: la escena muestra el 3D; reproducir lleva al plano 2D, y el botón lo dice antes de hacerlo. */
+export function LineaTiempo({ linea, r, vivo, en3d = false }: { linea: Linea; r: ReturnType<typeof useReproduccion>; vivo: boolean; en3d?: boolean }) {
   const pista = useRef<HTMLDivElement>(null);
   const desde = (x: number) => {
     const b = pista.current?.getBoundingClientRect();
     if (b) r.ir(((x - b.left) / b.width) * linea.dur);
   };
-  const saltos = [0, ...linea.pasos.map((p) => p.t + VUELO), linea.dur].sort((a, b) => a - b);
+  const saltos = [0, ...linea.pasos.map((_, i) => llegada(linea, i)), linea.dur].sort((a, b) => a - b);
+  const alFinal = r.t >= linea.dur - 0.01;
   const paso = (d: number) => r.ir(d > 0 ? (saltos.find((s) => s > r.t + 0.05) ?? linea.dur) : ([...saltos].reverse().find((s) => s < r.t - 0.05) ?? 0));
 
   return (
-    <div className="grid grid-cols-[auto_auto_minmax(0,1fr)_auto] items-stretch border border-borde bg-superficie">
-      <button type="button" className="grid w-12 place-items-center border-r border-borde text-texto hover:bg-superficie-2" onClick={() => (r.jugando ? r.pausar() : r.jugar())} aria-label={r.jugando ? "Pausar" : "Reproducir la revisión"}>
+    <div className="grid grid-cols-[auto_auto_auto_minmax(0,1fr)_auto] items-stretch border border-borde bg-superficie">
+      <button type="button" className="grid w-12 place-items-center border-r border-borde text-texto hover:bg-superficie-2" onClick={() => (r.jugando ? r.pausar() : r.jugar())} aria-label={r.jugando ? "Pausar" : en3d ? "Reproducir la revisión sobre el plano 2D" : "Reproducir la revisión"}
+        title={!r.jugando && en3d ? "La reproducción ocurre sobre el plano 2D: la vista cambia al plano" : undefined}>
         <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>
           {r.jugando ? <path d="M4 2h3v12H4zM9 2h3v12H9z" fill="currentColor" /> : <path d="M4 2v12l10-6z" fill="currentColor" />}
         </svg>
+      </button>
+      <button type="button" className="grid w-10 place-items-center border-r border-borde text-texto hover:bg-superficie-2 disabled:text-texto-3 disabled:hover:bg-transparent" onClick={() => r.ir(linea.dur)} disabled={alFinal}
+        aria-label="Ir al final" title="Ir al final (Fin)">
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden><path d="M3 2v12l8-6zM11 2h2v12h-2z" fill="currentColor" /></svg>
       </button>
       <div className="flex border-r border-borde" role="group" aria-label="Velocidad">
         {[1, 2, 4].map((v) => (
