@@ -583,7 +583,8 @@ const mmss = (s: number) => {
   return `${String(Math.floor(n / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`;
 };
 
-export function LineaTiempo({ linea, r, vivo }: { linea: Linea; r: ReturnType<typeof useReproduccion>; vivo: boolean }) {
+/** `en3d`: la escena muestra el 3D; reproducir lleva al plano 2D, y el botón lo dice antes de hacerlo. */
+export function LineaTiempo({ linea, r, vivo, en3d = false }: { linea: Linea; r: ReturnType<typeof useReproduccion>; vivo: boolean; en3d?: boolean }) {
   const pista = useRef<HTMLDivElement>(null);
   const desde = (x: number) => {
     const b = pista.current?.getBoundingClientRect();
@@ -595,7 +596,8 @@ export function LineaTiempo({ linea, r, vivo }: { linea: Linea; r: ReturnType<ty
 
   return (
     <div className="grid grid-cols-[auto_auto_auto_minmax(0,1fr)_auto] items-stretch border border-borde bg-superficie">
-      <button type="button" className="grid w-12 place-items-center border-r border-borde text-texto hover:bg-superficie-2" onClick={() => (r.jugando ? r.pausar() : r.jugar())} aria-label={r.jugando ? "Pausar" : "Reproducir la revisión"}>
+      <button type="button" className="grid w-12 place-items-center border-r border-borde text-texto hover:bg-superficie-2" onClick={() => (r.jugando ? r.pausar() : r.jugar())} aria-label={r.jugando ? "Pausar" : en3d ? "Reproducir la revisión sobre el plano 2D" : "Reproducir la revisión"}
+        title={!r.jugando && en3d ? "La reproducción ocurre sobre el plano 2D: la vista cambia al plano" : undefined}>
         <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>
           {r.jugando ? <path d="M4 2h3v12H4zM9 2h3v12H9z" fill="currentColor" /> : <path d="M4 2v12l10-6z" fill="currentColor" />}
         </svg>

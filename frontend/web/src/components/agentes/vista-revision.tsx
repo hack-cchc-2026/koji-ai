@@ -640,7 +640,7 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
       </div>
 
       <div title="Tiempo comprimido: avanza de mensaje en mensaje, en el orden real, y la revisión completa dura entre 60 y 90 s a 1×. Espacio reproduce o pausa · flechas avanzan de mensaje en mensaje · Fin va al final · clic en un mensaje para ir a ese momento.">
-        <LineaTiempo linea={linea} r={{ ...r, jugar: reproducir }} vivo={vivo} />
+        <LineaTiempo linea={linea} r={{ ...r, jugar: reproducir }} vivo={vivo} en3d={grande === "modelo"} />
       </div>
         </div>
 
