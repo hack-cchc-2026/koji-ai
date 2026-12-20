@@ -31,7 +31,7 @@ Lo que no está en las normas cargadas lo declaras no verificable.
 <!-- estudio:est-c297eb65 -->
 ## Criterios de la empresa (estudio "ITLS | Coordinación")
 
-Aprobados por clau.mendozza07@gmail.com el 2026-12-19 desde el estudio est-c297eb65. Salen de interferencias.
+Aprobados por clau.rojas07@correo.cl el 2026-12-19 desde el estudio est-c297eb65. Salen de interferencias.
 
 ### Tu disciplina (Eléctrica)
 
@@ -111,8 +111,8 @@ describe("FichaContexto", () => {
 
 describe("nombrePersona", () => {
   test("de un correo sale un nombre, nunca el correo", () => {
-    expect(nombrePersona("cristobal.salillas@gmail.com")).toBe("Cristobal S.");
-    expect(nombrePersona("clau.mendozza07@gmail.com")).toBe("Clau M.");
+    expect(nombrePersona("cristobal.diaz@correo.cl")).toBe("Cristobal D.");
+    expect(nombrePersona("clau.rojas07@correo.cl")).toBe("Clau R.");
     expect(nombrePersona("andres@koji.cl")).toBe("Andres");
     expect(nombrePersona("Claudia Mendoza")).toBe("Claudia Mendoza");
   });
