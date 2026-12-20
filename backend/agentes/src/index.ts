@@ -25,6 +25,8 @@ import { DISCIPLINA_DE_ROL, decisionDesdeObservacion, ErrorDecision, RegistroDec
 import { RegistroEstudios } from "../../mcp/src/estudios";
 import { leerExtraccion, leerProyecto, leerVersion, planoParaRol } from "./expediente";
 import { proyectoIfc } from "./proyecto-ifc";
+import { revisarPatrones } from "./patrones-3d";
+import { disciplinas, modelo3d, type Documento3d } from "./modelo-3d";
 import { ErrorPlanoIfc, generarIfc } from "./ifc";
 import type { Env, RevisionFila, Rol } from "./tipos";
 
@@ -73,12 +75,23 @@ async function manejar(req: Request, env: Env): Promise<Response> {
     return json(ROLES.map(rol => ({ rol, texto: planoParaRol(x, rol) })));
   }
 
-  if (a === "proyectos" && id && b === "proyecto.ifc" && !c && m === "GET") {
+  if (a === "proyectos" && id && (b === "proyecto.ifc" || b === "modelo-3d.ifc" || b === "solidos-3d.json" || b === "patrones-3d.json") && !c && m === "GET") {
     const proyecto = await leerProyecto(env.FILES, id);
-    const principal = url.searchParams.get("principal");
+    const geometria = b === "solidos-3d.json" || b === "patrones-3d.json";
+    const es3d = b === "modelo-3d.ifc" || geometria;
+    const principal = url.searchParams.get(es3d ? "arquitectura" : "principal");
     const unidad = url.searchParams.get("unidad") || undefined;
     if (unidad && !["mm","cm","m"].includes(unidad)) throw new ErrorHttp(400,"Unidad IFC no válida");
-    const docs = proyecto.documentos.filter(doc => doc.tipo === "plano").map(doc => {
+    const seleccion: Documento3d[] = es3d ? disciplinas.map(rol => {
+      const vid = url.searchParams.get(rol);
+      const doc = proyecto.documentos.find(d => d.tipo === "plano" && d.ultima_version?.id === vid);
+      const v = doc?.ultima_version;
+      if (!doc || !v || v.estado !== "listo") throw new ErrorHttp(422, "Selecciona un plano listo de " + rol);
+      if (/el[eé]ctri|alumbrado|empalme|canalizaci[oó]n/i.test(doc.nombre))
+        throw new ErrorHttp(422, "Los planos eléctricos quedan fuera del modelo 3D.");
+      return {id:v.id,nombre:v.archivo || doc.nombre,rol};
+    }) : [];
+    const docs = es3d ? seleccion : proyecto.documentos.filter(doc => doc.tipo === "plano").map(doc => {
       const v = doc.ultima_version;
       if (v?.estado !== "listo") throw new ErrorHttp(422, "Plano pendiente de procesar: " + doc.nombre);
       return { id:v.id, nombre:v.archivo || doc.nombre };
@@ -94,7 +107,12 @@ async function manejar(req: Request, env: Env): Promise<Response> {
         throw new ErrorHttp(400, "Indica dos puntos distintos por plano y verifica las versiones.");
       anclas.set(vid, puntos);
     }
-    const partesIfc = proyectoIfc(id, proyecto.nombre, docs, vid => leerExtraccion(env.FILES, vid), unidad, anclas);
+    const leer = (vid: string) => leerExtraccion(env.FILES, vid);
+    const altura = url.searchParams.get("altura");
+    const partesIfc = es3d
+      ? modelo3d(id, proyecto.nombre, seleccion, leer, unidad, altura ? Number(altura) : undefined, anclas, geometria)
+      : proyectoIfc(id, proyecto.nombre, docs, leer, unidad, anclas);
+    if (b === "patrones-3d.json") return json({ proyecto: id, versiones: seleccion, ...await revisarPatrones(partesIfc) });
     const encoder = new TextEncoder();
     const primero = await partesIfc.next();
     return new Response(new ReadableStream<Uint8Array>({
@@ -105,7 +123,7 @@ async function manejar(req: Request, env: Env): Promise<Response> {
         else controller.enqueue(encoder.encode(parte.value));
       },
       async cancel() { await partesIfc.return(undefined); },
-    }), {headers:{"content-type":"application/x-step","content-disposition":'attachment; filename="proyecto.ifc"', "cache-control":"no-store"}});
+    }), {headers:{"content-type":geometria ? "application/json" : "application/x-step","content-disposition":'attachment; filename="'+b+'"', "cache-control":"no-store"}});
   }
 
   if (a === "proyectos" && id && b === "contextos") {
