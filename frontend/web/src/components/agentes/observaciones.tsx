@@ -11,7 +11,7 @@ import { numero } from "@/lib/formato";
 import { cx } from "@/components/ui";
 import { movimientoReducido } from "@/lib/movimiento";
 import { CicloObs } from "./ciclo";
-import { ResumenDecision, textoDecision } from "./decision";
+import { ResumenDecision, textoDecision, useDatosDecision } from "./decision";
 import { COLOR, SEVERIDAD } from "./estado";
 import { POSTURA } from "./mesa-revision";
 import type { Linea } from "./reproduccion";
@@ -128,7 +128,7 @@ export function exportarCsv(rev: Revision) {
     ...rev.observaciones.map((o) => [
       o.id, NOMBRE[o.rol], o.severidad, o.ubicacion?.recinto ?? "", o.titulo, o.detalle, o.norma ?? "",
       o.respuestas.map((r) => `${NOMBRE[r.rol]}: ${POSTURA[r.postura]} — ${r.texto}`).join(" | "),
-      textoDecision(rev, o) ?? (o.decision ? o.decision : ""),
+      textoDecision(rev, o) ?? (o.decision ? "Decidida" : ""),
     ]),
   ];
   const csv = "\uFEFF" + filas.map((f) => f.map(celda).join(";")).join("\r\n");
@@ -188,19 +188,24 @@ export function NormaCitada({ pid, norma }: { pid: string; norma: string }) {
  */
 export function Traza({ rev, o, linea, t, plano, alIr, pid, compacta = false }: {
   rev: Revision; o: Observacion; linea: Linea; t: number; plano: string; alIr: (t: number) => void; pid: string;
-  /** En la lista lateral (columna angosta): dos columnas en vez de seis. */
+  /** En la lista lateral (columna angosta): una línea por paso; clic abre el detalle de ese paso. */
   compacta?: boolean;
 }) {
+  const [abierto, setAbierto] = useState<number | null>(null);
+  const decidida = useDatosDecision(rev, o);
   const pasoObs = linea.pasos.find((p) => p.m.tipo === "observacion" && p.obs?.id === o.id);
   const pasosResp = linea.pasos.filter((p) => p.m.tipo === "respuesta" && p.obs?.id === o.id);
   const pasoResumen = linea.pasos.find((p) => p.m.tipo === "resumen");
   const enResumen = !!pasoResumen && (pasoResumen.m.texto.includes(o.id) || pasoResumen.m.texto.toLowerCase().includes(o.titulo.toLowerCase().split(" ").slice(0, 3).join(" ")));
   const xy = o.ubicacion && o.ubicacion.x != null && o.ubicacion.y != null ? `x ${numero(o.ubicacion.x, 2)} · y ${numero(o.ubicacion.y, 2)}` : null;
 
-  const pasos: { rotulo: string; texto: React.ReactNode; detalle?: React.ReactNode; t?: number; estado: "ok" | "pendiente" | "falta" }[] = [
-    { rotulo: "1 · Leyó", texto: plano, detalle: [o.ubicacion?.recinto, xy].filter(Boolean).join(" · ") || "sin ubicación en el plano", estado: o.ubicacion ? "ok" : "falta" },
-    { rotulo: "2 · Norma", texto: o.norma ? <NormaCitada pid={pid} norma={o.norma} /> : "Sin norma citada", detalle: o.norma ? "clic para ver el párrafo exacto" : "conviene pedir la fuente", estado: o.norma ? "ok" : "falta" },
-    { rotulo: "3 · Observó", texto: NOMBRE[o.rol], detalle: pasoObs ? `ronda ${pasoObs.ronda}` : undefined, t: pasoObs?.t, estado: pasoObs && pasoObs.t <= t ? "ok" : "pendiente" },
+  const nombresResp = pasosResp.map((p) => NOMBRE[p.m.de as Rol]).join(", ");
+  const detalleDecision = decidida ? [decidida.texto, decidida.cuando].filter(Boolean).join(" · ") || "Decidida" : "falta tu decisión";
+  /** `linea`: el paso en texto plano, para la versión de una línea (se trunca; el title lleva el texto completo). */
+  const pasos: { rotulo: string; texto: React.ReactNode; detalle?: React.ReactNode; linea: string; t?: number; estado: "ok" | "pendiente" | "falta" }[] = [
+    { rotulo: "1 · Leyó", texto: plano, detalle: [o.ubicacion?.recinto, xy].filter(Boolean).join(" · ") || "sin ubicación en el plano", linea: `${plano} — ${[o.ubicacion?.recinto, xy].filter(Boolean).join(" · ") || "sin ubicación en el plano"}`, estado: o.ubicacion ? "ok" : "falta" },
+    { rotulo: "2 · Norma", texto: o.norma ? <NormaCitada pid={pid} norma={o.norma} /> : "Sin norma citada", detalle: o.norma ? "clic para ver el párrafo exacto" : "conviene pedir la fuente", linea: o.norma ? o.norma : "Sin norma citada — conviene pedir la fuente", estado: o.norma ? "ok" : "falta" },
+    { rotulo: "3 · Observó", texto: NOMBRE[o.rol], detalle: pasoObs ? `ronda ${pasoObs.ronda}` : undefined, linea: `${NOMBRE[o.rol]}${pasoObs ? ` — ronda ${pasoObs.ronda}` : ""}`, t: pasoObs?.t, estado: pasoObs && pasoObs.t <= t ? "ok" : "pendiente" },
     {
       rotulo: "4 · Respondieron",
       texto: pasosResp.length === 0 ? "Nadie" : `${pasosResp.length} ${pasosResp.length === 1 ? "especialista" : "especialistas"}`,
@@ -211,30 +216,70 @@ export function Traza({ rev, o, linea, t, plano, alIr, pid, compacta = false }: 
           ))}
         </span>
       ),
+      linea: pasosResp.length === 0 ? "Nadie — sin contraste de otra especialidad" : `${pasosResp.length} — ${nombresResp}`,
       t: pasosResp[0]?.t,
       estado: pasosResp.length === 0 ? "falta" : pasosResp.every((p) => p.t <= t) ? "ok" : "pendiente",
     },
     {
       rotulo: "5 · Orquestador",
       texto: enResumen ? "La incluyó en la conclusión" : "Consolidó",
+      linea: enResumen ? "La incluyó en la conclusión" : "Consolidó",
       t: pasoResumen?.t,
       estado: pasoResumen && pasoResumen.t <= t ? "ok" : "pendiente",
     },
-    { rotulo: "6 · Coordinador", texto: o.decision ? "Decidió" : "Sin decisión", detalle: o.decision ? textoDecision(rev, o) ?? o.decision : "falta tu decisión", estado: o.decision ? "ok" : "pendiente" },
+    { rotulo: "6 · Coordinador", texto: decidida ? `Decidió ${decidida.quien}` : "Sin decisión", detalle: detalleDecision, linea: `${decidida ? `Decidió ${decidida.quien}` : "Sin decisión"} — ${detalleDecision}`, estado: o.decision ? "ok" : "pendiente" },
   ];
 
+  const tituloEstado = (e: "ok" | "pendiente" | "falta") => e === "ok" ? "Hecho" : e === "falta" ? "Falta o es débil" : "Aún no ocurre en la reproducción";
+  const tintaEstado = (e: "ok" | "pendiente" | "falta") => e === "ok" ? "bg-ok" : e === "falta" ? "bg-aviso" : "bg-texto-3";
+
+  if (compacta) {
+    return (
+      <ol className="border border-borde bg-superficie" aria-label={`Traza de ${o.id}`}>
+        {pasos.map((p, i) => {
+          const abiertoEste = abierto === i;
+          const [num, nombre] = p.rotulo.split(" · ");
+          return (
+            <li key={p.rotulo} className={cx("border-b border-borde last:border-b-0", p.estado === "falta" && "border-l-2 border-l-aviso bg-aviso-fondo")}>
+              <div className="flex min-w-0 items-center">
+                <button type="button" onClick={(e) => { e.stopPropagation(); setAbierto(abiertoEste ? null : i); }} aria-expanded={abiertoEste}
+                  title={`${p.rotulo}: ${p.linea} (${tituloEstado(p.estado)})`}
+                  className="flex min-w-0 flex-1 items-center gap-2 px-2.5 py-1.5 text-left text-meta hover:bg-acento-fondo">
+                  <span className={cx("size-1.5 shrink-0", tintaEstado(p.estado))} aria-hidden />
+                  <span className="rotulo w-[6.5rem] shrink-0 truncate"><span className="tabular-nums">{num}</span> · {nombre}</span>
+                  <span className={cx("min-w-0 flex-1 truncate", p.estado === "falta" ? "text-aviso" : "text-texto-2")}>{p.linea}</span>
+                  <span className="sr-only">{tituloEstado(p.estado)}</span>
+                </button>
+                {p.t != null && (
+                  <button type="button" className="enlace shrink-0 px-2.5 py-1.5 text-meta" onClick={(e) => { e.stopPropagation(); alIr(p.t! + 0.3); }} aria-label={`Ver ese momento: ${p.rotulo}`} title="Ver ese momento en la reproducción">Ver</button>
+                )}
+              </div>
+              {abiertoEste && (
+                <div className="flex flex-col gap-1 border-t border-borde bg-fondo px-2.5 py-2 pl-6 text-meta">
+                  <span className="break-words font-medium text-texto">{p.texto}</span>
+                  {p.detalle && <span className="break-words text-texto-2">{p.detalle}</span>}
+                  <span className={cx(p.estado === "falta" ? "text-aviso" : "text-texto-3")}>{tituloEstado(p.estado)}</span>
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    );
+  }
+
   return (
-    <ol className={cx("grid gap-px border border-borde bg-borde", compacta ? "grid-cols-2" : "sm:grid-cols-3 xl:grid-cols-6")} aria-label={`Traza de ${o.id}`}>
+    <ol className="grid gap-px border border-borde bg-borde sm:grid-cols-3 xl:grid-cols-6" aria-label={`Traza de ${o.id}`}>
       {pasos.map((p) => {
         const contenido = (
           <>
             <span className="flex items-center justify-between gap-2">
               <span className="rotulo">{p.rotulo}</span>
-              <span className={cx("size-1.5", p.estado === "ok" ? "bg-ok" : p.estado === "falta" ? "bg-aviso" : "bg-texto-3")} title={p.estado === "ok" ? "Hecho" : p.estado === "falta" ? "Falta o es débil" : "Aún no ocurre en la reproducción"} aria-hidden />
+              <span className={cx("size-1.5", tintaEstado(p.estado))} title={tituloEstado(p.estado)} aria-hidden />
             </span>
-            <span className={cx("min-w-0 break-words text-texto", compacta ? "text-meta font-medium" : "text-cuerpo")}>{p.texto}</span>
+            <span className="min-w-0 break-words text-cuerpo text-texto">{p.texto}</span>
             {p.detalle && <span className="min-w-0 break-words text-meta text-texto-2">{p.detalle}</span>}
-            {p.t != null && <span className="mt-auto pt-1 text-meta text-acento group-hover:underline">Ver ese momento</span>}
+            {p.t != null && <span className="enlace mt-auto pt-1 text-meta group-hover:underline">Ver ese momento</span>}
           </>
         );
         return (

@@ -11,6 +11,8 @@
 // GET  /api/agentes/revisiones/:rid/revision.ifc           resultado en IFC4
 // POST /api/agentes/revisiones/:rid/decisiones             {observacion, decision, motivo, cede?, restriccion?, reemplaza?}
 //      el coordinador decide sobre una observación: queda en la tabla decisiones y marcada en la revisión
+// GET  /api/agentes/revisiones/:rid/decisiones             decisión vigente de cada observación decidida:
+//      [{observacion, id, decision, motivo, cede?, restriccion?, decidido_por, decidido_en}]
 // GET  /api/agentes/estudios                               estudios de proyectos de empresa (los escribe el MCP)
 // GET  /api/agentes/estudios/:eid                          un estudio: bitácora, casos, métricas, resultado y aplicaciones
 // POST /api/agentes/estudios/:eid/aplicaciones             {proyecto, criterios: ["sanitaria/0", ...]} una persona
@@ -21,7 +23,7 @@ import { transformar } from "./coordinacion";
 import { LIMITES, ROLES } from "./config";
 import { ErrorAplicacion, guardarAplicacion, listarAplicaciones, planAplicacion } from "./aplicaciones";
 import { generarContexto, guardarContexto, leerContexto, listarContextos } from "./contextos";
-import { DISCIPLINA_DE_ROL, decisionDesdeObservacion, ErrorDecision, RegistroDecisiones, type CuerpoDecision } from "./decisiones";
+import { DISCIPLINA_DE_ROL, decisionDesdeObservacion, decisionesDeRevision, type DecisionLeida, ErrorDecision, RegistroDecisiones, type CuerpoDecision } from "./decisiones";
 import { RegistroEstudios } from "../../mcp/src/estudios";
 import { controlInterno } from "../../../frontend/web/src/lib/control-3d";
 import { leerControlCAD, leerExtraccion, leerProyecto, leerVersion, planoParaRol } from "./expediente";
@@ -242,6 +244,12 @@ async function manejar(req: Request, env: Env): Promise<Response> {
       const resultado = await orq.consultarModelo(observacion,b==="revisar-cad");
       if(typeof resultado==="string") throw new ErrorHttp(409,resultado);
       return json(resultado);
+    }
+    if (m === "GET" && b === "decisiones" && !c) {
+      const rev = await orq.ver();
+      if (!rev.observaciones.some((o) => o.decision)) return json([]);
+      const todas = await new RegistroDecisiones(env.DB).listar({ proyecto: rev.proyecto_id, incluir_reemplazadas: true });
+      return json(decisionesDeRevision(rev.observaciones, todas as unknown as DecisionLeida[]));
     }
     if (m === "POST" && b === "decisiones") {
       const c = await cuerpo<Partial<CuerpoDecision>>(req);

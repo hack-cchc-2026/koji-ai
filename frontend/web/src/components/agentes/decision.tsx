@@ -2,10 +2,12 @@
 
 import { motion } from "motion/react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { mutate } from "swr";
 
-import { decidir, NOMBRE } from "@/api/agentes";
+import { decidir, NOMBRE, type DecisionRegistrada } from "@/api/agentes";
 import type { Observacion, Revision, Rol } from "@/api/agentes-tipos";
 import { disciplina } from "@/components/estudios/comun";
+import { claveDecisiones, useDecisiones } from "@/hooks/use-agentes";
 import { DUR, EASE, movimientoReducido } from "@/lib/movimiento";
 import { boton, campo, cx, MensajeError } from "@/components/ui";
 import { SEVERIDAD } from "./estado";
@@ -74,30 +76,56 @@ export function cedePropuesto(o: Observacion): string {
 }
 
 /**
- * Lo que la revisión no guarda de una decisión (quién, cuándo exacto, quién cede, motivo): llega en
- * la respuesta del POST y se recuerda mientras la página esté abierta. Tras recargar solo queda el
- * texto y la hora de la nota del orquestador.
+ * Lo que la revisión no guarda de una decisión (texto, quién, cuándo, quién cede, motivo): vive en la
+ * tabla decisiones y llega por GET /revisiones/:rid/decisiones (useDecisiones). El ejemplo no vive en
+ * el servidor: sus decisiones se recuerdan aquí mientras la página esté abierta.
  */
-interface Registro { decidido_por?: string; decidido_en?: string; cede?: string; motivo?: string; restriccion?: string }
-const registros = new Map<string, Registro>();
+type Registro = Partial<Omit<DecisionRegistrada, "observacion" | "id">>;
+const registrosEjemplo = new Map<string, Registro>();
 
-const hora = (iso?: string) => {
+/** Fecha y hora de una decisión, en es-CL; null si no se sabe. */
+export function fechaDecision(iso?: string): string | null {
   if (!iso) return null;
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? null : d.toLocaleString("es-CL", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-};
-const quien = (x?: string) => (!x || x === "local" ? "Coordinador" : x.split("@")[0]);
+  return Number.isNaN(d.getTime()) ? null : d.toLocaleString("es-CL", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+}
 
-/** Quién, cuándo y quién cede de la decisión vigente (lo que se sepa). */
-export function datosDecision(rev: Revision, o: Observacion) {
+/** Nombre a mostrar desde el correo de quien decidió, sin mostrar el correo: "ana.perez@x.cl" → "Ana Perez". */
+export function nombreDecisor(correo?: string): string {
+  const partes = (correo ?? "").split("@")[0].split(/[._+-]+/).filter((p) => /\p{L}/u.test(p));
+  if (!correo || correo === "local" || !partes.length) return "el coordinador";
+  return partes.map((p) => p.replace(/\d+/g, "")).filter(Boolean).map((p) => p.charAt(0).toLocaleUpperCase("es") + p.slice(1).toLocaleLowerCase("es")).join(" ");
+}
+
+/**
+ * Lo que se sabe de la decisión vigente: el texto (null si no hay, nunca el id crudo), quién, cuándo,
+ * quién cede, motivo y restricción. `reg` es el registro de la tabla decisiones, si llegó.
+ */
+export function datosDecision(rev: Revision, o: Observacion, reg?: Registro) {
   if (!o.decision) return null;
-  const reg = registros.get(o.decision);
   const nota = rev.mensajes.findLast((m) => m.tipo === "nota" && m.texto.startsWith(`Decisión ${o.decision} sobre ${o.id}: `));
-  return { texto: textoDecision(rev, o) ?? o.decision, quien: quien(reg?.decidido_por), cuando: hora(reg?.decidido_en ?? nota?.t), cede: reg?.cede, motivo: reg?.motivo, restriccion: reg?.restriccion };
+  return {
+    texto: reg?.decision ?? textoDecision(rev, o), quien: nombreDecisor(reg?.decidido_por), cuando: fechaDecision(reg?.decidido_en ?? nota?.t),
+    cede: reg?.cede, motivo: reg?.motivo, restriccion: reg?.restriccion,
+  };
+}
+
+/** "Decidió Ana Perez, 19 dic 2026, 10:00. Cede Eléctrica." */
+export function pieDecision(d: NonNullable<ReturnType<typeof datosDecision>>): string {
+  return [`Decidió ${d.quien}${d.cuando ? `, ${d.cuando}` : ""}`.replace(/\.?$/, "."), d.cede ? `Cede ${disciplina(d.cede)}.` : null].filter(Boolean).join(" ");
+}
+
+/** La decisión vigente de una observación, con lo registrado en el servidor (o en el ejemplo). */
+export function useDatosDecision(rev: Revision, o: Observacion) {
+  const ejemplo = rev.id === "ejemplo";
+  const { data } = useDecisiones(ejemplo ? null : rev.id);
+  const reg = ejemplo ? (o.decision ? registrosEjemplo.get(o.decision) : undefined) : data?.find((d) => d.observacion === o.id);
+  return datosDecision(rev, o, reg);
 }
 
 /** Sello de una observación: decidida (con su texto), con sugerencia del orquestador o pendiente. */
 export function SelloDecision({ rev, o, apilado = false }: { rev: Revision; o: Observacion; /** Rótulo arriba y texto debajo, para columnas angostas. */ apilado?: boolean }) {
+  const d = useDatosDecision(rev, o);
   const caja = cx("max-w-full gap-1.5 text-meta", apilado ? "flex flex-col items-start gap-1" : "inline-flex items-baseline");
   if (!o.decision && o.sugerencia) {
     return (
@@ -107,27 +135,26 @@ export function SelloDecision({ rev, o, apilado = false }: { rev: Revision; o: O
       </span>
     );
   }
-  if (!o.decision) return <span className="rotulo text-texto-3">Sin decisión</span>;
+  if (!d) return <span className="rotulo text-texto-3">Sin decisión</span>;
   return (
-    <span className={cx(caja, "text-texto")}>
+    <span className={cx(caja, "text-texto")} title={[d.texto, pieDecision(d)].filter(Boolean).join(" · ")}>
       <span className="rotulo shrink-0 border border-ok-borde px-1.5 py-px text-ok">Decidida</span>
-      <span className="max-w-full truncate" title={textoDecision(rev, o) ?? o.decision}>{textoDecision(rev, o) ?? o.decision}</span>
+      {d.texto && <span className="max-w-full truncate">{d.texto}</span>}
     </span>
   );
 }
 
-/** La decisión registrada, completa: qué queda y, debajo, quién, cuándo y qué disciplina cede. */
+/** La decisión registrada, completa: qué queda y, debajo, quién, cuándo, qué disciplina cede y el motivo. */
 export function ResumenDecision({ rev, o }: { rev: Revision; o: Observacion }) {
-  const d = datosDecision(rev, o);
+  const d = useDatosDecision(rev, o);
   if (!d) return <SelloDecision rev={rev} o={o} />;
-  const pie = [d.quien, d.cuando, d.cede ? `cede ${disciplina(d.cede)}` : null].filter(Boolean).join(" · ");
   return (
     <div className="min-w-0 space-y-0.5">
       <p className="flex items-baseline gap-1.5 text-cuerpo text-texto">
         <span className="rotulo shrink-0 border border-ok-borde px-1.5 py-px text-ok">Decidida</span>
-        <span className="min-w-0">{d.texto}</span>
+        {d.texto && <span className="min-w-0">{d.texto}</span>}
       </p>
-      <p className="text-meta text-texto-3">{pie}</p>
+      <p className="text-meta text-texto-3">{pieDecision(d)}</p>
       {d.motivo && <p className="text-meta text-texto-2">Motivo: {d.motivo}</p>}
     </div>
   );
@@ -151,7 +178,7 @@ export function HojaDecision({ rev, o, ejemplo, alDecidir, alCerrar, alVerMoment
   alVerMomento?: () => void;
 }) {
   const involucradas = [...new Set([o.rol, ...o.respuestas.map((r) => r.rol)])].map((r) => DE_ROL[r]);
-  const previa = datosDecision(rev, o);
+  const previa = useDatosDecision(rev, o);
   const s = o.decision ? null : o.sugerencia;
   const [inicial] = useState(() => ({ decision: previa?.texto ?? "", cede: previa ? previa.cede ?? "" : cedePropuesto(o), motivo: previa?.motivo ?? "", restriccion: previa?.restriccion ?? "" }));
   const [decision, setDecision] = useState(inicial.decision);
@@ -234,7 +261,7 @@ export function HojaDecision({ rev, o, ejemplo, alDecidir, alCerrar, alVerMoment
         const id = `ejemplo-${rev.mensajes.length + 1}`;
         const n = rev.mensajes.length + 1;
         const t = new Date().toISOString();
-        registros.set(id, { decidido_por: "local", decidido_en: t, cede: cuerpo.cede, motivo: cuerpo.motivo, restriccion: cuerpo.restriccion });
+        registrosEjemplo.set(id, { decision: cuerpo.decision, decidido_por: "local", decidido_en: t, cede: cuerpo.cede, motivo: cuerpo.motivo, restriccion: cuerpo.restriccion });
         alDecidir({
           ...rev,
           observaciones: rev.observaciones.map((x) => (x.id === o.id ? { ...x, decision: id } : x)),
@@ -245,7 +272,12 @@ export function HojaDecision({ rev, o, ejemplo, alDecidir, alCerrar, alVerMoment
       }
       const r = await decidir(rev.id, cuerpo);
       const d = r.decision as { id: string } & Registro;
-      registros.set(d.id, { decidido_por: d.decidido_por, decidido_en: d.decidido_en, cede: d.cede ?? cuerpo.cede, motivo: d.motivo ?? cuerpo.motivo, restriccion: d.restriccion ?? cuerpo.restriccion });
+      const nueva: DecisionRegistrada = {
+        observacion: o.id, id: d.id, decision: d.decision ?? cuerpo.decision, motivo: d.motivo ?? cuerpo.motivo,
+        decidido_por: d.decidido_por ?? "local", decidido_en: d.decidido_en ?? new Date().toISOString(), cede: d.cede ?? cuerpo.cede, restriccion: d.restriccion ?? cuerpo.restriccion,
+      };
+      // Se muestra al tiro y se revalida contra el servidor.
+      void mutate<DecisionRegistrada[]>(claveDecisiones(rev.id), (prev = []) => [...prev.filter((x) => x.observacion !== o.id), nueva]);
       alDecidir(r.revision);
       alCerrar();
     } catch (err) {
@@ -309,6 +341,15 @@ export function HojaDecision({ rev, o, ejemplo, alDecidir, alCerrar, alVerMoment
             </ul>
           </section>
 
+          {previa && (
+            <section className="space-y-1 border-b border-borde p-4" aria-label="Decisión vigente">
+              <p className="rotulo">Decisión vigente</p>
+              <p className="text-cuerpo text-texto">{previa.texto ?? "Decidida"}</p>
+              <p className="text-meta text-texto-3">{pieDecision(previa)}</p>
+              {previa.motivo && <p className="text-meta text-texto-2">Motivo: {previa.motivo}</p>}
+            </section>
+          )}
+
           {s && (
             <section className="space-y-2 border-b border-borde p-4" aria-label="Sugerencia del orquestador">
               <p className="flex flex-wrap items-baseline justify-between gap-2">
@@ -326,7 +367,7 @@ export function HojaDecision({ rev, o, ejemplo, alDecidir, alCerrar, alVerMoment
           <div className="space-y-4 p-4">
             <label className="block text-cuerpo">
               <span className="mb-1 block font-medium text-texto">Qué queda</span>
-              <input className={campo} value={decision} onChange={(e) => setDecision(e.target.value)} placeholder="El tablero se traslada 60 cm hacia el muro norte" />
+              <input className={campo} value={decision} onChange={(e) => setDecision(e.target.value)} placeholder="Qué queda en el plano, en una frase" />
             </label>
             <fieldset>
               <legend className="mb-1 text-cuerpo font-medium text-texto">Disciplina que cede <span className="font-normal text-texto-3">(opcional)</span></legend>
