@@ -51,7 +51,7 @@ const mayuscula = (s: string) => s.charAt(0).toLocaleUpperCase("es-CL") + s.slic
 
 /**
  * Nombre legible de una persona. Un correo se convierte en "Nombre I.": de
- * "cristobal.sepulveda07@gmail.com" sale "Cristobal S."; sin separador, solo el nombre.
+ * "cristobal.perez07@correo.cl" sale "Cristobal P."; sin separador, solo el nombre.
  */
 export function nombrePersona(quien: string): string {
   if (!quien.includes("@")) return quien;
