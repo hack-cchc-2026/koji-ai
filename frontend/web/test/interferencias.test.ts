@@ -204,3 +204,46 @@ it("exige una única reserva que cubra la sección en ambas caras y conserva la 
     expect(evaluar(lista).regla).not.toBe("reserva CAD compatible");
   expect(evaluar([r], { ...paso, u: 1.12 }).regla).not.toBe("reserva CAD compatible");
 });
+
+it("distingue contacto de extremo entre disciplinas de un cruce o solape profundo", () => {
+  const b = {
+    ...muro,
+    guid: "otro",
+    doc: { ...muro.doc, id: "est", rol: "estructura" },
+    x: 2,
+    u: 2,
+    y: 0.0999995,
+    v: 3,
+  };
+  const evaluar = (q: Pieza, tol = 1) => clasificar([muro, q], detectar([muro, q]), tol)[0];
+  expect(evaluar(b).regla).toBe("contacto entre muros");
+  expect(evaluar(b, 0).estado).toBe("Revisar");
+  expect(evaluar({ ...b, y: 0.09 }).estado).toBe("Revisar");
+  expect(evaluar({ ...b, y: -1, z: 2.9999 }).estado).toBe("Revisar");
+  expect(evaluar({ ...b, clase: "IFCBEAM" }).estado).toBe("Revisar");
+  expect(evaluar({ ...b, nivel: 1 }).estado).toBe("Revisar");
+});
+it("explica la unión pequeña sin aprobarla ni inferirla por cercanía", () => {
+  const a = tramo("a", 0.02, 0, 1, 0),
+    b = tramo("b", 0.015, 0.015, 1, 1),
+    c = tramo("c", -0.02, 0, -1, 0);
+  const j = {
+    ...a,
+    guid: "j",
+    clase: "IFCPIPEFITTING",
+    tipo: "JUNCTION",
+    ancho: 0.04,
+    alto: 0.04,
+    x: 0,
+    y: 0,
+    z: 0.98,
+    puertos: [a, b, c].map((t) => t.puertos![0]),
+  };
+  const par = { a, b, mm: 70 };
+  const caso = clasificar([a, b, c, j], [par])[0];
+  expect(caso.estado).toBe("Revisar");
+  expect(caso.regla).toBe("derivación con envolvente pequeña");
+  expect(caso.evidencia).toEqual(["j"]);
+  expect(clasificar([a, b, j], [par])[0].regla).toBe("derivación");
+  expect(clasificar([a, b, c, { ...j, ancho: 0.11 }], [par])[0].regla).toBe("derivación");
+});

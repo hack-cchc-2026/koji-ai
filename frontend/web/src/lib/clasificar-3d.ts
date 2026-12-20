@@ -70,6 +70,40 @@ function encuentro(a: Pieza, b: Pieza) {
     ].some(([u, v]) => Math.hypot(x - u, y - v) <= Math.hypot(a.ancho, b.ancho) / 2 + 0.001),
   );
 }
+// Contacto de extremo contra cara en muros de modelos distintos.
+// La profundidad medida en planta evita dar por bueno un cruce que solo sea fino en Z.
+function contactoMuros(a: Pieza, b: Pieza, mm: number, tolerancia: number) {
+  if (
+    a.clase !== "IFCWALL" ||
+    b.clase !== "IFCWALL" ||
+    a.nivel !== b.nivel ||
+    a.doc.id === b.doc.id ||
+    new Set([a.doc.rol, b.doc.rol, "arquitectura", "estructura"]).size !== 2 ||
+    a.doc.rol === b.doc.rol ||
+    !(mm > 0 && mm <= tolerancia)
+  )
+    return false;
+  const limite = tolerancia / 1000;
+  const z = Math.min(a.base + a.z + a.alto, b.base + b.z + b.alto) - Math.max(a.base + a.z, b.base + b.z);
+  if (!(z > limite)) return false;
+  const toca = (p: Pieza, q: Pieza) => {
+    const l = largo(q),
+      dx = (q.u - q.x) / l,
+      dy = (q.v - q.y) / l;
+    const cos = ((p.u - p.x) * dx + (p.v - p.y) * dy) / largo(p);
+    if (!(Math.abs(cos) < 1e-4)) return false;
+    const normal = (x: number, y: number) => (x - q.x) * dy - (y - q.y) * dx;
+    const inicio = normal(p.x, p.y),
+      fin = normal(p.u, p.v);
+    if (inicio * fin <= 0 || Math.max(Math.abs(inicio), Math.abs(fin)) <= q.ancho / 2 + limite) return false;
+    const borde = Math.min(Math.abs(inicio), Math.abs(fin)) - (Math.abs(cos) * p.ancho) / 2;
+    const [x, y] = Math.abs(inicio) < Math.abs(fin) ? [p.x, p.y] : [p.u, p.v];
+    const s = (x - q.x) * dx + (y - q.y) * dy;
+    return s >= 0 && s <= l && Math.abs(borde - q.ancho / 2) <= limite;
+  };
+  return toca(a, b) || toca(b, a);
+}
+
 function evaluar({ a, b, mm }: Par, g: Grafo, tolerancia: number): Decision {
   const dictamen = (estado: Estado, regla: string, motivo: string) => ({ estado, regla, motivo });
   const [probable, revisar, previsto, unido] = estados;
@@ -135,6 +169,12 @@ function evaluar({ a, b, mm }: Par, g: Grafo, tolerancia: number): Decision {
     return a.clase === "IFCSLAB" ? revisarLosa(a, b, g) : revisarLosa(b, a, g);
   }
   if (estructura(a) && estructura(b)) {
+    if (contactoMuros(a, b, mm, tolerancia))
+      return dictamen(
+        previsto,
+        "contacto entre muros",
+        "El extremo de un muro llega a la cara del otro dentro de la tolerancia en planta. Confirmar la junta entre disciplinas.",
+      );
     if (encuentro(a, b))
       return dictamen(
         previsto,
@@ -148,6 +188,30 @@ function evaluar({ a, b, mm }: Par, g: Grafo, tolerancia: number): Decision {
     );
   }
   if (segmento(a) && segmento(b)) {
+    const union = comunes.length === 1 ? comunes[0] : undefined;
+    if (
+      union?.clase === "IFCPIPEFITTING" &&
+      union.tipo === "JUNCTION" &&
+      union.color === a.color &&
+      a.color === b.color &&
+      union.puertos?.length === 3 &&
+      g.get(union)?.size === 3 &&
+      union.ancho > 0 &&
+      union.ancho * 1000 + tolerancia < Math.min(a.ancho, b.ancho) * 1000
+    )
+      return {
+        estado: revisar,
+        regla: "derivación con envolvente pequeña",
+        evidencia: [union.guid],
+        motivo:
+          "La envolvente de la unión de tres vías mide " +
+          (union.ancho * 1000).toFixed(1) +
+          " mm, menos que ambos tubos (" +
+          (a.ancho * 1000).toFixed(1) +
+          " y " +
+          (b.ancho * 1000).toFixed(1) +
+          " mm). Verificar el accesorio y el recorte de los tramos antes de modificar la ruta.",
+      };
     if (comunes.length)
       return dictamen(
         revisar,

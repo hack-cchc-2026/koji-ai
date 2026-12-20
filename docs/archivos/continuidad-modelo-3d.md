@@ -30,3 +30,9 @@ El modelo usa alturas uniformes entre NPT compatibles y conserva el origen de la
 La unidad escrita tiene prioridad. Sin unidad se suponen centímetros de 10 a 50 en losas y de 20 a 100 en fundaciones, incluidos los extremos. El panel y el IFC indican la incertidumbre. Una nota de fundación queda como evidencia independiente y no dimensiona una losa de entrepiso. Las reservas circulares o rectangulares explícitas se evalúan en ambas caras, sin perforar el sólido ni resolver automáticamente el par. La capa Pasos por sí sola no prueba una reserva.
 
 La repetición local con los cuatro DWG mantuvo los 417 pendientes. La anotación de fundación no aporta el espesor del entrepiso. Se compararon los pares por GUID antes y después con el motor web y se reabrió el IFC con web-ifc.
+
+## Revisión posterior de encuentros
+
+Con la misma geometría, los 655 pares sin conexión directa pasan a 38 conflictos probables, 204 falsos positivos probables y 413 pendientes. Cuatro contactos de extremo entre muros perpendiculares de arquitectura y estructura tienen 0,0005 mm de solape dentro del umbral de revisión. No se eliminan del informe. Las cuatro bajantes en lavamanos pertenecen a los 38 conflictos probables.
+
+En 18 derivaciones de tres vías la envolvente estimada es más estrecha que ambos tubos. Continúan pendientes. Revisar el radio limitado por la longitud de los tramos en redes-3d.ts antes de inferir un desvío. Los 202 casos sensibles al espesor de losa corresponden a las caras superiores del modelo en 0 y 2,46 m. Comprobar por separado las cotas de la red y los espesores asignados a cada planta.
