@@ -1,5 +1,6 @@
+import { redAgua, redDesague, capaArtefactos } from "./capas-sanitarias";
 import { alturaNpt, pisos } from "./losas-3d";
-import { leerArtefactos } from "./terminales-3d";
+import { leerArtefactos, registrarContorno } from "./terminales-3d";
 import { aMetros } from "./expediente";
 import { ErrorPlanoIfc, federar } from "./federacion";
 import { BasesProyecto, unidadProyecto } from "./proyecto-ifc";
@@ -28,8 +29,9 @@ function admite(rol: Disciplina, c: string) {
     return false;
   if (rol === "arquitectura") return muro.test(c);
   if (rol === "estructura") return /muro|wall|viga|beam/i.test(c);
-  if (rol === "agua") return /agua|water|tuber|\b[AC]F\b|\bACS?\b/i.test(c);
-  return /alcantar|desag|sewer|sanit|tuber|dren/i.test(c);
+  if (capaArtefactos.test(c)) return false;
+  if (rol === "agua") return /agua|water|tuber|\b[AC]F\b|\bACS?\b/i.test(c) || redAgua.test(c);
+  return redDesague.test(c) || /sanit|tuber|dren/i.test(c);
 }
 
 export async function* modelo3d(
@@ -124,7 +126,14 @@ export async function* modelo3d(
           if (base && !nueva) continue;
           const d = base ? docs[0] : doc,
             g = e.geo;
-          if (g?.k !== "p" || !admite(d.rol, fuente.capa)) continue;
+          if (g?.k !== "p") continue;
+          if (
+            (d.rol === "agua" || d.rol === "alcantarillado") &&
+            g.cerrada &&
+            /^(LWPOLYLINE|POLYLINE(?:2D|3D)?)$/.test(tipos.get(e.h) ?? "")
+          )
+            registrarContorno(planta, d, fuente.capa, e.h, g.p, f);
+          if (!admite(d.rol, fuente.capa)) continue;
           // Los símbolos de válvulas, cotas y accesorios no son ejes de tubería.
           if (!base && !/^(LINE|LWPOLYLINE|POLYLINE(?:2D|3D)?)$/.test(tipos.get(e.h) ?? "")) continue;
           const tubo = d.rol === "agua" || d.rol === "alcantarillado";

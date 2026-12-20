@@ -10,6 +10,8 @@ export type Decision = {
   regla: string;
   limiteEspesorMm?: number;
   evidencia?: string[];
+  soloPlanta?: boolean;
+  posicion?: [number, number, number];
 };
 export type Resultado = Par & Decision;
 type Grafo = Map<Pieza, Set<Pieza>>;
@@ -38,7 +40,7 @@ const segmento = (p: Pieza) => p.clase === "IFCPIPESEGMENT";
 const terminal = (p: Pieza) => p.clase === "IFCSANITARYTERMINAL";
 const estructura = (p: Pieza) => p.clase === "IFCWALL" || p.clase === "IFCBEAM";
 const largo = (p: Pieza) => Math.hypot(p.u - p.x, p.v - p.y);
-function atraviesa(t: Pieza, m: Pieza) {
+function atraviesa(t: Pieza, m: Pieza, soloPlanta = false) {
   const l = largo(m),
     dx = (m.u - m.x) / l,
     dy = (m.v - m.y) / l;
@@ -52,7 +54,7 @@ function atraviesa(t: Pieza, m: Pieza) {
       y = t.y + f * (t.v - t.y);
     const s = (x - m.x) * dx + (y - m.y) * dy,
       z = t.base + t.z + f * (t.zFin! - t.z) - m.base - m.z;
-    return s > 0 && s < l && z > 0 && z < m.alto;
+    return s > 0 && s < l && (soloPlanta || (z > 0 && z < m.alto));
   });
 }
 function encuentro(a: Pieza, b: Pieza) {
@@ -156,6 +158,17 @@ function evaluar({ a, b, mm }: Par, g: Grafo, tolerancia: number): Decision {
       );
     if (estructura(p) && mm <= tolerancia)
       return dictamen(previsto, "apoyo", "Contacto superficial del artefacto con su soporte dentro de la tolerancia.");
+    if (p.clase === "IFCWALL" && p.doc.rol === "estructura" && mm > tolerancia && t.perfil) {
+      const d = largo(p);
+      const lados = t.perfil.map(([x, y]) => ((t.x + x - p.x) * (p.v - p.y) - (t.y + y - p.y) * (p.u - p.x)) / d);
+      const margen = p.ancho / 2 + tolerancia / 1000;
+      if (Math.min(...lados) < -margen && Math.max(...lados) > margen)
+        return dictamen(
+          probable,
+          "artefacto en muro",
+          "El contorno sanitario ocupa ambos lados de un muro estructural. Verificar ubicación y dimensiones del artefacto.",
+        );
+    }
     return (
       alimentacion(t, p, g) ??
       dictamen(
@@ -255,6 +268,18 @@ function evaluar({ a, b, mm }: Par, g: Grafo, tolerancia: number): Decision {
           "La válvula queda completamente dentro del muro o viga. Confirmar registro y acceso para mantenimiento.",
         );
     }
+    if (
+      segmento(p) &&
+      m.clase === "IFCWALL" &&
+      m.doc.rol === "arquitectura" &&
+      /tabiq|partition|drywall/i.test(m.capa) &&
+      atraviesa(p, m)
+    )
+      return dictamen(
+        revisar,
+        "paso por tabique",
+        "Paso por tabique arquitectónico. Comprobar refuerzos, sellado y espacio disponible antes de considerarlo conflicto.",
+      );
     if (segmento(p) && atraviesa(p, m) && mm > tolerancia)
       return dictamen(
         probable,
@@ -289,5 +314,30 @@ export function clasificar(piezas: Pieza[], pares: Par[], tolerancia = 1): Resul
 export function revisar(piezas: Pieza[]) {
   if (!piezas.length || new Set(piezas.map((p) => p.guid)).size !== piezas.length)
     throw Error("El modelo está vacío o tiene identificadores repetidos.");
-  return clasificar(piezas, detectar(piezas));
+  const resultados = clasificar(piezas, detectar(piezas));
+  const existentes = new Set(resultados.map(({ a, b }) => [a.guid, b.guid].sort().join("/")));
+  const muros = piezas.filter((m) => m.clase === "IFCWALL" && m.doc.rol === "estructura");
+  for (const a of piezas) {
+    if (!segmento(a) || a.color !== "saneamiento" || !a.cotaEstimada || largo(a) < Math.abs(a.zFin! - a.z)) continue;
+    for (const b of muros) {
+      if (a.nivel !== b.nivel || !atraviesa(a, b, true) || existentes.has([a.guid, b.guid].sort().join("/"))) continue;
+      const dx = b.u - b.x,
+        dy = b.v - b.y;
+      const f = ((b.x - a.x) * dy - (b.y - a.y) * dx) / ((a.u - a.x) * dy - (a.v - a.y) * dx);
+      const z = a.base + a.z + f * (a.zFin! - a.z);
+      if (z + a.ancho / 2 >= b.base + b.z) continue;
+      resultados.push({
+        a,
+        b,
+        mm: 0,
+        soloPlanta: true,
+        estado: "Revisar",
+        regla: "cruce en planta",
+        posicion: [a.x + f * (a.u - a.x), a.y + f * (a.v - a.y), z],
+        motivo:
+          "Candidato 2D sin solape volumétrico. Desagüe bajo un muro estructural con cota estimada. Verificar elevación y continuidad bajo el piso.",
+      });
+    }
+  }
+  return resultados;
 }

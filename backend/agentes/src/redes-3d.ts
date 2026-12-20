@@ -1,3 +1,4 @@
+import { aguaCaliente } from "./capas-sanitarias";
 import type { Pieza } from "./solidos-ifc";
 import type { Planta, Marca } from "./evidencia-3d";
 import { ErrorPlanoIfc } from "./federacion";
@@ -165,7 +166,8 @@ export function conectar(plantas: Planta[], listas: Pieza[][], altura: number) {
           ({ t, q }) =>
             t.doc.rol === "agua" &&
             q.d < 0.015 &&
-            (!/caliente|fr[ií]a/i.test(m.capa) || t.color === (/caliente/i.test(m.capa) ? "caliente" : "fria")),
+            ((!aguaCaliente.test(m.capa) && !/fr[ií]a/i.test(m.capa)) ||
+              t.color === (aguaCaliente.test(m.capa) ? "caliente" : "fria")),
         )
         .sort((a, b) => a.q.d - b.q.d);
       const mejor = opciones[0];
@@ -255,6 +257,7 @@ export function conectar(plantas: Planta[], listas: Pieza[][], altura: number) {
     }
   }
   for (const { a, b, p, dz } of aristas) {
+    p.cotaEstimada = !anclados.has(a);
     if (conflictos.has(a)) p.criterio += " Desniveles incompatibles. Verificar.";
     else if (dz)
       p.criterio =

@@ -27,7 +27,7 @@ def informe(datos, revision=None):
     clasificacion = {}
     if revision is not None:
         for par in revision:
-            if par["estado"] != "Conexión directa":
+            if par["estado"] != "Conexión directa" and not par.get("soloPlanta"):
                 clave = tuple(sorted((par["a"]["guid"], par["b"]["guid"])))
                 if clave in clasificacion:
                     raise ValueError("Par repetido en la revisión")

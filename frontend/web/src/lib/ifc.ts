@@ -1,4 +1,4 @@
-import { IFCANNOTATION, IFCBEAM, IFCBUILDINGSTOREY, IFCPIPESEGMENT, IFCRELASSIGNSTOGROUP, IFCRELCONTAINEDINSPATIALSTRUCTURE, IFCSPACE, IFCWALL, type IfcAPI } from "web-ifc";
+import { IFCANNOTATION, IFCBEAM, IFCBUILDINGSTOREY, IFCPIPESEGMENT, IFCSANITARYTERMINAL, IFCVALVE, IFCRELASSIGNSTOGROUP, IFCRELCONTAINEDINSPATIALSTRUCTURE, IFCSPACE, IFCWALL, type IfcAPI } from "web-ifc";
 
 /**
  * Lo que el visor dibuja del IFC de una revisión (backend/agentes/src/ifc.ts), ya en ejes de
@@ -13,6 +13,7 @@ export interface ModeloIfc {
   /** Vigas (IfcBeam) y tramos de tubería (IfcPipeSegment) del modelo 3D del proyecto. */
   vigas: Pieza[];
   tuberias: Pieza[];
+  aparatos: Pieza[];
   /** Pisos del modelo (IfcBuildingStorey), de abajo hacia arriba. */
   pisos: string[];
   /** Trazos CAD de referencia (IfcAnnotation con curvas). */
@@ -114,6 +115,7 @@ export function leerModelo(api: IfcAPI, datos: Uint8Array): ModeloIfc {
     const muros = piezas(IFCWALL);
     const vigas = piezas(IFCBEAM);
     const tuberias = piezas(IFCPIPESEGMENT);
+    const aparatos = [...piezas(IFCSANITARYTERMINAL), ...piezas(IFCVALVE)];
 
     const capas: string[] = [];
     const trazos: ModeloIfc["trazos"] = [];
@@ -139,7 +141,7 @@ export function leerModelo(api: IfcAPI, datos: Uint8Array): ModeloIfc {
         if (obs) pines.set(obs, aThree([ox, oy, oz]));
       }
     }
-    return { recintos, muros, vigas, tuberias, pisos: pisos.map((p) => p.nombre), trazos, pines, capas };
+    return { recintos, muros, vigas, tuberias, aparatos, pisos: pisos.map((p) => p.nombre), trazos, pines, capas };
   } finally {
     api.CloseModel(id);
   }

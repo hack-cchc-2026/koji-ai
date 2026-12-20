@@ -127,6 +127,21 @@ it("sigue la alimentación dentro del artefacto y conserva la revisión si el re
     expect(r.estado).toBe(x > 1 ? "Falso positivo probable" : "Revisar");
   }
 });
+it("separa candidatos sanitarios de las interferencias con volumen y respeta cotas documentadas", () => {
+  const m = { ...muro, doc: { ...muro.doc, rol: "estructura" } };
+  const d = { ...tramo("d", 1, -1, 1, 1, -0.35), color: "saneamiento", cotaEstimada: true };
+  expect(detectar([m, d])).toHaveLength(0);
+  expect(revisar([m, d])[0]).toMatchObject({ estado: "Revisar", soloPlanta: true, posicion: [1, 0, -0.35] });
+  expect(revisar([m, { ...d, cotaEstimada: false }])).toHaveLength(0);
+  expect(revisar([m, { ...d, nivel: 1 }])).toHaveLength(0);
+  expect(revisar([m, { ...d, z: 0.5, zFin: 0.5 }])).toHaveLength(1);
+});
+it("mantiene a la vista los pasos por tabique sin equipararlos a un muro estructural", () => {
+  const t = tramo("t", 2, -1, 2, 1);
+  const m = { ...muro, capa: "ARQ-TABIQUE" };
+  expect(revisar([m, t])[0].estado).toBe("Revisar");
+  expect(revisar([{ ...m, doc: { ...m.doc, rol: "estructura" } }, t])[0].estado).toBe("Conflicto probable");
+});
 it("detecta penetración en ambos sentidos y separa un empotramiento", () => {
   const a = tramo("t", 2, -1, 2, 1);
   expect(revisar([muro, a])[0].regla).toBe("atraviesa");
