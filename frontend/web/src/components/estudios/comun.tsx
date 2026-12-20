@@ -47,9 +47,23 @@ export function duracion(s: number): string {
   return m ? `${m} min ${s % 60} s` : `${s} s`;
 }
 
-/** Nombre visible de una persona: la parte antes de @ si es un correo. El correo completo va en `title`. */
+const mayuscula = (s: string) => s.charAt(0).toLocaleUpperCase("es-CL") + s.slice(1);
+
+/**
+ * Nombre legible de una persona. Un correo se convierte en "Nombre I.": de
+ * "cristobal.sepulveda07@gmail.com" sale "Cristobal S."; sin separador, solo el nombre.
+ */
+export function nombrePersona(quien: string): string {
+  if (!quien.includes("@")) return quien;
+  const partes = quien.slice(0, quien.indexOf("@")).replace(/\d+/g, " ").split(/[._\-+\s]+/).filter(Boolean);
+  if (partes.length === 0) return quien;
+  const [nombre, apellido] = partes;
+  return apellido ? `${mayuscula(nombre)} ${apellido.charAt(0).toLocaleUpperCase("es-CL")}.` : mayuscula(nombre);
+}
+
+/** Nombre visible de una persona (nunca el correo). El correo completo va en `title`. */
 export function Persona({ quien, className }: { quien: string; className?: string }) {
-  const nombre = quien.includes("@") ? quien.slice(0, quien.indexOf("@")) : quien;
+  const nombre = nombrePersona(quien);
   return (
     <span className={className} title={quien}>
       {nombre}

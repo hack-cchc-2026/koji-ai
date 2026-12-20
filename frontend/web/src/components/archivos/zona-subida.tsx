@@ -347,7 +347,7 @@ function FilaSubida({
             <div className="space-y-1.5">
               <p className="text-cuerpo text-texto">
                 <span className="font-medium text-ok">Subido</span> como{" "}
-                <Link href={`/proyectos/${pid}/documentos/${r.documento.id}`} className="font-medium text-acento underline-offset-2 hover:underline">
+                <Link href={`/proyectos/${pid}/documentos/${r.documento.id}`} className="enlace font-medium">
                   {r.documento.nombre} <span className="font-mono">v{r.version.numero}</span>
                 </Link>
                 {r.nuevo_documento ? " · documento nuevo" : ""}

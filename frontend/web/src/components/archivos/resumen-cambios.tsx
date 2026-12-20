@@ -67,7 +67,7 @@ function FilaCambio({ pid, doc }: { pid: string; doc: Documento }) {
         )}
         <Link
           href={`${hrefDoc}/comparar?a=${a}&b=${b}`}
-          className="whitespace-nowrap text-cuerpo font-medium text-acento underline-offset-2 hover:underline"
+          className="enlace whitespace-nowrap text-cuerpo font-medium"
         >
           Ver comparación →
         </Link>

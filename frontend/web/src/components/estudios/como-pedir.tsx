@@ -18,12 +18,12 @@ export function EjemploPedido() {
     }
   };
   return (
-    <div className="flex items-start gap-2 border border-borde bg-superficie-2 p-2 text-left">
+    <div className="flex items-start gap-3 border border-borde bg-superficie-2 p-3 text-left">
       <code className="min-w-0 flex-1 break-words font-mono text-meta text-texto">«{PEDIDO_EJEMPLO}»</code>
       <button
         type="button"
         onClick={copiar}
-        className="shrink-0 border border-borde-fuerte px-2 py-1 text-meta text-texto hover:bg-superficie focus-visible:outline focus-visible:outline-1 focus-visible:outline-acento"
+        className="shrink-0 border border-borde-fuerte px-3 py-1 text-meta text-texto hover:bg-superficie"
       >
         {copiado ? "Copiado" : "Copiar"}
         <span className="sr-only" role="status">{copiado ? "Pedido copiado al portapapeles" : ""}</span>
@@ -67,7 +67,7 @@ export function ComoPedirEstudio() {
         aria-expanded={abierto}
         aria-controls={id}
         onClick={() => setAbierto((a) => !a)}
-        className="text-acento underline underline-offset-2 hover:no-underline focus-visible:outline focus-visible:outline-1 focus-visible:outline-acento"
+        className="enlace"
       >
         Cómo pedir un estudio
       </button>

@@ -1118,7 +1118,7 @@ export function LienzoCad({
             <>
           <div className="flex items-center justify-between border-b border-borde px-3 py-2">
               <span className="rotulo">Capas · {capas.length}</span>
-              <button type="button" className="text-meta text-acento hover:underline disabled:text-texto-3 disabled:no-underline" disabled={apagadas.size === 0} onClick={() => setApagadas(new Set())}>Prender todas</button>
+              <button type="button" className="enlace text-meta" disabled={apagadas.size === 0} onClick={() => setApagadas(new Set())}>Prender todas</button>
             </div>
             <input
               value={filtroCapa}

@@ -101,7 +101,7 @@ export function AplicarAgentes({ e, proyecto, setProyecto, nuevos, aprobadosAqui
       {hecho && (
         <p className="px-5 pb-4 text-cuerpo text-ok">
           Quedó en {hecho.aplicacion.roles.map((r) => `${AGENTE[r.rol]} (${r.criterios})`).join(", ")}.{" "}
-          <Link className="underline" href={`/proyectos/${hecho.aplicacion.proyecto_id}/agentes`}>
+          <Link className="enlace font-medium" href={`/proyectos/${hecho.aplicacion.proyecto_id}/agentes`}>
             Ver los contextos
           </Link>
           {hecho.sin_agente.length > 0 && (
@@ -120,7 +120,7 @@ export function AplicarAgentes({ e, proyecto, setProyecto, nuevos, aprobadosAqui
                 <span className="text-texto-2">
                   <Persona quien={a.aprobado_por} className="font-semibold text-texto" /> aplicó {a.criterios.length}{" "}
                   {a.criterios.length === 1 ? "criterio" : "criterios"} a{" "}
-                  <Link className="underline" href={`/proyectos/${a.proyecto_id}/agentes`}>
+                  <Link className="enlace font-medium" href={`/proyectos/${a.proyecto_id}/agentes`}>
                     {nombreProyecto(a.proyecto_id)}
                   </Link>{" "}
                   · {a.roles.map((r) => `${AGENTE[r.rol]} (${r.criterios})`).join(", ")}

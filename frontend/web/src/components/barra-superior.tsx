@@ -7,7 +7,7 @@ import { type ReactNode } from "react";
 import { type Celda, useCeldas } from "./cajetin";
 import { MenuCuenta } from "./cuenta";
 import { LogoMuzubi } from "./logo-muzubi";
-import { cx } from "./ui";
+import { cx, IconoRevision, IconoTipo } from "./ui";
 
 const SECCIONES = [
   { texto: "Proyectos", href: "/" },
@@ -66,7 +66,9 @@ export function BarraSuperior() {
               <CeldaBarra key={i} href={!ultima ? c.href : undefined} actual={ultima} flecha={esPadre} titulo={esPadre ? `Volver a ${c.texto}` : undefined}>
                 {/* Rótulo sin condensar: el de cajetín (75 %) se lee como 9 px en un proyector. */}
                 {c.rotulo && <span className="shrink-0 font-mono text-rotulo uppercase tracking-wide text-texto-3">{c.rotulo}</span>}
-                <span className={cx("truncate text-cuerpo", ultima ? "font-medium text-texto" : "text-texto-2 underline-offset-4 group-hover:text-texto group-hover:underline")}>{c.texto}</span>
+                {c.icono === "revision" ? <IconoRevision className="size-3.5 shrink-0 text-texto-2" />
+                  : c.icono && <IconoTipo tipo={c.icono} className="size-3.5 shrink-0 text-texto-2" />}
+                <span className={cx("truncate text-cuerpo", ultima ? "font-medium text-texto" : "text-texto-2 group-hover:text-texto")} title={c.texto}>{c.texto}</span>
               </CeldaBarra>
             );
           })}

@@ -27,7 +27,7 @@ export function VistaEstudio({ eid }: { eid: string }) {
     return (
       <main className="mx-auto w-full max-w-pagina flex-1 px-4 py-6 sm:px-6">
         <MensajeError error={error} servicio="agentes">
-          <Link href="/estudios" className="text-acento hover:underline">← Volver a Estudios</Link>
+          <Link href="/estudios" className="enlace">← Volver a Estudios</Link>
         </MensajeError>
       </main>
     );
@@ -41,6 +41,8 @@ export function VistaEstudio({ eid }: { eid: string }) {
   const porProyecto = aprobadosPorProyecto(e);
   const aprobadosAqui = (proyecto && porProyecto.get(proyecto)) || new Set<string>();
   const nuevos = [...sel].filter((k) => !aprobadosAqui.has(k));
+  // Criterios distintos aprobados en algún proyecto: el último paso del embudo.
+  const aprobadosTotal = new Set([...porProyecto.values()].flatMap((cs) => [...cs])).size;
   const alternar = (clave: string) => {
     const n = new Set(sel);
     if (n.has(clave)) n.delete(clave);
@@ -50,30 +52,47 @@ export function VistaEstudio({ eid }: { eid: string }) {
 
   return (
     <main className="mx-auto w-full max-w-pagina flex-1 space-y-8 px-4 py-6 sm:px-6">
-      <div className="space-y-1">
-        <Migas items={[{ texto: "Estudios", href: "/estudios" }, { texto: e.nombre }]} />
-        <h1 className="flex flex-wrap items-center gap-3 text-titulo-l font-bold tracking-tight text-texto">
-          {e.nombre} <PildoraEstudio estado={e.estado} />
-        </h1>
-        <p className="text-meta text-texto-2">
-          <Carpeta ruta={e.carpeta} className="font-mono" /> · <Persona quien={e.creado_por} /> · empezó {fecha(e.creado_en)}
-          {m.duracion_s != null && <> · duró {duracion(m.duracion_s)}</>}
-        </p>
-      </div>
+      <header className="space-y-6">
+        <div className="space-y-2">
+          <Migas items={[{ texto: "Estudios", href: "/estudios" }, { texto: e.nombre }]} />
+          <h1 className="flex flex-wrap items-center gap-3 text-titulo-l font-bold tracking-tight text-texto">
+            {e.nombre} {vivo && <PildoraEstudio estado={e.estado} />}
+          </h1>
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-meta text-texto-3">
+            <span>Carpeta <Carpeta ruta={e.carpeta} className="text-texto-2" /></span>
+            <span aria-hidden>·</span>
+            <Persona quien={e.creado_por} className="text-texto-2" />
+            <span aria-hidden>·</span>
+            {vivo || !e.terminado_en ? (
+              <span>empezó {fecha(e.creado_en)}</span>
+            ) : (
+              // Con el estudio terminado, las cinco fases se reducen a esta línea.
+              <span className="inline-flex items-center gap-1.5 text-texto-2" title={FASES.map((f) => f.texto).join(" → ")}>
+                <span className="text-ok" aria-hidden>✓</span> Terminado el {fecha(e.terminado_en)} · {FASES.length} fases
+              </span>
+            )}
+            {m.duracion_s != null && <><span aria-hidden>·</span><span>duró {duracion(m.duracion_s)}</span></>}
+          </p>
+          {vivo && <div className="pt-2"><Fases actual={e.fase} vivo={vivo} /></div>}
+        </div>
 
-      <Fases actual={e.fase} vivo={vivo} />
-
-      <div className="grid grid-cols-2 gap-px border border-borde bg-borde md:grid-cols-5">
-        <Cifra rotulo="Proyectos revisados" valor={numero(m.proyectos)} detalle={`${m.aptos} aptos para concluir`} />
-        <Cifra rotulo="Archivos inventariados" valor={numero(m.archivos)} detalle={`${numero(m.por_tipo.planos)} planos · ${numero(m.por_tipo.pdf + m.por_tipo.word)} documentos`} />
-        <Cifra rotulo="Archivos leídos" valor={numero(m.archivos_leidos)} detalle={m.archivos ? `${numero((m.archivos_leidos / m.archivos) * 100, 1)} % del total` : "—"} />
-        <Cifra rotulo="Casos de interferencia" valor={numero(m.casos)} detalle={`${Object.keys(m.casos_por_disciplina).length} disciplinas`} />
-        <Cifra
-          rotulo="Criterios concluidos"
-          valor={numero(m.criterios)}
-          detalle={`${m.criterios_por_confianza.alta} alta · ${m.criterios_por_confianza.media} media · ${m.criterios_por_confianza.baja} baja`}
-        />
-      </div>
+        <div className="space-y-4">
+        <FraseAprendizaje e={e} aprobados={aprobadosTotal} />
+        <Embudo e={e} aprobados={aprobadosTotal} />
+        {e.resultado && (
+          <p className="max-w-prose text-meta text-texto-3">
+            <span className={cx("font-medium", NIVEL[e.resultado.calidad_global.nivel])}>Datos de calidad {e.resultado.calidad_global.nivel}:</span>{" "}
+            {e.resultado.calidad_global.explicacion}{" "}
+            {(e.resultado.limitaciones.length > 0 || e.resultado.evidencia_descartada.length > 0) && (
+              <button type="button" className="enlace" onClick={() => {
+                setPestana("conclusiones");
+                requestAnimationFrame(() => document.getElementById("limitaciones")?.scrollIntoView({ block: "start" }));
+              }}>Ver limitaciones</button>
+            )}
+          </p>
+        )}
+        </div>
+      </header>
 
       <div className="flex border-b border-borde" role="tablist" aria-label="Secciones del estudio">
         {([["conclusiones", "Conclusiones"], ["evidencia", "Evidencia"], ["bitacora", "Bitácora"]] as const).map(([v, t]) => (
@@ -146,7 +165,7 @@ function Fases({ actual, vivo }: { actual: EstudioDetalle["fase"]; vivo: boolean
         const hecha = j < i || (j === i && !vivo);
         const ahora = j === i && vivo;
         return (
-          <li key={f.fase} className={cx("border-l border-borde px-3 py-2 first:border-l-0", ahora && "bg-acento-fondo")} aria-current={ahora ? "step" : undefined}>
+          <li key={f.fase} className={cx("border-l border-borde px-4 py-3 first:border-l-0", ahora && "bg-acento-fondo")} aria-current={ahora ? "step" : undefined}>
             <p className="rotulo">Fase {j + 1}</p>
             <p className={cx("flex items-center gap-1.5 text-cuerpo font-medium", ahora ? "text-acento" : hecha ? "text-texto" : "text-texto-3")}>
               {ahora && <span className="size-1.5 bg-acento" aria-hidden />}
@@ -160,13 +179,57 @@ function Fases({ actual, vivo }: { actual: EstudioDetalle["fase"]; vivo: boolean
   );
 }
 
-function Cifra({ rotulo, valor, detalle }: { rotulo: string; valor: string; detalle: string }) {
+/** "De 113 proyectos, Muzubi aprendió 7 criterios. 4 están aprobados para los agentes." */
+function FraseAprendizaje({ e, aprobados }: { e: EstudioDetalle; aprobados: number }) {
+  const m = e.metricas;
+  const vivo = e.estado === "en_curso";
+  if (vivo && !e.resultado) {
+    return (
+      <p className="max-w-prose text-titulo font-medium text-texto">
+        Muzubi está revisando {plural(m.proyectos, "proyecto", "proyectos")}. Los criterios aparecen al cerrar el estudio.
+      </p>
+    );
+  }
   return (
-    <div className="bg-superficie px-4 py-3">
-      <p className="rotulo">{rotulo}</p>
-      <p className="font-mono text-titulo font-medium text-texto">{valor}</p>
-      <p className="text-meta text-texto-2">{detalle}</p>
-    </div>
+    <p className="max-w-prose text-titulo font-medium text-texto">
+      De {plural(m.proyectos, "proyecto", "proyectos")}, Muzubi aprendió {plural(m.criterios, "criterio", "criterios")}.{" "}
+      {aprobados === 0 ? (
+        <span className="text-texto-2">Ninguno está aprobado todavía para los agentes.</span>
+      ) : (
+        <span className="text-acento">
+          {aprobados} {aprobados === 1 ? "está aprobado" : "están aprobados"}
+        </span>
+      )}
+      {aprobados > 0 && " para los agentes."}
+    </p>
+  );
+}
+
+/**
+ * El camino del aprendizaje en una línea: proyectos → aptos → casos → criterios → aprobados.
+ * El filtro se ve (de 113 a 16) sin una caja de alerta, y el último paso, en menta, es una persona
+ * que aprueba.
+ */
+function Embudo({ e, aprobados }: { e: EstudioDetalle; aprobados: number }) {
+  const m = e.metricas;
+  const pasos: { n: number; texto: string; ayuda: string; fin?: boolean }[] = [
+    { n: m.proyectos, texto: m.proyectos === 1 ? "proyecto" : "proyectos", ayuda: `${numero(m.archivos)} archivos inventariados, ${numero(m.archivos_leidos)} leídos` },
+    { n: m.aptos, texto: m.aptos === 1 ? "apto" : "aptos", ayuda: "Superan el filtro de calidad: tienen versiones, actas o especificaciones para concluir" },
+    { n: m.casos, texto: m.casos === 1 ? "caso" : "casos", ayuda: "Interferencias resueltas con evidencia (actas, RDI, observaciones)" },
+    { n: m.criterios, texto: m.criterios === 1 ? "criterio" : "criterios", ayuda: `${m.criterios_por_confianza.alta} de confianza alta · ${m.criterios_por_confianza.media} media · ${m.criterios_por_confianza.baja} baja` },
+    { n: aprobados, texto: aprobados === 1 ? "aprobado" : "aprobados", ayuda: "Una persona los aprobó para los agentes de un proyecto", fin: true },
+  ];
+  return (
+    <ol className="flex flex-wrap items-baseline gap-x-3 gap-y-2 border-y border-borde px-4 py-4" aria-label="Del estudio a los agentes">
+      {pasos.map((p, i) => (
+        <li key={p.texto} className="flex items-baseline gap-3" title={p.ayuda}>
+          {i > 0 && <span className="text-texto-3" aria-hidden>→</span>}
+          <span className={cx("text-cuerpo", p.fin ? "text-acento" : "text-texto-2")}>
+            <span className={cx("font-mono text-titulo-s font-medium", p.fin ? "text-acento" : "text-texto")}>{numero(p.n)}</span> {p.texto}
+          </span>
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -191,11 +254,6 @@ function ResultadoEstudio({ e, aprobacion }: { e: EstudioDetalle; aprobacion: Ap
   const r = e.resultado!;
   return (
     <section className="space-y-8" aria-label="Resultado">
-      <p className="max-w-prose text-cuerpo text-texto-2">
-        <span className={cx("font-medium", NIVEL[r.calidad_global.nivel])}>Datos de calidad {r.calidad_global.nivel}:</span>{" "}
-        {r.calidad_global.explicacion}
-      </p>
-
       <div className="grid items-start gap-6 md:grid-cols-2">
         <Perfil titulo="Coordinador: cómo decide" resumen={r.coordinador.resumen} criterios={r.coordinador.criterios} prefijo="coordinador" aprobacion={aprobacion} />
         {r.perfiles.map((p) => (
@@ -218,7 +276,7 @@ function ResultadoEstudio({ e, aprobacion }: { e: EstudioDetalle; aprobacion: Ap
       )}
 
       {(r.limitaciones.length > 0 || r.evidencia_descartada.length > 0) && (
-        <Tarjeta titulo="Limitaciones">
+        <Tarjeta titulo="Limitaciones" className="scroll-mt-20" id="limitaciones">
           <ul className="list-disc space-y-1.5 px-9 py-4 text-cuerpo text-texto-2">
             {r.limitaciones.map((l, i) => (
               <li key={i}>{l}</li>
