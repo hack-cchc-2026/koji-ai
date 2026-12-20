@@ -45,6 +45,8 @@ export function DescargaModelo3d({ pid, planos }: { pid: string; planos: Documen
       const blob = await res.blob();
       if (!(await blob.slice(-64).text()).includes("END-ISO-10303-21;"))
         throw new Error("Descarga incompleta. Intenta nuevamente.");
+      if (!(await blob.text()).includes("=IFCEXTRUDEDAREASOLID("))
+        throw new Error("El IFC no contiene sólidos 3D. Revisa los planos seleccionados.");
       const link = document.createElement("a");
       link.href = URL.createObjectURL(blob);
       link.download = "Muzubi-3D.ifc";
@@ -58,14 +60,14 @@ export function DescargaModelo3d({ pid, planos }: { pid: string; planos: Documen
     }
   };
   return (
-    <details className="border border-borde text-meta text-texto-2">
+    <details open className="border border-borde text-meta text-texto-2">
       <summary className="cursor-pointer px-3 py-2 font-medium text-texto">
-        Modelo 3D preliminar <span className="font-mono text-texto-3">IFC4</span>
+        Modelo 3D de coordinación <span className="font-mono text-texto-3">IFC4</span>
       </summary>
       <div className="space-y-3 border-t border-borde p-3">
         <ul className="list-disc space-y-0.5 pl-4">
-          <li>Elige cuatro planos distintos.</li>
-          <li>Excluye los eléctricos y no inicia una revisión.</li>
+          <li>Selecciona los cuatro planos para generar un modelo preliminar con sólidos 3D.</li>
+          <li>Para descargar el modelo con las decisiones aplicadas, abre la revisión 3D correspondiente.</li>
         </ul>
         {seleccion.map(({ rol, label, id }) => (
           <label className="block min-w-0 space-y-1" key={rol}>
@@ -127,8 +129,8 @@ export function DescargaModelo3d({ pid, planos }: { pid: string; planos: Documen
           <p>Se modela una vez cada planta identificada.</p>
           <p>Verifica altura, secciones, diámetros y cotas de montaje: son estimados.</p>
         </QueEsEsto>
-        <button type="button" className={`${boton.secundario} w-full`} disabled={cargando || !completos} onClick={descargar}>
-          {cargando ? "Generando sólidos…" : "Descargar modelo 3D IFC"}
+        <button type="button" className={`${boton.primario} w-full`} disabled={cargando || !completos} onClick={descargar}>
+          {cargando ? "Generando sólidos…" : "Descargar modelo 3D (IFC)"}
         </button>
         <p role="status" className="text-texto-3">{!completos ? "Falta elegir cuatro versiones diferentes." : estado}</p>
         <Interferencias3d versiones={seleccion.map(({id,label})=>({id,nombre:opciones.find(d=>d.ultima_version.id===id)?.nombre ?? label}))} key={url} url={url} bloqueado={!completos || cargando} />

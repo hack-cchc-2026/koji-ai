@@ -104,7 +104,7 @@ export function PanelRevisiones({ pid, planos }: { pid: string; planos: Document
                     <option value="mm">Milímetros</option>
                   </select>
                 </label>
-                <QueEsEsto titulo="¿Cómo se usa en el IFC?">
+                <QueEsEsto titulo="¿Cómo se alinean las referencias 2D?">
                   <ul className="list-disc space-y-1 pl-4">
                     <li>Elige arquitectura como plano principal.</li>
                     <li><span className="font-medium text-texto">Automática:</span> estima la unidad con los arcos de puertas; si faltan datos, conserva la declarada.</li>
@@ -123,8 +123,11 @@ export function PanelRevisiones({ pid, planos }: { pid: string; planos: Document
             <section className="space-y-3 border-t border-borde pt-4" aria-label="Exportar a IFC">
               <p className="rotulo">Exportar a IFC</p>
               <DescargaModelo3d pid={pid} planos={listos} />
+              <details className="space-y-2 text-meta text-texto-2">
+                <summary className="cursor-pointer">Referencias 2D opcionales</summary>
+                <p>Incluye los dibujos del proyecto como líneas y anotaciones, sin sólidos 3D.</p>
               {listos.length > 1 && <details className="text-meta text-texto-2">
-                <summary className="cursor-pointer">Ajustar planos del IFC del proyecto <span className="text-texto-3">(opcional)</span></summary>
+                <summary className="cursor-pointer">Ajustar alineación de referencias <span className="text-texto-3">(opcional)</span></summary>
                 <div className="mt-2 space-y-2">
                   <p className="text-texto-3">Solo si conoces dos puntos comunes: coordenadas en el principal y luego en cada plano, en el mismo orden. En blanco se alinea solo.</p>
                   {listos.filter(d => d.ultima_version.id !== version).map(d => {
@@ -149,11 +152,12 @@ export function PanelRevisiones({ pid, planos }: { pid: string; planos: Document
                   if (!(await blob.slice(-64).text()).includes("END-ISO-10303-21;")) throw new Error("IFC incompleto. Revisa las extracciones.");
                   const link = document.createElement("a");
                   link.href = URL.createObjectURL(blob);
-                  link.download = "proyecto.ifc";
+                  link.download = "Muzubi-referencias-2D.ifc";
                   link.click();
                   setTimeout(() => URL.revokeObjectURL(link.href), 30000);
                 } catch (e) { setError(e); } finally { setEnviando(false); }
               }} title="Referencias 2D de todos los planos del proyecto">Descargar referencias 2D (IFC)</button>
+              </details>
             </section>
           </>
         )}
