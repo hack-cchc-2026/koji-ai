@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { LIMITES } from "../src/config";
 import type { Decision } from "../src/decisiones";
 import { pedirJson, type ConfigLLM } from "../src/llm";
-import { bloqueoPlanV2, claveObs, contextoV2, origenV2, planoConjuntoV2, materialV2, PLAN, SISTEMA_V2, validarPlanV2 } from "../src/planificador-v2";
+import { bloqueoPlanV2, claveObs, contextoV2, formaV2, origenV2, planoConjuntoV2, materialV2, PLAN, SISTEMA_V2, validarPlanV2 } from "../src/planificador-v2";
 import type { Observacion, PlanoExtraccion } from "../src/tipos";
 
 // Plano en milímetros: 1 m = 1000 unidades. El pin de "ele-1" está en (6600, 3050).
@@ -238,5 +238,27 @@ describe("planificador v2: ninguna observación se pierde en el camino", () => {
     expect(["SAN-1", " san-1 ", "san-1 (alta)", "## san-1", "san-1: ducto"].map(claveObs)).toEqual(Array(5).fill("san-1"));
     const [p] = validarPlanV2({ pasos: [{ observacion: "ELE-1 (alta)", porque: "", operacion: { tipo: "mover", handle: "E1", dx: 0.3, dy: 0 } }] }, ctx);
     expect(p).toMatchObject({ id: "ele-1", aplicado: true });
+  });
+});
+
+describe("planificador v2: forma de lo agregado", () => {
+  it("los rótulos de la revisión de producción no son todos el mismo tubo", () => {
+    const reales: [string, string][] = [
+      ["TABIQUES, PUERTAS, VANOS Y RECINTOS ETIQ", "A-TABIQUE"],
+      ["RECINTO HUMEDO + VENTILACION SANITARIA", "A-TABIQUE"],
+      ["PASADA AF POR E-MURO 6.50,7.50 c/sello", "AGUA-FRIA"],
+      ["PASADA AC POR E-MURO EJE 5 c/sello", "AGUA-CALIENTE"],
+      ["TRAZADO AS/AG A WC, LAV, DUCHA Y LAVAD", "ALCANTARILLADO"],
+      ["CAMARA DE INSPECCION + TAPA RF", "S-ALC"],
+    ];
+    expect(reales.map(([r, c]) => formaV2(undefined, r, c))).toEqual(["tabique", "ducto", "pasada", "pasada", "trazado", "camara"]);
+  });
+
+  it("usa la forma del planificador si es válida y deduce si no", () => {
+    expect(formaV2("Cámara", "x")).toBe("camara");
+    expect(formaV2("cilindro", "ducto Ø110")).toBe("ducto");
+    expect(formaV2(undefined, "algo raro")).toBe("marca");
+    const [p] = validarPlanV2({ pasos: [{ observacion: "ele-1", porque: "", operacion: { tipo: "agregar", dx: 0.2, dy: 0, capa: "SAN", rotulo: "pasada af", forma: "pasada" } }] }, ctx);
+    expect(p.dibujo).toMatchObject({ k: "agregar", forma: "pasada" });
   });
 });

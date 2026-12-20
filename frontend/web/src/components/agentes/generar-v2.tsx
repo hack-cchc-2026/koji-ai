@@ -4,12 +4,12 @@ import dynamic from "next/dynamic";
 import { useEffect, useId, useMemo, useState } from "react";
 
 import { generarPlanV2, urlIfc } from "@/api/agentes";
-import type { Observacion, PasoV2, PlanV2, Revision } from "@/api/agentes-tipos";
+import type { FormaV2, Observacion, PasoV2, PlanV2, Revision } from "@/api/agentes-tipos";
 import type { PlanoExtraccion } from "@/api/archivos-tipos";
 import { colorAci, LienzoCad } from "@/components/archivos/lienzo-cad";
 import { unidadesReales } from "@/components/archivos/panel-agente";
 import { boton, cx } from "@/components/ui";
-import { aplicables, cambios3d, duracionCorreccion, estadoCorreccion, fuenteV2, inicioPaso, MAX_OBSERVACIONES_V2, metrosPorUnidad, planEjemplo, TIEMPO } from "@/lib/generar-v2";
+import { aplicables, cambios3d, duracionCorreccion, estadoCorreccion, formaDe, fuenteV2, inicioPaso, MAX_OBSERVACIONES_V2, metrosPorUnidad, planEjemplo, TIEMPO } from "@/lib/generar-v2";
 import { movimientoReducido } from "@/lib/movimiento";
 import { Prototipo } from "./correccion";
 import { pinesDe } from "./proyeccion-v2";
@@ -56,6 +56,18 @@ function Anillo() {
   );
 }
 
+/** Lo agregado en planta, con la misma forma que en 3D: ducto, pasada, cámara, tabique, tramo, artefacto o marca. */
+function IconoAgregado({ forma, x, y }: { forma: FormaV2; x: number; y: number }) {
+  const trazo = { className: "fill-none stroke-diff-agregado", strokeWidth: 2 };
+  if (forma === "ducto") return <circle cx={x} cy={y} r={10} {...trazo} />;
+  if (forma === "pasada") return <><rect x={x - 12} y={y - 4} width={24} height={8} {...trazo} /><path d={`M${x} ${y - 10} V${y + 10}`} {...trazo} /></>;
+  if (forma === "camara") return <><rect x={x - 9} y={y - 9} width={18} height={18} {...trazo} /><path d={`M${x - 9} ${y - 9} L${x + 9} ${y + 9} M${x + 9} ${y - 9} L${x - 9} ${y + 9}`} {...trazo} /></>;
+  if (forma === "tabique") return <rect x={x - 20} y={y - 3} width={40} height={6} className="fill-diff-agregado" />;
+  if (forma === "trazado") return <><path d={`M${x} ${y} H${x + 40}`} {...trazo} strokeDasharray="6 3" /><circle cx={x} cy={y} r={3} className="fill-diff-agregado" /></>;
+  if (forma === "artefacto") return <rect x={x - 8} y={y - 10} width={16} height={20} {...trazo} />;
+  return <path d={`M${x} ${y - 9} L${x + 9} ${y} L${x} ${y + 9} L${x - 9} ${y} Z`} {...trazo} />;
+}
+
 /** Lo que se dibuja sobre el plano: pines y los cambios aplicados hasta ahora. */
 function CapaCorreccion({ aPantalla, tam, obs, pasos, hechos, actual, alturaTexto }: {
   aPantalla: (x: number, y: number) => [number, number]; tam: { w: number; h: number };
@@ -77,7 +89,7 @@ function CapaCorreccion({ aPantalla, tam, obs, pasos, hechos, actual, alturaText
               const [ax, ay] = aPantalla(d.x, d.y);
               return (
                 <>
-                  <circle cx={ax} cy={ay} r={10} className="fill-none stroke-diff-agregado" strokeWidth={2} />
+                  <IconoAgregado forma={d.forma ?? formaDe(d.rotulo, p.capa)} x={ax} y={ay} />
                   <text x={ax + 14} y={ay + 20} className="fill-diff-agregado font-mono text-meta">{d.rotulo}</text>
                 </>
               );

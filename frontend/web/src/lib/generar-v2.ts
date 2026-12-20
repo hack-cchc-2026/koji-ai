@@ -1,4 +1,4 @@
-import type { FuenteV2, Observacion, OrigenV2, PasoV2 } from "@/api/agentes-tipos";
+import type { FormaV2, FuenteV2, Observacion, OrigenV2, PasoV2 } from "@/api/agentes-tipos";
 import { DUR } from "@/lib/movimiento";
 
 /**
@@ -102,6 +102,8 @@ export function estadoCorreccion(t: number, n: number): { pensando: boolean; act
 export interface Cambio3D {
   id: string;
   k: "agregar" | "mover" | "texto" | "nube";
+  /** Qué se agrega (solo "agregar"): define la forma en 3D. */
+  forma?: FormaV2;
   dx: number;
   dy: number;
   /** Posición anterior (solo "mover"). */
@@ -125,9 +127,24 @@ export function cambios3d(pasos: PasoV2[], hechos: number, escala: number): Camb
     const rel = (x: number, y: number) => [r3((x - p.x) * escala), r3((y - p.y) * escala)] as const;
     const base = { id: p.id, dx: 0, dy: 0, dx0: 0, dy0: 0 };
     if (!p.aplicado || d.k === "nube") return { ...base, k: "nube", rotulo: p.aplicado ? "" : "para el proyectista" };
-    if (d.k === "agregar") { const [dx, dy] = rel(d.x, d.y); return { ...base, k: "agregar", dx, dy, rotulo: d.rotulo }; }
+    if (d.k === "agregar") { const [dx, dy] = rel(d.x, d.y); return { ...base, k: "agregar", dx, dy, rotulo: d.rotulo, forma: d.forma ?? formaDe(d.rotulo, p.capa) }; }
     if (d.k === "texto") { const [dx, dy] = rel(d.x, d.y); return { ...base, k: "texto", dx, dy, rotulo: `${d.antes} → ${d.despues}` }; }
     const [dx, dy] = rel(d.x, d.y), [dx0, dy0] = rel(d.x0, d.y0);
     return { ...base, k: "mover", dx, dy, dx0, dy0, rotulo: d.rotulo };
   });
+}
+
+/**
+ * La forma de lo agregado deducida del rótulo y la capa: la misma regla que el backend
+ * (planificador-v2.formaV2), para los planes guardados antes de que el planificador la dijera.
+ */
+export function formaDe(rotulo: string, capa = ""): FormaV2 {
+  const t = `${rotulo} ${capa}`.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (/pasada|sello|manga|perforac/.test(t)) return "pasada";
+  if (/camara|tapa|registro|inspecc/.test(t)) return "camara";
+  if (/ducto|ventilac|bajada|shaft|chimenea|extracc/.test(t)) return "ducto";
+  if (/trazado|alcantar|tuber|caner|canaliz|circuito|recorrido|\bred\b/.test(t)) return "trazado";
+  if (/\bwc\b|lavamanos|lavaplatos|ducha|tina|artefacto|calefon|enchufe|lumin|tablero/.test(t)) return "artefacto";
+  if (/tabique|muro|puerta|vano|recinto|ventana/.test(t)) return "tabique";
+  return "marca";
 }

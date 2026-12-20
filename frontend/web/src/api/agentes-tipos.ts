@@ -32,7 +32,8 @@ export interface Mensaje {
 /** Un paso del plan de "Generar v2 con IA" (backend/agentes/src/planificador-v2.ts), en coordenadas del plano. */
 export type DibujoV2 =
   | { k: "nube" }
-  | { k: "agregar"; x: number; y: number; rotulo: string }
+  /** `forma`: qué se agrega (los planes anteriores no la traen: se deduce del rótulo). */
+  | { k: "agregar"; x: number; y: number; rotulo: string; forma?: FormaV2 }
   | { k: "texto"; x: number; y: number; antes: string; despues: string }
   | { k: "mover"; x0: number; y0: number; x: number; y: number; rotulo: string };
 export interface PasoV2 {
@@ -42,6 +43,8 @@ export interface PasoV2 {
   accion: string; capa: string; aplicado: boolean; motivo: string | null; dibujo: DibujoV2; porque: string | null;
 }
 /** De dónde salen las órdenes del plan: decisiones del coordinador o, sin ninguna, sugerencias de los agentes. */
+/** Qué se agrega en la v2, para dibujarlo con su forma (backend: planificador-v2.FORMAS_V2). */
+export type FormaV2 = "ducto" | "pasada" | "camara" | "tabique" | "trazado" | "artefacto" | "marca";
 export type OrigenV2 = "decisiones" | "sugerencias" | "mixto";
 /** De dónde sale un paso: la decisión del coordinador o, sin decisión, la sugerencia de los agentes. */
 export type FuenteV2 = "decision" | "sugerencia";

@@ -1,6 +1,7 @@
 // Corre con `bun test`.
 import { describe, expect, it } from "bun:test";
-import { aplicables, cambios3d, origenV2, duracionCorreccion, estadoCorreccion, inicioPaso, metrosPorUnidad, planEjemplo, TIEMPO } from "../src/lib/generar-v2";
+import type { PasoV2 } from "../src/api/agentes-tipos";
+import { aplicables, cambios3d, formaDe, origenV2, duracionCorreccion, estadoCorreccion, inicioPaso, metrosPorUnidad, planEjemplo, TIEMPO } from "../src/lib/generar-v2";
 import { REVISION_EJEMPLO } from "../src/lib/revision-ejemplo";
 
 const todoDecidido = REVISION_EJEMPLO.observaciones.map((o) => ({ ...o, decision: o.decision ?? `d-${o.id}` }));
@@ -89,5 +90,26 @@ describe("decisiones y, sin decisión, sugerencias", () => {
 
   it("el guion del ejemplo corre sin decidir nada", () => {
     expect(planEjemplo(sinDecidir).length).toBeGreaterThan(0);
+  });
+});
+
+describe("forma de lo agregado", () => {
+  it("deduce la forma igual que el backend (rótulos reales de producción)", () => {
+    expect([
+      formaDe("TABIQUES, PUERTAS, VANOS Y RECINTOS ETIQ", "A-TABIQUE"),
+      formaDe("RECINTO HUMEDO + VENTILACION SANITARIA", "A-TABIQUE"),
+      formaDe("PASADA AF POR E-MURO 6.50,7.50 c/sello", "AGUA-FRIA"),
+      formaDe("TRAZADO AS/AG A WC, LAV, DUCHA Y LAVAD", "ALCANTARILLADO"),
+      formaDe("CAMARA DE INSPECCION + TAPA RF", "S-ALC"),
+      formaDe("ducto Ø110", "SAN-VENTILACION"),
+      formaDe("cosa"),
+    ]).toEqual(["tabique", "ducto", "pasada", "trazado", "camara", "ducto", "marca"]);
+  });
+
+  it("el 3D recibe la forma del plan o, en planes viejos, la deducida", () => {
+    const paso = (forma?: "camara"): PasoV2 => ({ id: "s", x: 0, y: 0, severidad: "alta", accion: "", capa: "S-ALC", aplicado: true, motivo: null, porque: null,
+      dibujo: { k: "agregar", x: 1, y: 0, rotulo: "PASADA AF c/sello", ...(forma ? { forma } : {}) } });
+    expect(cambios3d([paso("camara")], 1, 1)[0].forma).toBe("camara");
+    expect(cambios3d([paso()], 1, 1)[0].forma).toBe("pasada");
   });
 });

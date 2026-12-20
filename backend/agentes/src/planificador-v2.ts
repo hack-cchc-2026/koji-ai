@@ -15,10 +15,31 @@ import type { Geo, Observacion, PlanoExtraccion, Revision } from "./tipos";
 type Entidad = PlanoExtraccion["entidades"][number];
 type XY = [number, number];
 
+/** Qué se agrega, para dibujarlo con su forma (y no todo como el mismo tubo). */
+export const FORMAS_V2 = ["ducto", "pasada", "camara", "tabique", "trazado", "artefacto", "marca"] as const;
+export type FormaV2 = (typeof FORMAS_V2)[number];
+
+/**
+ * La forma de lo agregado: la que diga el planificador si es válida; si no, por el rótulo y la capa.
+ * El orden importa: "pasada AF c/sello" es pasada aunque diga agua; "recinto húmedo + ventilación", ducto.
+ */
+export function formaV2(forma: string | undefined, rotulo: string, capa = ""): FormaV2 {
+  const f = (forma ?? "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if ((FORMAS_V2 as readonly string[]).includes(f)) return f as FormaV2;
+  const t = `${rotulo} ${capa}`.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (/pasada|sello|manga|perforac/.test(t)) return "pasada";
+  if (/camara|tapa|registro|inspecc/.test(t)) return "camara";
+  if (/ducto|ventilac|bajada|shaft|chimenea|extracc/.test(t)) return "ducto";
+  if (/trazado|alcantar|tuber|caner|canaliz|circuito|recorrido|\bred\b/.test(t)) return "trazado";
+  if (/\bwc\b|lavamanos|lavaplatos|ducha|tina|artefacto|calefon|enchufe|lumin|tablero/.test(t)) return "artefacto";
+  if (/tabique|muro|puerta|vano|recinto|ventana/.test(t)) return "tabique";
+  return "marca";
+}
+
 /** Lo que se dibuja en la web por cada paso, en coordenadas del plano (las mismas del pin). */
 export type DibujoV2 =
   | { k: "nube" }
-  | { k: "agregar"; x: number; y: number; rotulo: string }
+  | { k: "agregar"; x: number; y: number; rotulo: string; forma: FormaV2 }
   | { k: "texto"; x: number; y: number; antes: string; despues: string }
   /** Desplaza la entidad con centro en (x0, y0) hasta (x, y). */
   | { k: "mover"; x0: number; y0: number; x: number; y: number; rotulo: string };
@@ -213,7 +234,7 @@ export const claveObs = (s: string) => s.trim().toLowerCase().replace(/^#+\s*/, 
 const OPERACION = z.discriminatedUnion("tipo", [
   z.object({ tipo: z.literal("mover"), handle: z.string(), dx: z.number(), dy: z.number() }),
   z.object({ tipo: z.literal("cambiar_texto"), handle: z.string(), texto: z.string() }),
-  z.object({ tipo: z.literal("agregar"), dx: z.number(), dy: z.number(), capa: z.string(), rotulo: z.string() }),
+  z.object({ tipo: z.literal("agregar"), dx: z.number(), dy: z.number(), capa: z.string(), rotulo: z.string(), forma: z.string().optional() }),
   z.object({ tipo: z.literal("nube"), nota: z.string() }),
 ]);
 
@@ -228,8 +249,12 @@ export const SISTEMA_V2 =
   `una frase. Las operaciones posibles son solo estas, con distancias en metros relativas al pin:\n` +
   `- mover: desplaza una entidad cercana (handle de la lista) dx, dy. Máximo ${LIMITES.max_mover_v2_m} m.\n` +
   `- cambiar_texto: reemplaza el texto de una entidad de texto cercana (handle de la lista).\n` +
-  `- agregar: un elemento nuevo (ducto, pasada, artefacto) en dx, dy del pin, en la capa que corresponda, con un rótulo corto.\n` +
-  `- nube: si la decisión no se puede dibujar en planta (alturas, materiales, especificaciones), una nota corta.\n` +
+  `- agregar: UN elemento físico nuevo en dx, dy del pin, en la capa que corresponda, con un rótulo corto en minúsculas ` +
+  `(máximo 30 caracteres, p. ej. "pasada af Ø25 c/sello") y su "forma": ${FORMAS_V2.map((f) => `"${f}"`).join(", ")} ` +
+  `(ducto: vertical, ventilación o bajada; pasada: cruce por un muro; camara: cámara o tapa de registro; tabique: muro o tabique; ` +
+  `trazado: tramo de cañería o canalización horizontal; artefacto: WC, lavamanos, calefón, enchufe; marca: otro).\n` +
+  `- nube: si la decisión no se puede dibujar como un elemento (rotular recintos, alturas, materiales, especificaciones, ` +
+  `"completar el trazado" sin geometría), una nota corta.\n` +
   `Devuelve exactamente un paso por cada observación del material, con "observacion" igual al id del título (por ejemplo "san-1"). ` +
   `Usa solo handles de la lista de esa observación. No inventes observaciones ni entidades. Responde en español.`;
 
@@ -265,7 +290,8 @@ export function validarPlanV2(plan: z.infer<typeof PLAN>, ctx: ContextoV2): Paso
         pasos.push(rechazo(`agregar ${rotulo}`, capa, `Queda a ${r2(dist)} m del pin: fuera del radio de ${LIMITES.radio_v2_m} m.`));
         continue;
       }
-      pasos.push({ ...base, accion: `agregar ${rotulo}`, capa, aplicado: true, motivo: null, dibujo: { k: "agregar", x: d.x + metros(op.dx), y: d.y + metros(op.dy), rotulo } });
+      pasos.push({ ...base, accion: `agregar ${rotulo}`, capa, aplicado: true, motivo: null,
+        dibujo: { k: "agregar", x: d.x + metros(op.dx), y: d.y + metros(op.dy), rotulo, forma: formaV2(op.forma, rotulo, capa) } });
       continue;
     }
     const ent = d.porHandle.get(op.handle);
