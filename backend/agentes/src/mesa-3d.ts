@@ -13,6 +13,7 @@ export function revisionGeometrica(
   resultados: Resultado[],
   control: ReturnType<typeof controlInterno> = { pendientes: [], avisos: [] },
   recalculo = false,
+  planta?: ReturnType<typeof import("./cruces-planta").cruzarPlantas>,
 ): Revision {
   const abiertos = resultados.filter(paraMesa);
   const observaciones = abiertos.map(({ a, b, posicion, motivo, regla }, i): Observacion => {
@@ -40,10 +41,9 @@ export function revisionGeometrica(
         " / " +
         b.capa,
       detalle: [
-        abiertos[i].soloPlanta
-          ? "Solo proyección en planta."
-          : "Profundidad de separación de los sólidos de " + abiertos[i].mm.toFixed(1) + " mm.",
-        comprobarPaso(a,b),
+        "Solape de los sólidos de " + abiertos[i].mm.toFixed(1) + " mm.",
+        ...(planta?.coincidencias.has(abiertos[i]) ? ["Muzubi corroboró internamente el cruce en planta."] : []),
+        comprobarPaso(a, b),
         motivo,
         a.doc.rol + " · " + a.h + " · nivel " + (a.nivel + 1) + ". " + a.criterio,
         b.doc.rol + " · " + b.h + " · nivel " + (b.nivel + 1) + ". " + b.criterio,
@@ -57,32 +57,6 @@ export function revisionGeometrica(
       elementos: [a, b].map((p) => ({ guid: p.guid, clase: p.clase, handle: p.h })),
     };
   });
-  for (const p of control.pendientes) {
-    if (p.categoria === "Descartados") continue;
-    const { a, b, punto } = p.grupo;
-    observaciones.push({
-      controlCAD: { doc: p.version, handles: [...a.handles, ...b.handles] },
-      id: "cad-" + (observaciones.length + 1),
-      rol: [a, b].some((l) => l.disciplina === "sanitaria") ? "sanitario" : "arquitecto",
-      ronda: 1,
-      categoria3d: "Requieren verificación",
-      titulo: "Control CAD · " + a.capa + " / " + b.capa,
-      detalle: [
-        p.motivo,
-        modelo.docs.find((d) => d.id === p.version)?.rol ?? "Plano",
-        "Referencias CAD",
-        a.handles.join(", "),
-        "/",
-        b.handles.join(", "),
-        "Punto en coordenadas del dibujo",
-        punto.join(", "),
-      ].join(" "),
-      severidad: "media",
-      norma: null,
-      ubicacion: null,
-      respuestas: [],
-    });
-  }
   if (!observaciones.length && !recalculo)
     throw new ErrorPlanoIfc("No hay hallazgos abiertos para la mesa. " + control.avisos.join(" "));
   const ahora = new Date().toISOString();
@@ -102,6 +76,7 @@ export function revisionGeometrica(
     archivos: modelo.docs.map((d) => d.nombre),
     plano: "Coordinación 3D",
     modelo3d: modelo,
+    controlPlanta: planta && { sinModelo: planta.sinModelo, parcial: planta.parcial, recuperados: planta.recuperados },
     unidad_ifc: unidad,
     estado: "terminada",
     ronda: 1,

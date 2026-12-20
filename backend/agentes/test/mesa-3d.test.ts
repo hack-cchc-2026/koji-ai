@@ -39,7 +39,27 @@ it("lleva también encuentros e incertidumbres a la mesa y sirve el IFC de las m
     d: { ...plano, entidades: [linea("S-ALC", "alc", [1200, 2700, 3000, 2700]), aparato] },
   };
   const env = {
-    DB: { prepare: () => ({ bind: () => ({ run: async () => {}, first: async () => ({ id: "test" }) }) }) },
+    DB: {
+      prepare: () => ({
+        bind: () => ({
+          run: async () => {},
+          all: async () => ({
+            results: [
+              {
+                id: "conservar",
+                decision: "Conservar",
+                motivo: "Prueba local",
+                decidido_en: "2026-12-20",
+                disciplinas: "[]",
+                propuestas: "[]",
+                handles: "[]",
+              },
+            ],
+          }),
+          first: async () => ({ id: "test" }),
+        }),
+      }),
+    },
     FILES: {
       fetch: async (url: string) =>
         Response.json(
@@ -66,7 +86,10 @@ it("lleva también encuentros e incertidumbres a la mesa y sirve el IFC de las m
   const r = await pedir("proyectos/demo/revisiones-3d?" + query, "POST");
   expect(r.status).toBe(201);
   const rev = (await r.json()) as Revision;
-  expect(rev.observaciones).toHaveLength(12);
+  // El desagüe bajo el muro solo coincide en planta.
+  expect(rev.observaciones).toHaveLength(11);
+  expect(rev.observaciones.some(o=>o.detalle.includes("corroboró internamente"))).toBe(true);
+  expect(rev.observaciones.every(o=>!o.controlCAD && !o.detalle.includes("Solo proyección"))).toBe(true);
   expect(rev.agentes.every((a) => a.estado === "esperando" && !a.llamadas)).toBe(true);
   expect(rev.observaciones.every((o) => !o.decision && !o.respuestas.length)).toBe(true);
   expect(mock.guardar).toHaveBeenCalledOnce();
@@ -131,5 +154,5 @@ it("lleva también encuentros e incertidumbres a la mesa y sirve el IFC de las m
   );
   expect(sinCambio.modelo3d).toEqual(rev.modelo3d);
   expect(sinCambio.observaciones).toEqual(rev.observaciones);
-  expect(rev.observaciones.flatMap((o) => o.elementos!.map((e) => e.handle))).toContain("alc");
+  expect(rev.observaciones.flatMap((o) => o.elementos!.map((e) => e.handle))).not.toContain("alc");
 });

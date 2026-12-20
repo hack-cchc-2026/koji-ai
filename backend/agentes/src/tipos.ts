@@ -87,6 +87,7 @@ export interface Revision {
   /** Último plan de "Generar v2 con IA" (planificador-v2.ts) y cuántos se generaron. */
   planV2?: import("./planificador-v2").PlanV2;
   planesV2?: number;
+  controlPlanta?: Pick<ReturnType<typeof import("./cruces-planta").cruzarPlantas>, "sinModelo" | "parcial" | "recuperados">;
   auditoriaCAD?: {fecha:string; hallazgo:string; informe:string; cambios?:{guid:string; nuevo:string; antes:number[]; despues:number[]}[]; retirados?:Observacion[]}[];
   modelo3d?: {contornosEstructurales?:boolean;cotas?:import("./relectura-cad").CotaCAD[];docs:import("./modelo-3d").Documento3d[];altura?:number;anclas:Record<string,number[]>};
   id: string;

@@ -68,7 +68,9 @@ export async function* modelo3d(
   anclas = new Map<string, number[]>(),
   geometria = false,
   contornosEstructurales = true,
-  ruta?: import("./ruta-agua").Ruta,
+  ruta?: import("./ruta-agua").Ruta | import("./ruta-agua").Ruta[],
+  cambios?: import("./actualizar-ifc").Cambio[],
+  trazos?: Tramo[][],
 ) {
   if (
     docs.length !== 4 ||
@@ -241,5 +243,6 @@ export async function* modelo3d(
         plantas.push({ ...structuredClone(original), tipo: true, numero, numeroUnico: true });
     }
   }
-  yield* escribirSolidos(id, nombre, docs, plantas, alto, seleccion, perfiles, geometria, ruta);
+  if (trazos) for (const p of plantas) trazos.push(p.tramos.map(t => ({...t})));
+  yield* escribirSolidos(id, nombre, docs, plantas, alto, seleccion, perfiles, geometria, ruta, cambios);
 }

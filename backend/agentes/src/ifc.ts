@@ -130,7 +130,7 @@ function contornoDe(x: PlanoExtraccion, r: PlanoExtraccion["recintos"][number]):
   return null;
 }
 
-export function generarIfc(rev: Revision, x: PlanoExtraccion, proyecto: string, otro?: PlanoExtraccion): string {
+export function generarIfc(rev: Revision, x: PlanoExtraccion, proyecto: string, otro?: PlanoExtraccion, decisiones: import("./decisiones").DecisionDeObservacion[] = []): string {
   let fuentes:Map<string,Fuente>|undefined;
   if(rev.version_ids?.length === 2) {
     if(!otro) throw new ErrorPlanoIfc("Falta el segundo plano de la revisión.");
@@ -303,6 +303,11 @@ export function generarIfc(rev: Revision, x: PlanoExtraccion, proyecto: string, 
       `IFCANNOTATION(${g(`obs-${o.id}`)},$,${texto(`${o.id} ${o.titulo}`)},${texto(o.detalle)},${texto(`Observación ${DEF_ROL[o.rol].nombre}`)},${colocar(lPiso, ...m(px, py), ALTURA_PISO)},$)`,
     );
     anotaciones.set(o.id, an);
+    const d = decisiones.find(d => d.observacion === o.id);
+    if (d) pset("decision-" + o.id, "Muzubi_Decision", [an], [
+      ["Id", textoLargo(d.id)], ["Decision", textoLargo(d.decision)], ["Motivo", textoLargo(d.motivo)],
+      ["Resultado", textoLargo("Sin cambio geométrico. Requiere modelo 3D.")],
+    ]);
     pset(`obs-${o.id}`, "Koji_Observacion", [an], [
       ["Id", etiqueta(o.id)],
       ["Disciplina", etiqueta(DEF_ROL[o.rol].nombre)],

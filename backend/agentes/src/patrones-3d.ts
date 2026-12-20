@@ -1,4 +1,4 @@
-import { categoria, paraMesa } from "../../../frontend/web/src/lib/control-3d";
+import { categoria, paraMesa, volumetrico } from "../../../frontend/web/src/lib/control-3d";
 // Reutilizar el mismo motor geométrico puro y las reglas de la revisión interactiva.
 import { revisar, type Resultado } from "../../../frontend/web/src/lib/clasificar-3d";
 import type { Pieza } from "../../../frontend/web/src/lib/solapes-3d";
@@ -26,7 +26,8 @@ function firma(p: Pieza) {
   ]);
 }
 
-export function agruparPatrones(resultados: Resultado[]) {
+export function agruparPatrones(datos: Resultado[]) {
+  const resultados = datos.filter(volumetrico);
   const conjuntos = new Map<string, Resultado[]>(),
     firmas = new Map<Pieza, string>();
   const de = (p: Pieza) => {
@@ -91,7 +92,7 @@ export async function analizarSolidos(datos: AsyncIterable<string>) {
   }
   const piezas: Pieza[] = JSON.parse(json);
   try {
-    return { piezas, elementos: piezas.length, resultados: revisar(piezas) };
+    return { piezas, elementos: piezas.length, resultados: revisar(piezas).filter(volumetrico) };
   } catch (e) {
     throw new ErrorPlanoIfc(e instanceof Error ? e.message : "No se pudo revisar el modelo.");
   }
