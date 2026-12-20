@@ -3,7 +3,8 @@ import { OrquestadorAgent } from "../src/agentes/orquestador";
 import { EspecialistaAgent } from "../src/agentes/especialista";
 import { revisionGeometrica } from "../src/mesa-3d";
 import type { Resultado } from "../../../frontend/web/src/lib/clasificar-3d";
-const mock = vi.hoisted(() => ({ especialista: vi.fn(), llm: vi.fn() }));
+vi.mock("../src/relectura-cad",()=>({revisarCAD:(...args:unknown[])=>mock.revisar(...args)}));
+const mock = vi.hoisted(() => ({ revisar:vi.fn(), especialista: vi.fn(), llm: vi.fn() }));
 vi.mock("agents", () => ({ Agent: class {}, getAgentByName: () => ({ contrastarModelo: mock.especialista }) }));
 vi.mock("../src/contextos", () => ({ leerContexto: async () => ({ markdown: "Contexto del proyecto" }) }));
 vi.mock("../src/expediente", () => ({ normasParaRol: async () => ({ md: "Normas del proyecto" }) }));
@@ -73,4 +74,17 @@ it("preserva la opinión disponible y permite reintentar solo la faltante", asyn
   await orq.marcarDecision("bim-2", "id", "acuerdo");
   expect(typeof (await orq.consultarModelo("bim-2"))).toBe("string");
   expect(mock.llm).toHaveBeenCalledTimes(3);
+});
+
+it("una solicitud activa al coordinador y sanitaria recibe su evidencia sin historial",async()=>{
+ const orq=mesa();
+ mock.revisar.mockImplementation(async s=>({...s,auditoriaCAD:[{hallazgo:"bim-1",informe:"Trazado sin conexión acreditada."}]}));
+ mock.llm.mockReset().mockResolvedValueOnce({postura:"objeta",texto:"Verificar V1 y V2 del plano.",revisarCAD:true}).mockResolvedValueOnce({postura:"objeta",texto:"Pedir cota de eje."});
+ const rev=await orq.consultarModelo("bim-1");
+ if(typeof rev==="string")throw Error(rev);
+ expect(mock.revisar).toHaveBeenCalledOnce();
+ expect(rev.observaciones[0].respuestas[0].texto).not.toMatch(/V[12]/);
+ expect(mock.llm.mock.calls[1][1].usuario).toContain("Trazado sin conexión acreditada");
+ await orq.consultarModelo("bim-2",true);
+ expect(mock.llm).toHaveBeenCalledTimes(2);
 });

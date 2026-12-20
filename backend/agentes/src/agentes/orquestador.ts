@@ -1,3 +1,6 @@
+import { revisarCAD } from "../relectura-cad";
+import { leerControlCAD } from "../expediente";
+import { sinHistorial } from "../lenguaje-cad";
 // OrquestadorAgent: conduce una revisión. Nombre del Durable Object = id de la revisión.
 //
 // 1. preparar: lee el plano (koji-ai-files), asegura el contexto .md de cada rol (lo genera desde
@@ -105,7 +108,7 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
   private consultandoModelo = false;
 
   // El inventario ya está completo. Cada consulta se limita al caso que abrió el coordinador.
-  async consultarModelo(id:string):Promise<Revision|string>{
+  async consultarModelo(id:string,soloCAD=false):Promise<Revision|string>{
     const s=this.state;
     const o=s.observaciones.find(x=>x.id===id);
     if(!s.modelo3d || !o?.categoria3d || o.categoria3d==="Descartados" || o.decision)
@@ -113,6 +116,16 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
     if(this.consultandoModelo) return "Hay una consulta en curso en esta mesa.";
     this.consultandoModelo=true;
     try {
+      const verificar=async()=>{
+        const inicio=this.state;
+        const revisada=await revisarCAD(inicio,id,vid=>leerExtraccion(this.env.FILES,vid),async()=>Promise.all(
+          inicio.modelo3d!.docs.map(async ({id,nombre})=>({id,nombre,datos:await leerControlCAD(this.env.FILES,id)}))));
+        if(this.state.mensajes.length!==inicio.mensajes.length || this.state.observaciones.some((x,i)=>x.decision!==inicio.observaciones[i]?.decision))throw Error("La mesa cambió. Repite la comprobación del plano.");
+        this.setState(revisada);
+        await this.env.DB.prepare("UPDATE revisiones SET n_observaciones = ? WHERE id = ?").bind(revisada.observaciones.length,s.id).run();
+        return revisada;
+      };
+      if(soloCAD)return await verificar();
       const decisiones=await this.decisiones();
       for(const rol of ["arquitecto","sanitario"] as const){
         const actual=this.state.observaciones.find(x=>x.id===id)!;
@@ -123,12 +136,15 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
           return actual.respuestas.length>o.respuestas.length ? this.state : "Presupuesto de agentes agotado. Las respuestas recibidas quedan guardadas.";
         const contexto=await leerContexto(this.env.DB,s.proyecto_id,rol);
         const normas=await normasParaRol(this.env.FILES,s.proyecto_id,rol);
-        const material=JSON.stringify({
+        const material=sinHistorial(JSON.stringify({
+          informeCAD:this.state.auditoriaCAD?.filter(x=>x.hallazgo===id).at(-1)?.informe,
           hallazgo:actual,criterios:contexto?.markdown.slice(0,LIMITES.max_contexto_md),
           decisiones:decisionesMd(decisiones,rol),normas:normas.md
-        });
+        }),s.modelo3d.docs);
         const stub=await getAgentByName(this.env.EspecialistaAgent,nombreEspecialista(s.id,rol));
         const {respuesta,uso}=await stub.contrastarModelo(rol,material);
+        if(respuesta)respuesta.texto=sinHistorial(respuesta.texto,s.modelo3d.docs);
+
         this.setState({...this.state,tokens:this.state.tokens+uso.tokens,
           agentes:this.state.agentes.map(a=>a.rol!==rol?a:{...a,estado:respuesta?"entregó":"error",tokens:a.tokens+uso.tokens,llamadas:a.llamadas+uso.llamadas}),
           observaciones:this.state.observaciones.map(x=>x.id!==id || !respuesta?x:{...x,respuestas:[...x.respuestas,{rol,...respuesta}]})
@@ -136,6 +152,10 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
         this.agregarMensajes([{de:rol,para:"todos",tipo:respuesta?"respuesta":"error",ref:id,
           texto:respuesta?respuesta.texto:"Consulta incompleta. El hallazgo sigue abierto."}]);
         await this.env.DB.prepare("UPDATE revisiones SET tokens = ? WHERE id = ?").bind(this.state.tokens,s.id).run();
+        if(respuesta?.revisarCAD && !this.state.observaciones.find(x=>x.id===id)?.decision){
+          const revisada=await verificar();
+          if(!revisada.observaciones.some(x=>x.id===id))return revisada;
+        }
       }
       return this.state;
     } finally {

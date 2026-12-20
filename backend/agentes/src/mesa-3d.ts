@@ -11,6 +11,7 @@ export function revisionGeometrica(
   unidad: string | undefined,
   resultados: Resultado[],
   control: ReturnType<typeof controlInterno> = { pendientes: [], avisos: [] },
+  recalculo=false,
 ): Revision {
   const abiertos = resultados.filter(paraMesa);
   const observaciones = abiertos.map(({ a, b, posicion, motivo, regla }, i): Observacion => {
@@ -42,8 +43,8 @@ export function revisionGeometrica(
           ? "Solo proyección en planta."
           : "Solape del modelo de " + abiertos[i].mm.toFixed(1) + " mm.",
         motivo,
-        a.doc.nombre + " · " + a.h + " · nivel " + (a.nivel + 1) + ". " + a.criterio,
-        b.doc.nombre + " · " + b.h + " · nivel " + (b.nivel + 1) + ". " + b.criterio,
+        a.doc.rol + " · " + a.h + " · nivel " + (a.nivel + 1) + ". " + a.criterio,
+        b.doc.rol + " · " + b.h + " · nivel " + (b.nivel + 1) + ". " + b.criterio,
         "Regla " + regla + ". Verificar cotas y geometría estimada.",
       ].join(" "),
       severidad: "media",
@@ -58,6 +59,7 @@ export function revisionGeometrica(
     if (p.categoria === "Descartados") continue;
     const { a, b, punto } = p.grupo;
     observaciones.push({
+      controlCAD:{doc:p.version,handles:[...a.handles,...b.handles]},
       id: "cad-" + (observaciones.length + 1),
       rol: [a, b].some((l) => l.disciplina === "sanitaria") ? "sanitario" : "arquitecto",
       ronda: 1,
@@ -65,8 +67,7 @@ export function revisionGeometrica(
       titulo: "Control CAD · " + a.capa + " / " + b.capa,
       detalle: [
         p.motivo,
-        p.archivo,
-        p.version,
+        modelo.docs.find(d=>d.id===p.version)?.rol ?? "Plano",
         "Referencias CAD",
         a.handles.join(", "),
         "/",
@@ -80,7 +81,7 @@ export function revisionGeometrica(
       respuestas: [],
     });
   }
-  if (!observaciones.length)
+  if (!observaciones.length && !recalculo)
     throw new ErrorPlanoIfc("No hay hallazgos abiertos para la mesa. " + control.avisos.join(" "));
   const ahora = new Date().toISOString();
   const conflictos = observaciones.filter((o) => o.categoria3d === "Conflictos 3D").length;
@@ -97,7 +98,7 @@ export function revisionGeometrica(
     version_id: modelo.docs[0].id,
     version_ids: modelo.docs.map((d) => d.id),
     archivos: modelo.docs.map((d) => d.nombre),
-    plano: "Coordinación 3D · " + modelo.docs[0].nombre,
+    plano: "Coordinación 3D",
     modelo3d: modelo,
     unidad_ifc: unidad,
     estado: "terminada",

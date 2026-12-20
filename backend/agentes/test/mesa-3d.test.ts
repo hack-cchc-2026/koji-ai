@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { plano } from "./fixtures";
 import type { Env, PlanoExtraccion, Revision } from "../src/tipos";
+import { revisarCAD } from "../src/relectura-cad";
 import worker from "../src/index";
 const mock = vi.hoisted(() => ({ guardar: vi.fn(), ver: vi.fn() }));
 vi.mock("agents", () => ({ getAgentByName: () => ({ registrarModelo: mock.guardar, ver: mock.ver }) }));
@@ -25,6 +26,7 @@ it("lleva también encuentros e incertidumbres a la mesa y sirve el IFC de las m
     b: { ...plano, entidades: [linea("E-MURO", "e", [2100, 1100, 2100, 2900])] },
     c: {
       ...plano,
+      textos:[...plano.textos,...[1200,3000].map(x=>({x,y:1400,capa:"texto",texto:"Cota de eje (NPT) = -35 cm"}))],
       entidades: [
         linea("S-AP-CAL", "cal", [1200, 1400, 3000, 1400]),
         linea("S-AP-FRIA", "fria", [1200, 1600, 3000, 1600]),
@@ -75,5 +77,25 @@ it("lleva también encuentros e incertidumbres a la mesa y sirve el IFC de las m
     for (const e of o.elementos!) expect(ifc).toContain(e.guid);
   }
   expect(rev.observaciones.map((o) => o.posicion![2]).sort()).toEqual(expect.arrayContaining([0.3, 0.4, 0.55]));
+  const caso=rev.observaciones.find(o=>o.elementos?.some(e=>e.handle==="cal"))!;
+  const otro=rev.observaciones.find(o=>!o.elementos?.some(e=>e.handle==="cal"))!;
+  otro.decision="conservar";
+  const controles=async()=>[];
+  const leer=async (id:string)=>fuentes[id];
+  const corregida=await revisarCAD(rev,caso.id,leer,controles);
+  expect(corregida.auditoriaCAD?.[0].cambios?.[0].despues).toEqual([-0.35,-0.35]);
+  expect(corregida.observaciones.find(o=>o.id===otro.id)?.decision).toBe("conservar");
+  expect(corregida.observaciones.some(o=>o.id===caso.id)).toBe(false);
+  expect(corregida.observaciones.length).toBeLessThan(rev.observaciones.length);
+  expect(corregida.auditoriaCAD?.[0].retirados?.some(x=>x.id===caso.id)).toBe(true);
+  mock.ver.mockResolvedValue(corregida);
+  const salida=await (await pedir("revisiones/"+rev.id+"/revision.ifc")).text();
+  const cambio=corregida.auditoriaCAD![0].cambios![0];
+  expect(salida).toContain(cambio.nuevo);
+  expect(salida).not.toContain(cambio.guid);
+  expect(fuentes.c.textos.at(-1)?.texto).toContain("(NPT)");
+  const sinCambio=await revisarCAD(rev,caso.id,async id=>id==="c"?{...fuentes.c,textos:fuentes.c.textos.slice(0,-1)}:fuentes[id],controles);
+  expect(sinCambio.modelo3d).toEqual(rev.modelo3d);
+  expect(sinCambio.observaciones).toEqual(rev.observaciones);
   expect(rev.observaciones.flatMap((o) => o.elementos!.map((e) => e.handle))).toContain("alc");
 });

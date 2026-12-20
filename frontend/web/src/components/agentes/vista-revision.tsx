@@ -84,6 +84,8 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
   proyecto: { nombre: string; documentos: Documento[] } | undefined; alDetener: () => void; alDecidir: (r: Revision) => void;
 }) {
   const vivo = enCurso(rev.estado);
+  const auditoria=rev.auditoriaCAD?.at(-1);
+  const enlaceIfc=urlIfc(rid)+(auditoria?.cambios?"?cad="+encodeURIComponent(auditoria.fecha):"");
   const linea = useMemo(() => armarLinea(rev), [rev]);
   const r = useReproduccion(linea, vivo);
   // Lo que ya pasó en el instante actual: una sola vez por cuadro, para cifras e informe.
@@ -232,7 +234,7 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
           {!ejemplo && (vivo ? (
             <button className={boton.secundario} onClick={alDetener}>Detener</button>
           ) : (
-            <a className={boton.primario} href={urlIfc(rid)} download title="Modelo IFC con las observaciones, para abrir en Revit o Navisworks">Descargar IFC</a>
+            <a className={boton.primario} href={enlaceIfc} download title="Modelo IFC con las observaciones, para abrir en Revit o Navisworks">Descargar IFC</a>
           ))}
         </div>
       </div>
@@ -253,7 +255,7 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
         <div ref={escena} className="lienzo relative isolate min-h-120 overflow-hidden">
           {con3d && grande === "modelo" && (
             <div className="absolute inset-0">
-              <VisorIfc url={urlIfc(rid)} plano={rev.plano} alto="h-full"
+              <VisorIfc key={enlaceIfc} url={enlaceIfc} plano={rev.plano} alto="h-full"
                 observaciones={filtro && filtro !== "orquestador" ? rev.observaciones.filter((o) => o.rol === filtro) : rev.observaciones}
                 seleccion={elegida} onSeleccion={setElegida} />
             </div>
@@ -341,6 +343,10 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
               </button>
             ))}
           </div>
+          {auditoria && <details key={auditoria.fecha} open className="max-h-40 overflow-auto border-b border-borde p-3 text-meta">
+            <summary className="cursor-pointer font-medium">Coordinador · revisión CAD</summary>
+            {rev.auditoriaCAD?.slice().reverse().map((a,i)=><p key={i} className="mt-2">{a.hallazgo} · {a.informe} {a.cambios?.map(c=>c.antes.join(" / ")+" → "+c.despues.join(" / ")+" m").join(", ")}</p>)}
+          </details>}
           {pestana==="observaciones" && rev.observaciones.some(o=>o.categoria3d) && (
             <input type="search" value={busqueda} onChange={e=>setBusqueda(e.target.value)} className="w-full border-b border-borde bg-superficie px-3 py-2 text-meta" aria-label="Buscar hallazgos" placeholder="Buscar por capa, regla, nivel o GUID"/>
           )}
