@@ -6,6 +6,7 @@ import { NOMBRE } from "@/api/agentes";
 import type { Observacion, Revision } from "@/api/agentes-tipos";
 import type { PlanoExtraccion } from "@/api/archivos-tipos";
 import { cx } from "@/components/ui";
+import { ComparadorV2 } from "./comparador-v2";
 import { anclas, chocan, type Caja as CajaRotulo } from "./colocar-rotulos";
 import { Prototipo } from "./correccion";
 import { useDatosDecision } from "./decision";
@@ -178,6 +179,8 @@ export function PrototipoV2({ rev, ex, version, id, alCerrar }: {
           )}
         </div>
       </div>
+
+      <div className="border-t border-borde p-4"><ComparadorV2 obs={rev.observaciones} ex={ex} version={version} /></div>
 
       <p className="border-t border-borde px-4 py-3 text-meta text-texto-3">
         Muzubi dibujaría estas correcciones como marcas en el DXF; el proyectista las aprueba en su CAD (vía MCP) y Muzubi verifica la v{version}.
