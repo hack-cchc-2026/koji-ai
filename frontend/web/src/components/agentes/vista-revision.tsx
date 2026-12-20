@@ -738,7 +738,7 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
 
         {vista === "tabla" && (
           <InformeDetalle ahora={ahora} rev={rev} linea={linea} t={r.t} alVer={verEnPlano} pid={pid} abierta={traza} setAbierta={(id) => { setTraza(id); if (id) setElegidaSolo(id); }}
-            plano={nombrePlano} alAbrirDecision={abrirDecision}
+            plano={nombrePlano} alAbrirDecision={abrirDecision} alActualizar={alDecidir}
             alIr={(t) => { setVista("lista"); r.pausar(); r.ir(t); requestAnimationFrame(() => escena.current?.scrollIntoView({ block: "center", behavior: movimientoReducido() ? "auto" : "smooth" })); }} />
         )}
       </section>
