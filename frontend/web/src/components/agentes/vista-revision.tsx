@@ -13,6 +13,7 @@ import { useContextos, useRevision } from "@/hooks/use-agentes";
 import { useExtraccion, useProyecto } from "@/hooks/use-archivos";
 import { hace, numero } from "@/lib/formato";
 import { DUR, EASE, movimientoReducido } from "@/lib/movimiento";
+import { interferenciasAResolver } from "@/lib/correccion-propuesta";
 import { PLANO_EJEMPLO, REVISION_EJEMPLO } from "@/lib/revision-ejemplo";
 import { colorAci, LienzoCad } from "@/components/archivos/lienzo-cad";
 import { Migas } from "@/components/archivos/migas";
@@ -22,6 +23,7 @@ import { PildoraRevision } from "./estado";
 import type { Caja } from "./colocar-rotulos";
 import { type BajoMesa, CapaAgentes, Hilo, LineaTiempo, Mesa, TarjetaContexto, TINTA, useReproduccion } from "./mesa-revision";
 import { FranjaCiclo, type PasoCiclo, pasosCiclo } from "./ciclo";
+import { VistaV2 } from "./correccion";
 import { HojaDecision } from "./decision";
 import { Conclusion, InformeDetalle } from "./informe";
 import { ChipsLectura, TextoLectura } from "./lectura";
@@ -424,14 +426,14 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
   const medidas = rev.observaciones
     .filter((o) => (o.categoria3d ? o.categoria3d === "Conflictos 3D" && (o.elementos?.length ?? 0) >= 2 : o.respuestas.some((x) => x.postura === "interferencia")))
     .sort((a, b) => ORDEN_GRAVEDAD[a.severidad] - ORDEN_GRAVEDAD[b.severidad]);
-  const acciones: Pick<PasoCiclo, "ir" | "href">[] = [
+  const acciones: Pick<PasoCiclo, "ir" | "href" | "extra">[] = [
     conLectura
       ? { ir: () => { enLista("observaciones"); setVerLectura(true); marcar(() => document.getElementById("lectura-especialistas")); } }
       : hrefPlano ? { href: hrefPlano } : { ir: () => verEnPlano() },
     { ir: () => { if (conPlano) setGrande("plano"); verEnPlano(medidas[0]?.id); } },
     { ir: () => { enLista("hilo"); marcar(() => lateral.current); } },
     { ir: () => { enLista("observaciones"); marcar(() => lateral.current); } },
-    hrefPlano ? { href: `${hrefPlano}?vista=revisiones` } : {},
+    { ...(hrefPlano ? { href: `${hrefPlano}?vista=revisiones` } : {}), extra: datos.vivo ? undefined : <VistaV2 ids={interferenciasAResolver(rev)} /> },
   ];
   const pasos: PasoCiclo[] = datos.pasos.map((p, i) => ({ ...p, ...acciones[i] }));
   const proxima = rev.observaciones.filter((o) => !o.decision).sort((a, b) => ORDEN_GRAVEDAD[a.severidad] - ORDEN_GRAVEDAD[b.severidad])[0];

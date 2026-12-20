@@ -11,6 +11,7 @@ import { numero } from "@/lib/formato";
 import { campo, cx } from "@/components/ui";
 import { movimientoReducido } from "@/lib/movimiento";
 import { CicloObs } from "./ciclo";
+import { CorreccionPropuesta } from "./correccion";
 import { conObs } from "./enlace-revision";
 import { ResumenDecision, textoDecision, useDatosDecision } from "./decision";
 import { COLOR, SEVERIDAD } from "./estado";
@@ -116,6 +117,7 @@ export function TarjetaObservacion({ rev, o, activa, t, linea, alElegir, pid, al
               ))}
             </ul>
           )}
+          <CorreccionPropuesta o={o} />
           <Traza rev={rev} o={o} linea={linea} t={t} plano={plano} alIr={alIr} pid={pid} compacta />
           <CopiarEnlace id={o.id} />
           {o.decision && <ResumenDecision rev={rev} o={o} />}

@@ -29,6 +29,8 @@ export interface PasoCiclo {
   ir?: () => void;
   /** O lleva a otra pantalla. */
   href?: string;
+  /** Algo más bajo el paso, solo en la franja completa (p. ej. la vista prototipo de la v2). */
+  extra?: React.ReactNode;
 }
 
 const plural = (n: number, uno: string, varios: string) => `${numero(n)} ${n === 1 ? uno : varios}`;
@@ -169,8 +171,9 @@ export function FranjaCiclo({ pasos, llamado }: { pasos: PasoCiclo[]; llamado: R
         <nav aria-label="Ciclo de la revisión">
           <ol className="grid grid-cols-5 divide-x divide-borde border border-borde bg-superficie">
             {pasos.map((p, i) => (
-              <li key={p.verbo} className="flex min-w-0 [&>*]:flex-1">
+              <li key={p.verbo} className={cx("flex min-w-0", p.extra ? "flex-col [&>:first-child]:flex-1" : "[&>*]:flex-1")}>
                 <Paso p={p} i={i} linea={false} />
+                {p.extra}
               </li>
             ))}
           </ol>
