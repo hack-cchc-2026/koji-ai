@@ -203,7 +203,7 @@ export function reabrirEnEjemplo(rev: Revision, o: Observacion): Revision {
 }
 
 /**
- * "Decidir" o, si ya está decidida, "Editar decisión" y "Reabrir". Reabrir pide una confirmación
+ * "Decidir" o, si ya está decidida, "Editar decisión" y "Deshacer". Deshacer pide una confirmación
  * ligera en la misma línea: la observación vuelve a "sin decidir", pero nada se borra (el registro
  * agrega una reapertura y conserva el historial).
  */
@@ -242,7 +242,7 @@ export function AccionesDecision({ rev, o, alDecidir, alActualizar }: {
       }
       setConfirmar(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo reabrir.");
+      setError(err instanceof Error ? err.message : "No se pudo deshacer.");
     } finally {
       setEnviando(false);
     }
@@ -255,11 +255,11 @@ export function AccionesDecision({ rev, o, alDecidir, alActualizar }: {
   }
   if (confirmar) {
     return (
-      <span role="group" aria-label={`Reabrir ${o.id}`} className="flex flex-wrap items-baseline justify-end gap-x-3 gap-y-1 text-meta"
+      <span role="group" aria-label={`Deshacer la decisión de ${o.id}`} className="flex flex-wrap items-baseline justify-end gap-x-3 gap-y-1 text-meta"
         onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); cancelar(); } }}>
         <span className="text-texto-2">¿Vuelve a sin decidir? El historial se conserva.</span>
         <button ref={si} type="button" onClick={reabrirYa} disabled={enviando} className="font-medium text-peligro hover:underline disabled:opacity-50">
-          {enviando ? "Reabriendo…" : "Reabrir"}
+          {enviando ? "Deshaciendo…" : "Deshacer"}
         </button>
         <button type="button" onClick={cancelar} disabled={enviando} className="font-medium text-texto-2 hover:text-texto">Cancelar</button>
         {error && <span role="alert" className="basis-full text-right text-peligro">{error}</span>}
@@ -269,8 +269,8 @@ export function AccionesDecision({ rev, o, alDecidir, alActualizar }: {
   return (
     <span className="flex shrink-0 items-baseline gap-3 text-meta">
       {alActualizar && (
-        <button ref={reabrirBtn} type="button" onClick={() => setConfirmar(true)} title="Deshace la decisión: la observación vuelve a sin decidir"
-          className="font-medium text-texto-2 hover:text-texto hover:underline">Reabrir</button>
+        <button ref={reabrirBtn} type="button" onClick={() => setConfirmar(true)} title="Deshace la decisión: la observación vuelve a quedar sin decidir y la decisión anterior queda en el historial"
+          className="font-medium text-texto-2 hover:text-texto hover:underline">Deshacer</button>
       )}
       <button type="button" onClick={(e) => alDecidir(e.currentTarget)} className="font-medium text-acento hover:underline">Editar decisión</button>
     </span>
@@ -412,7 +412,7 @@ export function HojaDecision({ rev, o, ejemplo, alDecidir, alCerrar, alVerMoment
     <motion.aside ref={panel} role="dialog" aria-modal="false" aria-labelledby={idTitulo} onKeyDown={teclas}
       initial={reducido ? false : { opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} exit={reducido ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, x: 16 }}
       transition={{ duration: reducido ? 0 : DUR.medio, ease: EASE.entrada }}
-      className="fixed bottom-0 right-0 top-12 z-40 flex w-full max-w-96 flex-col border-l border-borde-fuerte bg-superficie">
+      className="fixed bottom-0 right-0 top-0 z-50 flex w-full max-w-96 flex-col border-l border-borde-fuerte bg-superficie">
       <header className="flex items-start justify-between gap-3 border-b border-borde p-4">
         <div className="min-w-0 space-y-2">
           <p className="rotulo flex flex-wrap items-center gap-2">
