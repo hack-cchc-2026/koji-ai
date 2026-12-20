@@ -18,10 +18,11 @@ export function ListaEstudios() {
         <Migas items={[{ texto: "Estudios" }]} />
         <h1 className="text-titulo-l font-bold tracking-tight text-texto">Estudios de proyectos</h1>
         <p className="max-w-prose text-cuerpo text-texto-2">Cómo revisa y decide la empresa, aprendido de sus proyectos anteriores.</p>
-        <p className="max-w-prose text-meta text-texto-3">
+        {/* div, no p: el popover lleva bloques adentro y un p no puede contenerlos (error de hidratación). */}
+        <div className="max-w-prose text-meta text-texto-3">
           Los estudios los crea el agente de Muzubi desde Claude o ChatGPT, leyendo la carpeta de proyectos de tu empresa. Aquí revisas lo que aprendió y apruebas qué usan los agentes.{" "}
           <ComoPedirEstudio />
-        </p>
+        </div>
       </div>
       <Tarjeta>
         {error ? (
