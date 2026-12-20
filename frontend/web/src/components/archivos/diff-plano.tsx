@@ -3,7 +3,7 @@
 import { useCallback, useMemo, useState } from "react";
 
 import type { ComparacionPlano, EntidadPlano } from "@/api/archivos-tipos";
-import { useChoques, useExtraccion } from "@/hooks/use-archivos";
+import { useExtraccion } from "@/hooks/use-archivos";
 import { cx, EstadoVacio, MensajeError, Tarjeta } from "@/components/ui";
 import { numero } from "@/lib/formato";
 import { colorAci, type Estilo, LienzoCad } from "./lienzo-cad";
@@ -57,7 +57,6 @@ export function DiffPlano({ comp }: { comp: ComparacionPlano }) {
   const zonas = comp.zonas ?? [];
   const th = "px-3 py-1.5 text-left text-rotulo font-medium uppercase tracking-wide text-texto-2";
   const sup = useSuperposicion(comp);
-  const { data: choques, isLoading: cargandoChoques } = useChoques(comp.b.id, comp.b.procesado_en);
   const fn = sup?.datos?.estiloDe ?? null;
   const estiloDe = useCallback((e: EntidadPlano) => (fn ? fn(e) : ESTILOS["sin-cambio"]), [fn]);
 
@@ -110,10 +109,6 @@ export function DiffPlano({ comp }: { comp: ComparacionPlano }) {
             elegida={elegida}
             alElegir={setElegida}
             capasAbiertas={false}
-            choques={choques?.grupos}
-            totalChoques={choques?.total}
-            choquesPorNivel={choques?.por_nivel}
-            cargandoChoques={cargandoChoques}
           />
         )}
 

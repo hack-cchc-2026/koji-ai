@@ -37,6 +37,7 @@ export interface Respuesta {
 
 export interface Observacion {
   posicion?: number[];
+  categoria3d?: "Conflictos 3D" | "Requieren verificación" | "Descartados";
   elementos?: {guid:string;clase:string;handle:string}[];
   id: string; // "ele-1", "gas-3"...
   rol: Rol;

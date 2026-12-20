@@ -19,6 +19,7 @@ export interface Observacion {
   /** Punto en coordenadas del IFC (metros, Z arriba), si el exportador lo entrega. */
   posicion?: [number, number, number] | null;
   /** Los elementos del IFC que chocan, por GUID (contrato propuesto para el modelo 3D). */
+  categoria3d?: "Conflictos 3D" | "Requieren verificación" | "Descartados";
   elementos?: { guid: string; clase?: string; handle?: string }[] | null;
 }
 

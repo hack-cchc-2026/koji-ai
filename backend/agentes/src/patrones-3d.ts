@@ -1,3 +1,4 @@
+import { categoria } from "../../../frontend/web/src/lib/control-3d";
 // Reutilizar el mismo motor geométrico puro y las reglas de la revisión interactiva.
 import { revisar, type Resultado } from "../../../frontend/web/src/lib/clasificar-3d";
 import type { Pieza } from "../../../frontend/web/src/lib/solapes-3d";
@@ -66,6 +67,7 @@ export function agruparPatrones(resultados: Resultado[]) {
     patrones,
     pares: resultados.map(({ a, b, ...resto }, i) => ({
       ...resto,
+      categoria: categoria(resultados[i]),
       par: porPar(resultados[i]),
       patron: asignacion.get(resultados[i]) ?? null,
       handleA: a.h,
