@@ -16,7 +16,8 @@ import { cx } from "@/components/ui";
  * barra superior.
  */
 
-type EstadoPaso = "hecho" | "actual" | "pendiente";
+/** "siguiente": lo que viene cuando todo lo anterior está hecho (no está hecho ni en curso). */
+type EstadoPaso = "hecho" | "actual" | "pendiente" | "siguiente";
 
 export interface PasoCiclo {
   verbo: string;
@@ -31,6 +32,8 @@ export interface PasoCiclo {
   href?: string;
   /** Algo más bajo el paso, solo en la franja completa (p. ej. la vista prototipo de la v2). */
   extra?: React.ReactNode;
+  /** Solo en el paso 5: la versión del plano con la que Muzubi verificará las decisiones. */
+  version?: { numero: number; subida: boolean };
 }
 
 const plural = (n: number, uno: string, varios: string) => `${numero(n)} ${n === 1 ? uno : varios}`;
@@ -62,6 +65,7 @@ export function pasosCiclo({ rev, ex, v2, siguiente }: {
   const especialistas = new Set(rev.mensajes.map((m) => m.de).filter((d) => d !== "orquestador")).size || rev.agentes.length;
   const entidades = ex ? ex.capas.reduce((a, c) => a + c.entidades, 0) || ex.entidades.length : null;
   const medido = cruces(rev);
+  const todoDecidido = !vivo && rev.estado !== "preparando" && total > 0 && decididas === total;
 
   // Qué paso está en curso: mientras los agentes trabajan, leer o discutir; terminada, decidir y verificar.
   const actual = rev.estado === "preparando" ? 0 : vivo ? (total > 0 ? 2 : 1) : total > 0 && decididas < total ? 3 : 4;
@@ -88,32 +92,37 @@ export function pasosCiclo({ rev, ex, v2, siguiente }: {
     },
     {
       verbo: "Decidiste",
-      cifra: total ? `${decididas} de ${total}` : "nada que decidir",
+      cifra: total ? `${numero(decididas)} de ${numero(total)}` : "nada que decidir",
       ayuda: total ? `Decidiste ${decididas} de ${plural(total, "observación", "observaciones")}` : "No hay observaciones que decidir",
       estado: estado(3),
     },
     {
       // La verificación contra la versión siguiente todavía no existe con datos: el paso queda
       // tenue (pendiente), nunca como fallido ni como paso en curso.
+      // Con todo decidido pasa a "siguiente": se ve como lo que viene, no como hecho.
       verbo: "Próxima versión",
-      cifra: v2 ? `pendiente: v${v2.numero} subida` : `pendiente: sube la v${siguiente} del plano`,
+      cifra: todoDecidido ? (v2 ? `siguiente: verificar v${v2.numero}` : `siguiente: v${siguiente} del plano`) : v2 ? `pendiente: v${v2.numero} subida` : `pendiente: sube la v${siguiente} del plano`,
       ayuda: "Cuando subas la siguiente versión del plano, Muzubi revisará si las decisiones se aplicaron.",
-      estado: "pendiente",
+      estado: todoDecidido ? "siguiente" : "pendiente",
+      version: { numero: v2?.numero ?? siguiente, subida: !!v2 },
     },
   ];
-  return { pasos, pendientes: total - decididas, vivo, total };
+  return { pasos, pendientes: total - decididas, vivo, total, todoDecidido };
 }
 
 function Marca({ i, estado }: { i: number; estado: EstadoPaso }) {
   return (
-    <span className={cx("whitespace-nowrap font-mono text-meta", estado === "actual" ? "text-acento" : estado === "hecho" ? "text-texto-2" : "text-texto-3")}>
+    <span className={cx("whitespace-nowrap font-mono text-meta", estado === "actual" || estado === "siguiente" ? "text-acento" : estado === "hecho" ? "text-texto-2" : "text-texto-3")}>
       {i + 1}{estado === "hecho" && <span aria-label="hecho"> ✓</span>}
+      {estado === "siguiente" && <span aria-label="siguiente"> →</span>}
     </span>
   );
 }
 
 function CuerpoPaso({ p, i, linea }: { p: PasoCiclo; i: number; linea: boolean }) {
   const tono = p.estado === "actual" ? "text-acento" : p.estado === "pendiente" ? "text-texto-3" : "text-texto";
+  // Un paso hecho y completo (p. ej. "Decidiste 5 de 5") muestra su cifra también en pantallas medianas.
+  const cifraTono = p.estado === "actual" || p.estado === "siguiente" ? "text-acento" : p.estado === "pendiente" ? "text-texto-3" : "text-texto-2";
   if (linea) {
     return (
       <>
@@ -129,7 +138,7 @@ function CuerpoPaso({ p, i, linea }: { p: PasoCiclo; i: number; linea: boolean }
         <Marca i={i} estado={p.estado} />
         <span className={cx("text-cuerpo font-semibold", tono, p.estado === "pendiente" && "font-medium")}>{p.verbo}</span>
       </span>
-      {p.cifra && <span className={cx("hidden truncate font-mono text-meta lg:block", p.estado === "actual" ? "text-acento" : p.estado === "pendiente" ? "text-texto-3" : "text-texto-2")}>{p.cifra}</span>}
+      {p.cifra && <span className={cx("hidden truncate font-mono text-meta lg:block", cifraTono)}>{p.cifra}</span>}
     </>
   );
 }
@@ -138,7 +147,7 @@ function Paso({ p, i, linea }: { p: PasoCiclo; i: number; linea: boolean }) {
   const clase = cx(
     "min-w-0 text-left",
     linea ? "flex items-center gap-2 whitespace-nowrap px-3 text-meta" : "flex flex-col gap-1 border-t-2 px-4 py-3",
-    !linea && (p.estado === "actual" ? "border-acento bg-acento-fondo" : "border-transparent"),
+    !linea && (p.estado === "actual" ? "border-acento bg-acento-fondo" : p.estado === "siguiente" ? "border-dashed border-acento-borde" : "border-transparent"),
     linea && p.estado === "actual" && "bg-acento-fondo",
     (p.ir || p.href) && "hover:bg-superficie-2",
   );
@@ -165,20 +174,44 @@ export function FranjaCiclo({ pasos, llamado }: { pasos: PasoCiclo[]; llamado: R
     return () => io.disconnect();
   }, []);
 
+  // Con todo decidido, el llamado se reemplaza por qué pasó y qué sigue, con la vista de la v2 a mano.
+  const siguiente = pasos.find((p) => p.estado === "siguiente");
+  const decididas = pasos.find((p) => p.verbo === "Decidiste")?.cifra;
+  const cierre = siguiente && (
+    <div role="status" className="flex flex-wrap items-baseline gap-x-4 gap-y-1 border border-borde border-l-2 border-l-ok bg-superficie px-4 py-3">
+      <p className="max-w-[72ch] text-cuerpo text-texto">
+        <span className="font-semibold" title={decididas ? `Decidiste ${decididas}` : undefined}>Todo decidido.</span>{" "}
+        <span className="text-texto-2">
+          Siguiente: {siguiente.version?.subida
+            ? <>Muzubi verifica en la <span className="font-mono text-texto">v{siguiente.version.numero}</span> del plano que se aplicó cada decisión.</>
+            : <>el proyectista sube la <span className="font-mono text-texto">v{siguiente.version?.numero ?? 2}</span> del plano y Muzubi verifica que se aplicó cada decisión.</>}
+        </span>
+      </p>
+      <div className="flex items-baseline gap-4 [&>div]:p-0">
+        {siguiente.extra}
+        {siguiente.href && (
+          <Link href={siguiente.href} className="text-meta font-medium text-texto-2 hover:text-texto hover:underline">
+            {siguiente.version?.subida ? `Abrir la v${siguiente.version.numero}` : `Subir la v${siguiente.version?.numero ?? 2}`} →
+          </Link>
+        )}
+      </div>
+    </div>
+  );
+
   return (
     <>
       <div ref={franja} className="space-y-3">
         <nav aria-label="Ciclo de la revisión">
           <ol className="grid grid-cols-5 divide-x divide-borde border border-borde bg-superficie">
             {pasos.map((p, i) => (
-              <li key={p.verbo} className={cx("flex min-w-0", p.extra ? "flex-col [&>:first-child]:flex-1" : "[&>*]:flex-1")}>
+              <li key={p.verbo} className={cx("flex min-w-0", p.extra && !cierre ? "flex-col [&>:first-child]:flex-1" : "[&>*]:flex-1")}>
                 <Paso p={p} i={i} linea={false} />
-                {p.extra}
+                {!cierre && p.extra}
               </li>
             ))}
           </ol>
         </nav>
-        {llamado}
+        {cierre || llamado}
       </div>
       <div aria-hidden={!fija} inert={!fija}
         className={cx("fixed inset-x-0 top-12 z-20 border-b border-borde bg-superficie transition-[opacity,visibility] duration-(--dur-corto) motion-reduce:transition-none",
@@ -191,7 +224,9 @@ export function FranjaCiclo({ pasos, llamado }: { pasos: PasoCiclo[]; llamado: R
               </li>
             ))}
           </ol>
-          <div className="hidden shrink-0 items-center text-meta md:flex">{llamado}</div>
+          <div className="hidden shrink-0 items-center text-meta md:flex">
+            {siguiente ? <span className="text-texto-2">Todo decidido · siguiente: <span className="font-mono text-texto">v{siguiente.version?.numero ?? 2}</span></span> : llamado}
+          </div>
         </nav>
       </div>
     </>
