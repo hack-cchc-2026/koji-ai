@@ -27,7 +27,7 @@ import { aMetros, capasDeRol, leerExtraccion, leerVersion, normasParaRol, planoD
 import { fusionar } from "../fusion";
 import { pedirJson, type Uso } from "../llm";
 import { configLLM } from "../modelos";
-import { bloqueoPlanV2, contextoV2, materialV2, PLAN, type PlanV2, SISTEMA_V2, validarPlanV2 } from "../planificador-v2";
+import { bloqueoPlanV2, contextoV2, materialV2, PLAN, planoConjuntoV2, type PlanV2, SISTEMA_V2, validarPlanV2 } from "../planificador-v2";
 import type { Autor, Encargo, Entrega, Env, Mensaje, Observacion, Revision, Rol } from "../tipos";
 import { lineaObservacion, quedaPresupuesto } from "./prompts";
 
@@ -120,7 +120,10 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
     if (bloqueo) return bloqueo;
     this.planificando = true;
     try {
-      const ex = await leerExtraccion(this.env.FILES, s.version_id);
+      const primero = await leerExtraccion(this.env.FILES, s.version_id);
+      // Con dos planos (estructura + agua, p. ej.), el planificador ve también las entidades del segundo.
+      const segundo = s.version_ids?.[1];
+      const ex = segundo ? planoConjuntoV2(s, primero, await leerExtraccion(this.env.FILES, segundo)) : primero;
       // La misma unidad con que se genera el IFC (ifc.ts): la corregida a mano, si la hay.
       const ctx = contextoV2(s.observaciones, await this.decisiones(), ex, aMetros((s.unidad_ifc ?? ex.unidades).trim().toLowerCase()) ?? 1);
       if (!ctx.decisiones.length) return "Las observaciones a aplicar no tienen ubicación en el plano: no hay dónde dibujar.";

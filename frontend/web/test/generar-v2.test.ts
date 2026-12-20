@@ -6,8 +6,11 @@ import { REVISION_EJEMPLO } from "../src/lib/revision-ejemplo";
 const todoDecidido = REVISION_EJEMPLO.observaciones.map((o) => ({ ...o, decision: o.decision ?? `d-${o.id}` }));
 
 describe("generar v2: guion del ejemplo", () => {
-  it("solo planifica lo decidido", () => {
-    expect(planEjemplo(REVISION_EJEMPLO.observaciones).map((p) => p.id)).toEqual(["arq-2"]);
+  it("planifica lo decidido y, sin decisión, lo sugerido; cada paso dice de dónde viene", () => {
+    const pasos = planEjemplo(REVISION_EJEMPLO.observaciones);
+    expect(pasos.find((p) => p.id === "arq-2")?.origen).toBe("decision");
+    expect(pasos.filter((p) => p.id !== "arq-2").every((p) => p.origen === "sugerencia")).toBe(true);
+    expect(pasos.length).toBeGreaterThan(1);
   });
 
   it("sigue el orden del planificador, con el calefón rechazado y el enchufe movido", () => {
@@ -67,14 +70,21 @@ describe("cambios en 3D", () => {
   });
 });
 
-describe("modo demo: sin decisiones usa las sugerencias", () => {
+describe("decisiones y, sin decisión, sugerencias", () => {
   const sinDecidir = REVISION_EJEMPLO.observaciones.map((o) => ({ ...o, decision: null }));
+  const todoDecididoSinSug = todoDecidido.map((o) => ({ ...o, sugerencia: null }));
 
-  it("sin ninguna decisión aplica lo sugerido; con una, solo lo decidido", () => {
+  it("el origen del plan: todo sugerido, todo decidido o mezclado (como el backend)", () => {
     expect(origenV2(sinDecidir)).toBe("sugerencias");
-    expect(aplicables(sinDecidir).every((o) => o.sugerencia?.decision)).toBe(true);
-    expect(origenV2(REVISION_EJEMPLO.observaciones)).toBe("decisiones");
-    expect(aplicables(REVISION_EJEMPLO.observaciones).every((o) => o.decision)).toBe(true);
+    expect(origenV2(todoDecididoSinSug)).toBe("decisiones");
+    expect(origenV2(REVISION_EJEMPLO.observaciones)).toBe("mixto");
+  });
+
+  it("con 1 decidida entran también las sugeridas: no se pierden las demás", () => {
+    const entran = aplicables(REVISION_EJEMPLO.observaciones);
+    expect(entran.some((o) => o.decision)).toBe(true);
+    expect(entran.some((o) => !o.decision && o.sugerencia?.decision)).toBe(true);
+    expect(entran.every((o) => o.ubicacion?.x != null)).toBe(true);
   });
 
   it("el guion del ejemplo corre sin decidir nada", () => {
