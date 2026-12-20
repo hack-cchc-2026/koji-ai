@@ -14,7 +14,7 @@ import { CicloObs } from "./ciclo";
 import { ResumenDecision, textoDecision } from "./decision";
 import { COLOR, SEVERIDAD } from "./estado";
 import { POSTURA } from "./mesa-revision";
-import type { Linea } from "./reproduccion";
+import type { Linea, Ubicada } from "./reproduccion";
 
 /** Piezas de una observación: su tarjeta, su norma verificable y su exportación. */
 
@@ -27,7 +27,7 @@ export function Punto({ autor, className }: { autor: Autor; className?: string }
  * título y su paso del ciclo. Elegida (una a la vez, la misma que el pin del plano): se abre con el
  * detalle, la norma, la discusión y su traza.
  */
-export function TarjetaObservacion({ rev, o, activa, t, linea, alElegir, pid, alDecidir, alConsultar, plano, alIr }: {
+export function TarjetaObservacion({ rev, o, activa, t, linea, alElegir, pid, alDecidir, alConsultar, plano, alIr, ubicada }: {
   rev: Revision; o: Observacion; activa: boolean; t: number; linea: Linea; alElegir: () => void; pid: string;
   /** Abre el panel de decisión de esta observación; recibe el botón que lo abrió (vuelve ahí el foco). */
   alDecidir: (desde: HTMLElement) => void;
@@ -36,6 +36,8 @@ export function TarjetaObservacion({ rev, o, activa, t, linea, alElegir, pid, al
   plano: string;
   /** Lleva la reproducción a un instante (pasos de la traza). */
   alIr: (t: number) => void;
+  /** Dónde quedó en el plano (null: en ningún lado). Sin plano cargado, no se dice nada. */
+  ubicada?: Ubicada | null;
 }) {
   const [consultando,setConsultando]=useState(false);
   const [aviso,setAviso]=useState("");
@@ -72,7 +74,11 @@ export function TarjetaObservacion({ rev, o, activa, t, linea, alElegir, pid, al
           <Punto autor={o.rol} />
           <span className="font-mono text-meta text-texto-3">{o.id}</span>
           <span className={cx("px-1.5 py-0.5 font-mono text-rotulo font-medium uppercase ring-1 ring-inset", SEVERIDAD[o.severidad])}>{o.severidad}</span>
-          {o.ubicacion?.recinto && <span className="text-meta text-texto-2">{o.ubicacion.recinto}</span>}
+          {ubicada?.aprox ? (
+            <span className="text-meta text-texto-2" title="No trae coordenadas: el pin va al centro del recinto que nombra">{ubicada.recinto} · <span className="text-texto-3">aprox.</span></span>
+          ) : ubicada === null ? (
+            <span className="text-meta text-texto-3">{o.ubicacion?.recinto ? `${o.ubicacion.recinto} · ` : ""}sin ubicación en el plano</span>
+          ) : o.ubicacion?.recinto && <span className="text-meta text-texto-2">{o.ubicacion.recinto}</span>}
           <svg viewBox="0 0 10 10" className={cx("ml-auto size-2.5 shrink-0 text-texto-3 transition-transform duration-(--dur-corto) motion-reduce:transition-none", !activa && "-rotate-90")} fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden><path d="m2 3.5 3 3 3-3" /></svg>
         </span>
         <span className="block text-cuerpo font-semibold text-texto">{o.titulo}</span>
