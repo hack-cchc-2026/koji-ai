@@ -18,6 +18,7 @@ export type Pieza = {
   reservas?: { x: number; y: number; radio?: number; ancho?: number; fondo?: number; fuente: string }[];
   avisosLosa?: string[];
   documentado?: boolean;
+  cotaEstimada?: boolean;
   perfil?: [number, number][];
   puertos?: [number, number, number][];
   redes?: string[];
@@ -188,7 +189,7 @@ export function detectar(piezas: Pieza[]) {
       return { p, partes, min, max };
     })
     .sort((a, b) => a.min.x - b.min.x);
-  const pares: { a: Pieza; b: Pieza; mm: number }[] = [];
+  const pares: { a: Pieza; b: Pieza; mm: number; posicion: [number, number, number] }[] = [];
   let pruebas = 0;
   for (const [i, a] of cajas.entries())
     for (let j = i + 1; j < cajas.length; j++) {
@@ -201,7 +202,11 @@ export function detectar(piezas: Pieza[]) {
           if (++pruebas > 200000) throw Error("Demasiados cruces. Divide el modelo por sectores.");
           d = Math.max(d, profundidad(u, v));
         }
-      if (d > eps) pares.push({ a: a.p, b: b.p, mm: 1000 * d });
+      if (d > eps) {
+        // Referencia de navegación en metros IFC, con Z vertical.
+        const centro = a.min.clone().max(b.min).add(a.max.clone().min(b.max)).multiplyScalar(0.5);
+        pares.push({ a: a.p, b: b.p, mm: 1000 * d, posicion: [centro.x, centro.y, centro.z] });
+      }
     }
   return pares;
 }

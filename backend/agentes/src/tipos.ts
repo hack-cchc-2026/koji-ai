@@ -36,6 +36,9 @@ export interface Respuesta {
 }
 
 export interface Observacion {
+  posicion?: number[];
+  categoria3d?: "Conflictos 3D" | "Requieren verificación" | "Descartados";
+  elementos?: {guid:string;clase:string;handle:string}[];
   id: string; // "ele-1", "gas-3"...
   rol: Rol;
   ronda: number;
@@ -77,6 +80,7 @@ export interface AgenteEnRevision {
 }
 
 export interface Revision {
+  modelo3d?: {docs:import("./modelo-3d").Documento3d[];altura?:number;anclas:Record<string,number[]>};
   id: string;
   proyecto_id: string;
   version_id: string;

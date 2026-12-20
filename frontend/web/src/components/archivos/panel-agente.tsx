@@ -7,7 +7,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import type { Disciplina, LecturaIA, NormaExtraccion, PlanoExtraccion, Version } from "@/api/archivos-tipos";
-import { useChoques, useComparacion, useExtraccion } from "@/hooks/use-archivos";
+import { useComparacion, useExtraccion } from "@/hooks/use-archivos";
 import { errorLegible, numero, plural } from "@/lib/formato";
 import { cx, EstadoVacio, FilasEsqueleto, MensajeError } from "@/components/ui";
 import { colorAci, LienzoCad } from "./lienzo-cad";
@@ -133,7 +133,6 @@ export function Cifras({ items }: { items: [string, ReactNode][] }) {
 }
 
 function ExtraccionPlano({ version, ex, vista }: { version: Version; ex: PlanoExtraccion; vista: VistaPlano }) {
-  const { data: choques, isLoading: cargandoChoques } = useChoques(version.id, version.procesado_en);
   const r = version.resumen?.tipo === "plano" ? version.resumen : null;
   if (vista === "lienzo") {
     return (
@@ -143,10 +142,6 @@ function ExtraccionPlano({ version, ex, vista }: { version: Version; ex: PlanoEx
         recintos={ex.recintos}
         unidades={unidadesReales(ex)}
         titulo={`Plano v${version.numero} · espacio modelo`}
-        choques={choques?.grupos}
-        totalChoques={choques?.total}
-        choquesPorNivel={choques?.por_nivel}
-        cargandoChoques={cargandoChoques}
       />
     );
   }

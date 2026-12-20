@@ -271,8 +271,8 @@ especialistas: eléctrico, sanitario, gas y arquitecto. Cada uno es un Durable O
    en la observación (`decision`). El registro vive en `backend/mcp/src/decisiones.ts` y agentes lo
    importa.
 
-Límites (`src/config.ts`): 2 rondas, 150.000 tokens por revisión (entrada y salida de todos los
-agentes), 35.000 por especialista, 2 llamadas por especialista y ronda (la consulta al CAD o el
+Límites (`src/config.ts`): 2 rondas, 250.000 tokens por revisión (entrada y salida de todos los
+agentes), 60.000 por especialista, 2 llamadas por especialista y ronda (la consulta al CAD o el
 reintento por JSON inválido), 8.000 tokens de salida por llamada y un plazo de 10 minutos. Al
 vencer o agotarse, la revisión se cierra con lo entregado y se detiene a los especialistas: ningún
 Durable Object queda trabajando. Cada respuesta se valida contra un esquema (zod); si no cumple
@@ -287,10 +287,10 @@ Modelos (OpenCode Zen, endpoint OpenAI-compatible; `vars` en su `wrangler.jsonc`
 | Lectura del plano al subirlo (`koji-ai-files`) | `LLM_MODELO_LECTURA` | `glm-5.3-flash` | US$ 0,15 / 0,50 |
 | Declarado para tools rápidas del MCP; hoy sin uso en el código | `LLM_MODELO_RAPIDO` | `glm-5.3-flash` | US$ 0,15 / 0,50 |
 
-Costo de una revisión: el tope de 150.000 tokens la acota a **menos de US$ 0,08** con el precio
-actual (US$ 0,18 a precio de lista), aun si todos fueran de salida. Una corrida normal es casi
+Costo de una revisión: el tope de 250.000 tokens la acota a **US$ 0,12 o menos** con el precio
+actual (US$ 0,30 a precio de lista), aun si todos fueran de salida. Una corrida normal es casi
 toda entrada y cuesta unos centavos. Para más calidad se puede subir solo el orquestador a un
-modelo más capaz: con `kimi-k3.1-pro` (US$ 2 / 10) el peor caso sube a US$ 1,50. Precios de la
+modelo más capaz: con `kimi-k3.1-pro` (US$ 2 / 10) el peor caso sube a US$ 2,50. Precios de la
 [tabla de OpenCode Zen](https://opencode.ai/docs/en/zen/) al 19·12·2026. En local corre en el puerto 8789 y comparte la D1 local de `koji-ai-files`
 (`--persist-to`).
 

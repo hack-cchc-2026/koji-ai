@@ -25,9 +25,11 @@ def categoria(a, b, unido):
 def informe(datos, revision=None):
     filas = []
     clasificacion = {}
+    if isinstance(revision, dict):
+        revision = revision["resultados"]
     if revision is not None:
         for par in revision:
-            if par["estado"] != "Conexión directa":
+            if par["estado"] != "Conexión directa" and not par.get("soloPlanta"):
                 clave = tuple(sorted((par["a"]["guid"], par["b"]["guid"])))
                 if clave in clasificacion:
                     raise ValueError("Par repetido en la revisión")
@@ -51,7 +53,7 @@ def informe(datos, revision=None):
         detalle = ""
         par = clasificacion.get((h["a"], h["b"]))
         if par:
-            cat = escape(par["estado"])
+            cat = escape(par.get("categoria", par["estado"]))
             detalle = "<br>" + escape(par["motivo"])
             if par.get("dictamenManual"):
                 detalle += "<br>Dictamen manual · " + escape(par["dictamenManual"])

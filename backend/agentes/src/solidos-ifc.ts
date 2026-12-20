@@ -1,3 +1,4 @@
+import { aguaCaliente } from "./capas-sanitarias";
 import { conectarArtefactos } from "./terminales-3d";
 import { cabecera, estructura, num, texto, ErrorPlanoIfc } from "./ifc";
 import type { Documento3d, Tramo } from "./modelo-3d";
@@ -22,6 +23,7 @@ export type Pieza = Tramo & {
   avisosLosa?: string[];
   documentado?: boolean;
   medido?: boolean;
+  cotaEstimada?: boolean;
   zFin?: number;
   puertos?: [number, number, number][];
   ancho: number;
@@ -55,10 +57,11 @@ function piezas(tramos: Tramo[], altura: number) {
   for (const t of tramos) {
     if (t.doc.rol === "agua" || t.doc.rol === "alcantarillado") {
       const desague = t.doc.rol === "alcantarillado",
-        caliente = /caliente|hot|\bACS?\b/i.test(t.capa);
+        caliente = aguaCaliente.test(t.capa);
       agregar({
         ...t,
         clase: "IFCPIPESEGMENT",
+        cotaEstimada: true,
         ancho: desague ? 0.11 : 0.025,
         alto: largo(t),
         z: desague ? -0.18 : caliente ? 0.55 : 0.4,
@@ -234,7 +237,10 @@ export function* escribirSolidos(
   });
   conectar(plantas, listas, alto.altura);
   conectarArtefactos(plantas, listas, alto.altura);
-  const modelos = plantas.map((p, i) => ({ nombre: p.tipo ? "Planta tipo" : "Planta base", piezas: listas[i] }));
+  const modelos = plantas.map((p, i) => ({
+    nombre: p.tipo ? "Planta tipo" + (p.numero !== undefined ? " · Piso " + p.numero : "") : "Planta base",
+    piezas: listas[i],
+  }));
   const todos = modelos.flatMap((m) => m.piezas);
   if (todos.length > 5000) throw new ErrorPlanoIfc("El modelo supera 5000 sólidos. Divide por sectores.");
   for (const d of docs)
@@ -254,8 +260,10 @@ export function* escribirSolidos(
     let primero = true;
     for (const [i, m] of modelos.entries())
       for (const p of m.piezas) {
-        yield (primero ? "" : ",") +
-          JSON.stringify({ ...p, guid: g(identidad(p, i)).slice(1, -1), nivel: i, base: i * alto.altura });
+        yield (
+          (primero ? "" : ",") +
+          JSON.stringify({ ...p, guid: g(identidad(p, i)).slice(1, -1), nivel: i, base: i * alto.altura })
+        );
         primero = false;
       }
     yield "]";
@@ -313,7 +321,7 @@ export function* escribirSolidos(
       const ref =
         tubo && largo(p) > 0.00001
           ? direccion([-dy / largo(p), dx / largo(p), 0])
-          : red
+          : red || p.perfil
             ? direccion([1, 0, 0])
             : direccion([dx / largo(p), dy / largo(p), 0]);
       let perfil: string;

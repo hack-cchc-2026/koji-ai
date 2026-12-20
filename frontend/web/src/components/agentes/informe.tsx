@@ -23,12 +23,8 @@ export const ABREV: Record<Rol, string> = { arquitecto: "Arq.", electrico: "Elé
 export function Cifras({ ahora, alReproducir, jugando, alVerInterferencia }: { ahora: HastaAhora; alReproducir: () => void; jugando: boolean; alVerInterferencia?: (id: string) => void }) {
   const { obs, respuestas, cuenta, fin } = ahora;
   const objeciones = respuestas.filter((r) => r.postura === "objeta").length;
-  // Interferencia = choque entre especialidades: lo que nombra dos elementos o lo dice en su título,
-  // más las respuestas que señalaron una. Así la cifra no contradice al plano ni al modelo 3D.
-  const choques = new Set([
-    ...obs.filter((o) => (o.elementos?.length ?? 0) >= 2 || /interferen|atravies|choca|cruza/i.test(o.titulo)).map((o) => o.id),
-    ...respuestas.filter((r) => r.postura === "interferencia").map((r) => r.obs),
-  ]);
+  // Una opinión o un título del CAD no acredita volumen compartido.
+  const choques = new Set(obs.filter(o => o.categoria3d === "Conflictos 3D" && (o.elementos?.length ?? 0) >= 2).map(o=>o.id));
   const interferencias = choques.size;
   // La primera interferencia por gravedad: a ella lleva el clic en la cifra.
   const primera = obs.filter((o) => choques.has(o.id)).sort((a, b) => ORDEN_SEV[a.severidad] - ORDEN_SEV[b.severidad])[0]?.id;
@@ -36,14 +32,14 @@ export function Cifras({ ahora, alReproducir, jugando, alVerInterferencia }: { a
     <div className="grid border border-borde bg-superficie sm:grid-cols-[repeat(5,minmax(0,1fr))_auto]">
       {/* Lo que vende va primero: interferencias, luego lo grave y las discrepancias. Las cifras en 0 se atenúan. */}
       {([
-        ["Interferencias", interferencias, "text-aviso", "Observaciones donde dos especialidades chocan (por ejemplo, una cañería que atraviesa un muro). Clic para verla en el plano."],
+        ["Conflictos 3D", interferencias, "text-aviso", "Solapes clasificados por el motor 3D. Los pendientes de verificación se cuentan solo en observaciones."],
         ["Gravedad alta", cuenta.alta, "text-peligro", "Observaciones de gravedad alta: incumplen la norma o impiden construir."],
         ["Discrepancias", objeciones, "text-peligro", "Veces que un especialista no estuvo de acuerdo con la observación de otro."],
         ["Observaciones", obs.length, "text-texto", "Problemas que un especialista encontró al revisar el plano contra la norma."],
         ["Media · baja", `${cuenta.media} · ${cuenta.baja}`, "text-texto", "Observaciones de gravedad media o baja: conviene corregirlas, pero no bloquean."],
       ] as const).map(([k, v, c, ayuda]) => {
         const vacia = v === 0;
-        const enlace = k === "Interferencias" && primera && alVerInterferencia;
+        const enlace = k === "Conflictos 3D" && primera && alVerInterferencia;
         const cuerpo = (<>
           <p className="rotulo cursor-help">{k}</p>
           <motion.p key={String(v)} initial={{ opacity: 0.3, y: -4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: DUR.medio, ease: EASE.enfasis }}
