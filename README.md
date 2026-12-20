@@ -20,6 +20,8 @@ MCP desde Claude: Configuración → Conectores → Agregar conector personaliza
 
 En el proyecto, abre **Revisión con agentes → Modelo 3D preliminar · IFC4** para elegir arquitectura, estructura, agua potable y alcantarillado. Consulta el [contrato de descarga y los límites del modelo 3D](docs/archivos/modelo-3d.md).
 
+Presentación (PDF) y preguntas frecuentes: [`docs/presentacion/`](docs/presentacion/).
+
 Repositorio del equipo **Kōji AI** en el Hack 2026 CChC (18 al 20 de diciembre de 2026). Muzubi es
 el nombre del producto; los servicios y paquetes se siguen llamando `koji-ai-*`.
 
