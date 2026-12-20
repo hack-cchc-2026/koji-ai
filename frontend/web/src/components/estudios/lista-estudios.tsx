@@ -19,8 +19,8 @@ export function ListaEstudios() {
         <h1 className="text-titulo-l font-bold tracking-tight text-texto">Estudios de proyectos</h1>
         <p className="max-w-prose text-cuerpo text-texto-2">Cómo revisa y decide la empresa, aprendido de sus proyectos anteriores.</p>
         {/* div, no p: el popover lleva bloques adentro y un p no puede contenerlos (error de hidratación). */}
-        <div className="max-w-prose text-meta text-texto-3">
-          Los estudios los crea el agente de Muzubi desde Claude o ChatGPT, leyendo la carpeta de proyectos de tu empresa. Aquí revisas lo que aprendió y apruebas qué usan los agentes.{" "}
+        <div className="flex max-w-prose flex-wrap items-baseline gap-x-3 gap-y-1 text-meta text-texto-3">
+          <span>Los crea el agente de Muzubi; aquí apruebas qué usan los agentes.</span>
           <ComoPedirEstudio />
         </div>
       </div>
@@ -30,11 +30,12 @@ export function ListaEstudios() {
         ) : !data ? (
           <FilasEsqueleto filas={3} />
         ) : data.length === 0 ? (
-          <div className="mx-auto max-w-md space-y-3 px-4 py-10 text-center">
-            <p className="text-cuerpo font-medium text-texto">Todavía no hay estudios</p>
-            <p className="text-cuerpo text-texto-2">
-              Los estudios los crea el agente de Muzubi desde Claude o ChatGPT, leyendo la carpeta de proyectos de tu empresa. Pídelo así:
-            </p>
+          <div className="mx-auto max-w-md space-y-4 px-4 py-10 text-center">
+            <div className="space-y-1">
+              <p className="text-titulo-s font-medium text-texto">Todavía no hay estudios</p>
+              <p className="text-cuerpo text-texto-2">Los crea el agente de Muzubi desde Claude o ChatGPT.</p>
+              <p className="text-meta text-texto-3">Lee la carpeta de proyectos de tu empresa. Pídelo así:</p>
+            </div>
             <EjemploPedido />
           </div>
         ) : (

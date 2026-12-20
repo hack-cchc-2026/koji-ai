@@ -120,3 +120,12 @@ export async function leerConIA(env: EnvIA, x: PlanoExtraccion, hacerFetch: type
   if (!lectura) throw new Error("la respuesta del LLM no trae una lectura válida");
   return lectura;
 }
+
+/** Aviso legible cuando la clasificación con IA no está: el detalle técnico va al log, no a la pantalla. */
+export function avisoSinIA(e: unknown): string {
+  const { name = "", message = "" } = (e ?? {}) as { name?: string; message?: string };
+  const tiempo = name === "TimeoutError" || name === "AbortError" || /timed? ?out|aborted/i.test(String(message));
+  return tiempo
+    ? "La clasificación con IA no respondió a tiempo; se usaron los nombres de capa. Puedes reprocesar el plano."
+    : "La clasificación con IA falló; se usaron los nombres de capa. Puedes reprocesar el plano.";
+}

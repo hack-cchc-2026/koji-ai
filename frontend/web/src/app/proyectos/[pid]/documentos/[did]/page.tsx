@@ -1,4 +1,7 @@
+import type { Metadata } from "next";
 import { VistaDocumento } from "@/components/archivos/vista-documento";
+
+export const metadata: Metadata = { title: "Documento" };
 
 const VISTAS = ["lienzo", "datos", "revisiones"] as const;
 

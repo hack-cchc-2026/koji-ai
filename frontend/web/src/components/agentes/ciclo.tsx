@@ -1,22 +1,24 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import type { Observacion, Revision } from "@/api/agentes-tipos";
 import type { PlanoExtraccion } from "@/api/archivos-tipos";
 import { enCurso } from "@/api/agentes";
 import { numero } from "@/lib/formato";
 import { cx } from "@/components/ui";
+import { PrototipoV2 } from "./prototipo-v2";
 
 /**
  * El ciclo de una revisión de coordinación, como pasos de obra: Leyó → Midió → Discutieron →
- * Decidiste → Verificó en v2. Cada paso dice qué hizo Muzubi con cifras reales (si un dato no
+ * Decidiste → Próxima versión. Cada paso dice qué hizo Muzubi con cifras reales (si un dato no
  * existe, no se muestra cifra) y salta a su evidencia. Al bajar, queda fija en una línea bajo la
  * barra superior.
  */
 
-type EstadoPaso = "hecho" | "actual" | "pendiente";
+/** "siguiente": lo que viene cuando todo lo anterior está hecho (no está hecho ni en curso). */
+type EstadoPaso = "hecho" | "actual" | "pendiente" | "siguiente";
 
 export interface PasoCiclo {
   verbo: string;
@@ -29,6 +31,15 @@ export interface PasoCiclo {
   ir?: () => void;
   /** O lleva a otra pantalla. */
   href?: string;
+  /** Algo más bajo el paso, solo en la franja completa (p. ej. la vista prototipo de la v2). */
+  extra?: React.ReactNode;
+  /** Solo en el paso 5: la versión del plano con la que Muzubi verificará las decisiones. */
+  version?: { numero: number; subida: boolean };
+  /**
+   * Solo en el paso 5, con la revisión terminada: los datos del prototipo "Ver cómo será" (la v2 con
+   * los pines reales y las decisiones). Si está, la franja dibuja el prototipo y no usa `extra`.
+   */
+  prototipo?: { rev: Revision; ex: PlanoExtraccion | undefined };
 }
 
 const plural = (n: number, uno: string, varios: string) => `${numero(n)} ${n === 1 ? uno : varios}`;
@@ -60,6 +71,7 @@ export function pasosCiclo({ rev, ex, v2, siguiente }: {
   const especialistas = new Set(rev.mensajes.map((m) => m.de).filter((d) => d !== "orquestador")).size || rev.agentes.length;
   const entidades = ex ? ex.capas.reduce((a, c) => a + c.entidades, 0) || ex.entidades.length : null;
   const medido = cruces(rev);
+  const todoDecidido = !vivo && rev.estado !== "preparando" && total > 0 && decididas === total;
 
   // Qué paso está en curso: mientras los agentes trabajan, leer o discutir; terminada, decidir y verificar.
   const actual = rev.estado === "preparando" ? 0 : vivo ? (total > 0 ? 2 : 1) : total > 0 && decididas < total ? 3 : 4;
@@ -86,30 +98,38 @@ export function pasosCiclo({ rev, ex, v2, siguiente }: {
     },
     {
       verbo: "Decidiste",
-      cifra: total ? `${decididas} de ${total}` : "nada que decidir",
+      cifra: total ? `${numero(decididas)} de ${numero(total)}` : "nada que decidir",
       ayuda: total ? `Decidiste ${decididas} de ${plural(total, "observación", "observaciones")}` : "No hay observaciones que decidir",
       estado: estado(3),
     },
     {
-      verbo: "Verificó en v2",
-      cifra: v2 ? `v${v2.numero} subida · pendiente` : `Sube la versión ${siguiente}`,
-      ayuda: v2 ? `La versión ${v2.numero} del plano ya está subida: falta verificar las decisiones en ella` : `Sube la versión ${siguiente} del plano para verificar que las decisiones quedaron hechas`,
-      estado: estado(4),
+      // La verificación contra la versión siguiente todavía no existe con datos: el paso queda
+      // tenue (pendiente), nunca como fallido ni como paso en curso.
+      // Con todo decidido pasa a "siguiente": se ve como lo que viene, no como hecho.
+      verbo: "Próxima versión",
+      cifra: todoDecidido ? (v2 ? `siguiente: verificar v${v2.numero}` : `siguiente: v${siguiente} del plano`) : v2 ? `pendiente: v${v2.numero} subida` : `pendiente: sube la v${siguiente} del plano`,
+      ayuda: "Cuando subas la siguiente versión del plano, Muzubi revisará si las decisiones se aplicaron.",
+      estado: todoDecidido ? "siguiente" : "pendiente",
+      version: { numero: v2?.numero ?? siguiente, subida: !!v2 },
+      prototipo: vivo || rev.estado === "preparando" ? undefined : { rev, ex },
     },
   ];
-  return { pasos, pendientes: total - decididas, vivo, total };
+  return { pasos, pendientes: total - decididas, vivo, total, todoDecidido };
 }
 
 function Marca({ i, estado }: { i: number; estado: EstadoPaso }) {
   return (
-    <span className={cx("whitespace-nowrap font-mono text-meta", estado === "actual" ? "text-acento" : estado === "hecho" ? "text-texto-2" : "text-texto-3")}>
+    <span className={cx("whitespace-nowrap font-mono text-meta", estado === "actual" || estado === "siguiente" ? "text-acento" : estado === "hecho" ? "text-texto-2" : "text-texto-3")}>
       {i + 1}{estado === "hecho" && <span aria-label="hecho"> ✓</span>}
+      {estado === "siguiente" && <span aria-label="siguiente"> →</span>}
     </span>
   );
 }
 
 function CuerpoPaso({ p, i, linea }: { p: PasoCiclo; i: number; linea: boolean }) {
   const tono = p.estado === "actual" ? "text-acento" : p.estado === "pendiente" ? "text-texto-3" : "text-texto";
+  // Un paso hecho y completo (p. ej. "Decidiste 5 de 5") muestra su cifra también en pantallas medianas.
+  const cifraTono = p.estado === "actual" || p.estado === "siguiente" ? "text-acento" : p.estado === "pendiente" ? "text-texto-3" : "text-texto-2";
   if (linea) {
     return (
       <>
@@ -125,7 +145,7 @@ function CuerpoPaso({ p, i, linea }: { p: PasoCiclo; i: number; linea: boolean }
         <Marca i={i} estado={p.estado} />
         <span className={cx("text-cuerpo font-semibold", tono, p.estado === "pendiente" && "font-medium")}>{p.verbo}</span>
       </span>
-      {p.cifra && <span className={cx("hidden truncate font-mono text-meta lg:block", p.estado === "actual" ? "text-acento" : p.estado === "pendiente" ? "text-texto-3" : "text-texto-2")}>{p.cifra}</span>}
+      {p.cifra && <span className={cx("hidden truncate font-mono text-meta lg:block", cifraTono)}>{p.cifra}</span>}
     </>
   );
 }
@@ -134,7 +154,7 @@ function Paso({ p, i, linea }: { p: PasoCiclo; i: number; linea: boolean }) {
   const clase = cx(
     "min-w-0 text-left",
     linea ? "flex items-center gap-2 whitespace-nowrap px-3 text-meta" : "flex flex-col gap-1 border-t-2 px-4 py-3",
-    !linea && (p.estado === "actual" ? "border-acento bg-acento-fondo" : "border-transparent"),
+    !linea && (p.estado === "actual" ? "border-acento bg-acento-fondo" : p.estado === "siguiente" ? "border-dashed border-acento-borde" : "border-transparent"),
     linea && p.estado === "actual" && "bg-acento-fondo",
     (p.ir || p.href) && "hover:bg-superficie-2",
   );
@@ -146,12 +166,66 @@ function Paso({ p, i, linea }: { p: PasoCiclo; i: number; linea: boolean }) {
 }
 
 /**
+ * Respaldo de "Leyó" mientras la vista no pase `alLeer`: si el paso no abrió la lectura de los
+ * especialistas (no existe en el ejemplo ni con la revisión en curso), deja el plano mostrando lo que
+ * se leyó: el panel de capas y los recintos que leyó el agente, encendidos. Usa los botones del
+ * lienzo (por su aria-label) para no tocar su estado desde fuera.
+ */
+function encenderLectura() {
+  const lienzo = document.querySelector("main .lienzo");
+  for (const nombre of ["Panel lateral", "Recintos que leyó el agente"]) {
+    lienzo?.querySelector<HTMLButtonElement>(`button[aria-label="${nombre}"][aria-pressed="false"]`)?.click();
+  }
+}
+
+const despues = (fn: () => void) => requestAnimationFrame(() => requestAnimationFrame(fn));
+
+/**
+ * Leyó y Midió llevan a evidencias distintas: Leyó a lo que se leyó del plano (la lectura de cada
+ * especialista o, si no hay, las capas y recintos leídos); Midió a la primera interferencia, elegida
+ * y con su pin a la vista. `alLeer` / `alMedir` (opcionales) reemplazan lo que traiga el paso.
+ */
+function conEvidencia(pasos: PasoCiclo[], alLeer?: () => void, alMedir?: () => void): PasoCiclo[] {
+  return pasos.map((p) => {
+    if (p.verbo === "Leyó") {
+      if (alLeer) return { ...p, ir: alLeer, href: undefined };
+      const ir = p.ir;
+      if (ir) return { ...p, ir: () => { ir(); despues(() => { if (!document.getElementById("lectura-especialistas")) encenderLectura(); }); } };
+    }
+    if (p.verbo === "Midió" && alMedir) return { ...p, ir: alMedir, href: undefined };
+    return p;
+  });
+}
+
+/** Abre y cierra el prototipo de la v2 (se dibuja bajo la franja, a todo el ancho). */
+function BotonV2({ abierta, alAlternar, controla, version }: { abierta: boolean; alAlternar: () => void; controla: string; version: number }) {
+  return (
+    <button type="button" onClick={alAlternar} aria-expanded={abierta} aria-controls={controla}
+      className="flex items-center gap-2 whitespace-nowrap text-meta font-medium text-acento hover:underline">
+      Ver cómo será la v{version}
+      <svg viewBox="0 0 10 10" className={cx("size-2.5 shrink-0 transition-transform duration-(--dur-corto) motion-reduce:transition-none", !abierta && "-rotate-90")} fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden>
+        <path d="m2 3.5 3 3 3-3" />
+      </svg>
+    </button>
+  );
+}
+
+/**
  * La franja completa (en el flujo de la página) y, cuando sale de la vista, su versión de una
  * línea fija bajo la barra superior. La fija no ocupa lugar en el flujo: nada salta al aparecer.
  */
-export function FranjaCiclo({ pasos, llamado }: { pasos: PasoCiclo[]; llamado: React.ReactNode }) {
+export function FranjaCiclo({ pasos: crudos, llamado, alLeer, alMedir }: {
+  pasos: PasoCiclo[]; llamado: React.ReactNode;
+  /** Lleva a lo que leyó el plano (p. ej. abre "Qué leyó cada especialista" o la lectura del plano). */
+  alLeer?: () => void;
+  /** Elige la primera interferencia y lleva su pin a la vista. */
+  alMedir?: () => void;
+}) {
+  const pasos = conEvidencia(crudos, alLeer, alMedir);
   const franja = useRef<HTMLDivElement>(null);
   const [fija, setFija] = useState(false);
+  const [verV2, setVerV2] = useState(false);
+  const idV2 = useId();
   useEffect(() => {
     const el = franja.current;
     if (!el) return;
@@ -161,19 +235,51 @@ export function FranjaCiclo({ pasos, llamado }: { pasos: PasoCiclo[]; llamado: R
     return () => io.disconnect();
   }, []);
 
+  // Con todo decidido, el llamado se reemplaza por qué pasó y qué sigue, con la vista de la v2 a mano.
+  const siguiente = pasos.find((p) => p.estado === "siguiente");
+  const quinto = pasos.at(-1);
+  const prototipo = quinto?.prototipo;
+  const numeroV2 = quinto?.version?.numero ?? 2;
+  const botonV2 = prototipo && <BotonV2 abierta={verV2} alAlternar={() => setVerV2((v) => !v)} controla={idV2} version={numeroV2} />;
+  /** Lo que va junto al paso 5: el botón del prototipo si hay datos; si no, lo que traiga el paso. */
+  const extraDe = (p: PasoCiclo) => (p.prototipo ? <div className="px-4 pb-3">{botonV2}</div> : p.extra);
+  const decididas = pasos.find((p) => p.verbo === "Decidiste")?.cifra;
+  const cierre = siguiente && (
+    <div role="status" className="flex flex-wrap items-baseline gap-x-4 gap-y-1 border border-borde border-l-2 border-l-ok bg-superficie px-4 py-3">
+      <p className="max-w-[72ch] text-cuerpo text-texto">
+        <span className="font-semibold" title={decididas ? `Decidiste ${decididas}` : undefined}>Todo decidido.</span>{" "}
+        <span className="text-texto-2">
+          Siguiente: {siguiente.version?.subida
+            ? <>Muzubi verifica en la <span className="font-mono text-texto">v{siguiente.version.numero}</span> del plano que se aplicó cada decisión.</>
+            : <>el proyectista sube la <span className="font-mono text-texto">v{siguiente.version?.numero ?? 2}</span> del plano y Muzubi verifica que se aplicó cada decisión.</>}
+        </span>
+      </p>
+      <div className="flex items-baseline gap-4 [&>div]:p-0">
+        {siguiente.prototipo ? botonV2 : siguiente.extra}
+        {siguiente.href && (
+          <Link href={siguiente.href} className="text-meta font-medium text-texto-2 hover:text-texto hover:underline">
+            {siguiente.version?.subida ? `Abrir la v${siguiente.version.numero}` : `Subir la v${siguiente.version?.numero ?? 2}`} →
+          </Link>
+        )}
+      </div>
+    </div>
+  );
+
   return (
     <>
       <div ref={franja} className="space-y-3">
         <nav aria-label="Ciclo de la revisión">
           <ol className="grid grid-cols-5 divide-x divide-borde border border-borde bg-superficie">
             {pasos.map((p, i) => (
-              <li key={p.verbo} className="flex min-w-0 [&>*]:flex-1">
+              <li key={p.verbo} className={cx("flex min-w-0", (p.extra || p.prototipo) && !cierre ? "flex-col [&>:first-child]:flex-1" : "[&>*]:flex-1")}>
                 <Paso p={p} i={i} linea={false} />
+                {!cierre && extraDe(p)}
               </li>
             ))}
           </ol>
         </nav>
-        {llamado}
+        {cierre || llamado}
+        {prototipo && verV2 && <PrototipoV2 id={idV2} rev={prototipo.rev} ex={prototipo.ex} version={numeroV2} alCerrar={() => setVerV2(false)} />}
       </div>
       <div aria-hidden={!fija} inert={!fija}
         className={cx("fixed inset-x-0 top-12 z-20 border-b border-borde bg-superficie transition-[opacity,visibility] duration-(--dur-corto) motion-reduce:transition-none",
@@ -186,27 +292,29 @@ export function FranjaCiclo({ pasos, llamado }: { pasos: PasoCiclo[]; llamado: R
               </li>
             ))}
           </ol>
-          <div className="hidden shrink-0 items-center text-meta md:flex">{llamado}</div>
+          <div className="hidden shrink-0 items-center text-meta md:flex">
+            {siguiente ? <span className="text-texto-2">Todo decidido · siguiente: <span className="font-mono text-texto">v{siguiente.version?.numero ?? 2}</span></span> : llamado}
+          </div>
         </nav>
       </div>
     </>
   );
 }
 
-/** Paso del ciclo de una observación: sin decidir → decidida → verificada en v2. */
+/** Paso del ciclo de una observación: sin decidir → decidida → revisada en la próxima versión. */
 export function CicloObs({ o }: { o: Observacion }) {
-  // La verificación en v2 todavía no existe en los datos: ninguna llega a verificada.
+  // La revisión en la próxima versión todavía no existe en los datos: ninguna llega a verificada.
   const paso = o.decision ? 1 : 0;
   const texto = paso === 0 ? "Sin decidir" : "Decidida";
   return (
-    <span className="inline-flex items-center gap-2 text-meta" title="Ciclo de esta observación: sin decidir → decidida → verificada en v2">
+    <span className="inline-flex items-center gap-2 text-meta" title="Ciclo de esta observación: sin decidir → decidida → revisada en la próxima versión del plano">
       <span className="flex gap-0.5" aria-hidden>
         <span className="h-1.5 w-3 bg-texto-3" />
         <span className={cx("h-1.5 w-3", paso >= 1 ? "bg-ok" : "border border-borde-fuerte")} />
         <span className="h-1.5 w-3 border border-borde-fuerte" />
       </span>
       <span className={paso >= 1 ? "text-ok" : "text-texto-2"}>{texto}</span>
-      {paso === 1 && <span className="text-texto-3">· falta verificar en v2</span>}
+      {paso === 1 && <span className="text-texto-3">· pendiente: próxima versión</span>}
     </span>
   );
 }

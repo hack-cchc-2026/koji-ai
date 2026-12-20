@@ -4,7 +4,7 @@ import { apiFetch } from "./client";
 /** Cliente de la granja de agentes (Worker koji-ai-agentes, /api/agentes/*). */
 const BASE = "/agentes";
 
-const enviar = <T>(metodo: "POST" | "PUT", path: string, body?: unknown) =>
+const enviar = <T>(metodo: "POST" | "PUT" | "DELETE", path: string, body?: unknown) =>
   apiFetch<T>(`${BASE}${path}`, {
     method: metodo,
     headers: { "Content-Type": "application/json" },
@@ -32,6 +32,13 @@ export interface NuevaDecision {
 }
 export const decidir = (rid: string, d: NuevaDecision) =>
   enviar<{ decision: { id: string }; revision: Revision }>("POST", `/revisiones/${rid}/decisiones`, d);
+
+/**
+ * Reabre una observación decidida: vuelve a quedar sin decidir. No borra nada: el registro agrega una
+ * fila de reapertura que reemplaza a la decisión vigente, y el historial se conserva.
+ */
+export const reabrirDecision = (rid: string, observacion: string) =>
+  enviar<{ reabierta: { id: string } | null; revision: Revision }>("DELETE", `/revisiones/${encodeURIComponent(rid)}/decisiones/${encodeURIComponent(observacion)}`);
 
 /** La decisión vigente de una observación, tal como queda en la tabla decisiones. `decidido_por` es un correo (o "local"). */
 export interface DecisionRegistrada {

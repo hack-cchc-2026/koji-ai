@@ -8,7 +8,7 @@ import { IfcAPI } from "web-ifc";
 
 import type { Observacion, Rol } from "@/api/agentes-tipos";
 import { errorDeRespuesta } from "@/api/client";
-import { MensajeError } from "@/components/ui";
+import { cx, MensajeError } from "@/components/ui";
 import { leerModelo } from "@/lib/ifc";
 import { curva, EASE, movimientoReducido } from "@/lib/movimiento";
 
@@ -78,6 +78,13 @@ interface Props {
   plano?: string;
   /** Alto del visor: fijo en una tarjeta, o "h-full" dentro de la escena. */
   alto?: string;
+  /**
+   * Todas las observaciones de la revisión (sin filtro): así cada una tiene su pin aunque la
+   * escena se arme con un filtro puesto. Sin esto, solo las de `observaciones`.
+   */
+  todas?: Observacion[];
+  /** Avisa qué observaciones quedaron con pin en el modelo (las demás no tienen dónde ir en 3D). */
+  alPines?: (ids: ReadonlySet<string>) => void;
 }
 
 interface Escena {
@@ -97,7 +104,56 @@ const VIAJE_MS = 600;
 /** Escalón de la ficha: cada línea entra 50 ms después de la anterior (DESIGN.md, "Movimiento"). */
 const linea = (i: number) => ({ animationDelay: `${i * 50}ms` });
 
-export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, alto = "h-140" }: Props) {
+/** Nombres de capa CAD (EL-ALUMB, S-AP-CAL, A-MURO…): en la ficha van como chips, no como prosa. */
+const CAPA = /\b[A-Z]{1,4}(?:-[A-Z0-9]+)+\b/;
+/** Sobre este largo (≈ 4 líneas a 52 caracteres) el cuerpo se pliega con "Ver más". */
+const LARGO_PLEGADO = 210;
+
+/** Parte el detalle en 2–3 bloques de frases completas para que no se lea como ladrillo. */
+function bloquesDetalle(texto: string): string[] {
+  const lineas = texto.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+  // Si ya trae viñetas o párrafos, se respetan.
+  if (lineas.length > 1) return lineas.map((l) => l.replace(/^[-•·*]\s+/, ""));
+  const frases = texto.trim().split(/(?<=[.;:])\s+(?=[A-ZÁÉÍÓÚÑ¿¡])/).filter(Boolean);
+  if (frases.length <= 3) return frases;
+  const por = Math.ceil(frases.length / 3);
+  return Array.from({ length: Math.ceil(frases.length / por) }, (_, k) => frases.slice(k * por, k * por + por).join(" "));
+}
+
+/** Un bloque del cuerpo: los nombres de capa van como chips mono pequeños, el resto como prosa. */
+function Bloque({ texto }: { texto: string }) {
+  const partes = texto.split(new RegExp(`(${CAPA.source})`));
+  return (
+    <p>
+      {partes.map((t, i) => i % 2
+        ? <code key={i} className="mx-px whitespace-nowrap border border-borde bg-superficie-2 px-1 py-px font-mono text-rotulo text-texto">{t}</code>
+        : t)}
+    </p>
+  );
+}
+
+/** Cuerpo de la ficha: bloques con aire, ancho de lectura de ~52 caracteres y "Ver más" si es largo. */
+function CuerpoFicha({ texto }: { texto: string }) {
+  const [abierto, setAbierto] = useState(false);
+  const bloques = bloquesDetalle(texto);
+  const largo = texto.length > LARGO_PLEGADO;
+  const vistos = largo && !abierto ? bloques.slice(0, 1) : bloques;
+  return (
+    <div className="grid max-w-[52ch] gap-2 text-meta leading-normal text-texto-2">
+      <div className={largo && !abierto ? "line-clamp-4" : "grid gap-2"}>
+        {vistos.map((b, i) => <Bloque key={i} texto={b} />)}
+      </div>
+      {largo && (
+        <button type="button" onClick={() => setAbierto((v) => !v)} aria-expanded={abierto}
+          className="justify-self-start text-meta font-medium text-acento hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-acento">
+          {abierto ? "Ver menos" : "Ver más"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, alto = "h-140", todas, alPines }: Props) {
   const caja = useRef<HTMLDivElement>(null);
   const escena = useRef<Escena | null>(null);
   const elegir = useRef(onSeleccion);
@@ -107,6 +163,21 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
   const [hallazgo, setHallazgo] = useState<Hallazgo | null>(null);
   const [pisos, setPisos] = useState<string[]>([]);
   const [piso, setPiso] = useState<string | null>(null);
+  const [lista, setLista] = useState(false);
+  // Qué observaciones tienen pin en el modelo (null: el modelo todavía no se arma).
+  const [conPin, setConPin] = useState<ReadonlySet<string> | null>(null);
+  const avisarPines = useRef(alPines);
+  useEffect(() => {
+    avisarPines.current = alPines;
+  }, [alPines]);
+  const panelLista = useRef<HTMLUListElement>(null);
+  // Al abrir la lista, el foco entra en ella (en la elegida, si hay): se recorre con Tab y se cierra con Esc.
+  useEffect(() => {
+    if (!lista) return;
+    const b = panelLista.current?.querySelector<HTMLButtonElement>("[aria-current]") ?? panelLista.current?.querySelector<HTMLButtonElement>("button");
+    b?.focus({ preventScroll: true });
+    b?.scrollIntoView({ block: "nearest" });
+  }, [lista]);
   const obsPorId = new Map(observaciones.map((o) => [o.id, o]));
   const elegida = seleccion ? obsPorId.get(seleccion) : undefined;
   const tonoElegida = `var(--color-${TOKEN_SEVERIDAD[elegida?.severidad ?? ""] ?? "texto-2"})`;
@@ -116,6 +187,8 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
   const visibles = ordenadas.slice(0, MAX_BOTONES);
   if (elegida && !visibles.some((o) => o.id === elegida.id)) visibles.push(elegida);
   const ocultas = observaciones.length - visibles.length;
+  // En el visor 3D todo lo que se lista son cruces del modelo: se nombran como interferencias.
+  const nombreLista = "Interferencias";
 
   useEffect(() => {
     elegir.current = onSeleccion;
@@ -127,13 +200,13 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
   const severidades = useRef(new Map<string, string>());
   const obsRef = useRef(new Map<string, Observacion>());
   useEffect(() => {
-    for (const o of observaciones) {
+    for (const o of [...(todas ?? []), ...observaciones]) {
       roles.current.set(o.id, o.rol);
       obsRef.current.set(o.id, o);
       titulos.current.set(o.id, o.titulo);
       severidades.current.set(o.id, o.severidad);
     }
-  }, [observaciones]);
+  }, [observaciones, todas]);
 
   useEffect(() => {
     const el = caja.current!;
@@ -308,6 +381,9 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
         else if (o.ubicacion?.x != null && o.ubicacion?.y != null) puntosPin.set(o.id, [o.ubicacion.x, 1.2, -o.ubicacion.y]);
       }
       for (const [x, y, z] of puntosPin.values()) todo.expandByPoint(new THREE.Vector3(x, y, z));
+      const idsPin: ReadonlySet<string> = new Set(puntosPin.keys());
+      setConPin(idsPin);
+      avisarPines.current?.(idsPin);
       if (todo.isEmpty()) todo.setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3(10, 3, 10));
 
       const centro = todo.getCenter(new THREE.Vector3());
@@ -716,7 +792,7 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
       {estado.fase === "listo" && (
         <>
           {/* Deja libre la esquina derecha: ahí va el selector de vistas de la escena. */}
-          <div className="absolute left-6 top-2 grid max-w-[calc(100%-24rem)] gap-2">
+          <div className="absolute left-6 top-2 z-20 grid max-w-[calc(100%-26rem)] gap-2">
             <div className="pointer-events-none grid gap-0.5">
             <p className="rotulo">Modelo 3D generado desde {plano ? <span className="text-texto">{plano}</span> : "el plano de la revisión"} · IFC4</p>
             <p className="text-meta text-texto-2">
@@ -726,18 +802,57 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
             </p>
           </div>
             <div className="flex flex-wrap gap-1">
+            {/* Toda la lista, alcanzable desde el visor: sobre el modelo solo caben las más graves. */}
+            <button type="button" onClick={() => setLista((v) => !v)} aria-expanded={lista} aria-controls="visor-lista"
+              className={cx("rotulo cursor-pointer border px-2 py-1 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-acento",
+                lista ? "border-acento bg-acento-fondo text-acento" : "border-borde-fuerte bg-superficie text-texto hover:bg-superficie-2")}>
+              {nombreLista} · <span className="font-mono">{observaciones.length}</span>
+            </button>
             {visibles.map((o) => (
               <button key={o.id} type="button" onClick={() => onSeleccion(o.id === seleccion ? null : o.id)} aria-pressed={o.id === seleccion}
                 style={o.id === seleccion ? { borderColor: `var(--color-${TOKEN_SEVERIDAD[o.severidad] ?? "texto-2"})` } : undefined}
-                className={`rotulo border px-2 py-1 ${o.id === seleccion ? "bg-superficie text-texto" : "border-borde bg-superficie/80 text-texto-2 hover:text-texto"}`}>
+                className={`rotulo cursor-pointer border px-2 py-1 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-acento ${o.id === seleccion ? "bg-superficie text-texto" : "border-borde bg-superficie/80 text-texto-2 hover:border-borde-fuerte hover:text-texto"}`}>
                 <span className="mr-1 inline-block size-2" style={{ background: `var(--color-${TOKEN_SEVERIDAD[o.severidad] ?? "texto-2"})` }} />
                 {o.id} · {SEVERIDAD[o.severidad] ?? o.severidad}
               </button>
             ))}
-            {ocultas > 0 && <span className="rotulo px-1 py-1 text-texto-3" title="El resto está en la lista de observaciones, a la derecha">+{ocultas} en la lista</span>}
+            {ocultas > 0 && (
+              <button type="button" onClick={() => setLista(true)} className="rotulo cursor-pointer px-1 py-1 text-texto-2 underline-offset-2 hover:text-texto hover:underline">
+                +{ocultas} más
+              </button>
+            )}
             <button type="button" onClick={() => { onSeleccion(null); escena.current?.general(); }} className="rotulo border border-borde bg-superficie/80 px-2 py-1 text-texto-2 hover:text-texto">Vista general</button>
           </div>
           </div>
+          {lista && (
+            <div id="visor-lista" role="dialog" aria-label={`${nombreLista} del modelo`} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setLista(false); } }}
+              className="absolute left-6 top-24 z-30 flex max-h-[calc(100%-8rem)] w-80 max-w-[calc(100%-3rem)] flex-col border border-borde-fuerte bg-superficie">
+              <div className="flex items-center justify-between border-b border-borde px-4 py-2">
+                <p className="rotulo">{nombreLista} · <span className="font-mono">{observaciones.length}</span></p>
+                <button type="button" onClick={() => setLista(false)} aria-label="Cerrar la lista"
+                  className="grid size-7 cursor-pointer place-items-center text-texto-3 hover:bg-superficie-2 hover:text-texto focus-visible:outline-2 focus-visible:outline-acento">
+                  <svg viewBox="0 0 10 10" className="size-2.5" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden><path d="m2 2 6 6M8 2 2 8" /></svg>
+                </button>
+              </div>
+              <ul ref={panelLista} className="min-h-0 flex-1 divide-y divide-borde overflow-y-auto">
+                {ordenadas.map((o) => (
+                  <li key={o.id}>
+                    <button type="button" aria-current={o.id === seleccion || undefined}
+                      onClick={() => { onSeleccion(o.id); setLista(false); }}
+                      className={cx("group grid w-full cursor-pointer grid-cols-[auto_1fr_auto] items-baseline gap-x-2 px-4 py-2.5 text-left hover:bg-superficie-2 focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-acento",
+                        o.id === seleccion && "bg-acento-fondo")}>
+                      <span className="inline-block size-2 self-center" style={{ background: `var(--color-${TOKEN_SEVERIDAD[o.severidad] ?? "texto-2"})` }} aria-hidden />
+                      <span className="min-w-0">
+                        <span className="block truncate text-meta font-medium text-texto">{o.titulo}</span>
+                        <span className="block font-mono text-rotulo text-texto-3">{o.id} · {SEVERIDAD[o.severidad] ?? o.severidad} · {o.rol}</span>
+                      </span>
+                      <span className="text-meta text-texto-3 group-hover:text-acento" aria-hidden>→</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <div className="absolute bottom-8 left-6 grid gap-1 border border-borde bg-superficie/90 p-2">
             <p className="rotulo">Capas</p>
             {GRUPOS.filter((g) => conteo[g.id]).map((g) => (
@@ -752,25 +867,35 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
           {/* Las líneas entran escalonadas en orden de lectura, con turnos fijos: los elementos del
               punto llegan un render después y no deben correr a las líneas que ya entraron. */}
           {elegida && (
-              <aside key={elegida.id} className="absolute right-6 top-16 grid max-h-[calc(100%-6rem)] w-72 gap-2 overflow-y-auto border bg-superficie p-3" style={{ borderColor: tonoElegida }}>
-                <p className="ficha-linea rotulo" style={{ ...linea(0), color: tonoElegida }}>{elegida.categoria3d ?? "Observación"} {elegida.id} · {SEVERIDAD[elegida.severidad] ?? elegida.severidad}</p>
-                <p style={linea(1)} className="ficha-linea text-texto">{elegida.titulo}</p>
-                {elementos.length > 0 ? (
-                  <div className="grid gap-0.5">
-                    <p style={linea(2)} className="ficha-linea rotulo">Elementos en el punto</p>
-                    {elementos.map((e, i) => (
-                      <p key={e} style={linea(Math.min(3 + i, 5))} className="ficha-linea text-meta text-texto">{i > 0 && <span className="text-peligro">× </span>}{e}</p>
-                    ))}
-                  </div>
-                ) : (
-                  <p style={linea(2)} className="ficha-linea text-meta text-texto-2">No hay elementos del modelo en este punto: la observación está ubicada en su recinto.</p>
-                )}
-                <dl style={linea(6)} className="ficha-linea grid grid-cols-[auto_1fr] gap-x-3 text-meta">
-                  {elegida.ubicacion?.recinto && <><dt className="text-texto-2">Recinto</dt><dd className="text-texto">{elegida.ubicacion.recinto}</dd></>}
-                  {elegida.ubicacion?.x != null && elegida.ubicacion?.y != null && <><dt className="text-texto-2">Punto en planta</dt><dd className="font-mono text-texto">x {num(elegida.ubicacion.x)} · y {num(elegida.ubicacion.y)} m</dd></>}
-                  <dt className="text-texto-2">Detectó</dt><dd className="text-texto">Agente {elegida.rol}</dd>
-                </dl>
-                {elegida.detalle && <p style={linea(7)} className="ficha-linea text-meta text-texto-2">{elegida.detalle}</p>}
+              <aside key={elegida.id} aria-label={`Observación ${elegida.id}`}
+                className="absolute right-6 top-16 z-30 grid max-h-[calc(100%-6rem)] w-[min(23rem,calc(100%-3rem))] content-start gap-3 overflow-y-auto border bg-superficie p-4" style={{ borderColor: tonoElegida }}>
+                <div className="grid gap-1">
+                  <p className="ficha-linea rotulo" style={linea(0)}>
+                    Detectó agente {elegida.rol} · <span style={{ color: tonoElegida }}>{elegida.id} · {SEVERIDAD[elegida.severidad] ?? elegida.severidad}</span>
+                  </p>
+                  <p style={linea(1)} className="ficha-linea max-w-[52ch] text-cuerpo font-semibold leading-snug text-texto">{elegida.titulo}</p>
+                </div>
+                {elegida.detalle && <div style={linea(2)} className="ficha-linea"><CuerpoFicha key={elegida.id} texto={elegida.detalle} /></div>}
+                <div style={linea(3)} className="ficha-linea grid gap-2 border-t border-borde pt-3">
+                  {conPin && !conPin.has(elegida.id) ? (
+                    <p className="text-meta text-texto-2"><span className="text-texto">Sin ubicación en el modelo 3D.</span> No trae un punto que se pueda marcar en la maqueta: se revisa en el plano 2D o en su recinto.</p>
+                  ) : elementos.length > 0 ? (
+                    <div className="grid gap-0.5">
+                      <p className="rotulo">Elementos en el punto</p>
+                      {elementos.map((e, i) => (
+                        <p key={e} className="text-meta text-texto">{i > 0 && <span className="text-peligro">× </span>}{e}</p>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-meta text-texto-3">No hay elementos del modelo en este punto: la observación está ubicada en su recinto.</p>
+                  )}
+                  {(elegida.ubicacion?.recinto || (elegida.ubicacion?.x != null && elegida.ubicacion?.y != null)) && (
+                    <dl className="grid grid-cols-[auto_1fr] gap-x-3 text-meta">
+                      {elegida.ubicacion?.recinto && <><dt className="text-texto-3">Recinto</dt><dd className="text-texto">{elegida.ubicacion.recinto}</dd></>}
+                      {elegida.ubicacion?.x != null && elegida.ubicacion?.y != null && <><dt className="text-texto-3">Punto en planta</dt><dd className="font-mono text-texto">x {num(elegida.ubicacion.x)} · y {num(elegida.ubicacion.y)} m</dd></>}
+                    </dl>
+                  )}
+                </div>
               </aside>
           )}
 

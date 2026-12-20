@@ -1,357 +1,262 @@
-# Kōji AI
+<p align="center"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/marca/svg/muzubi-completo-oscuro.svg">
+  <img src="docs/marca/svg/muzubi-completo-claro.svg" alt="Muzubi" width="280">
+</picture></p>
 
-| | |
-|---|---|
-| **Web (Muzubi)** | **https://muzubi.win** |
-| **Servidor MCP** | **https://mcp.muzubi.win/mcp** |
+# Muzubi
 
-Las dos piden iniciar sesión con Google; un admin habilita cada cuenta en `/admin`. Para usar el
-MCP desde Claude: Configuración → Conectores → Agregar conector personalizado y pega la URL del MCP.
+**Coordinación de especialidades para equipos que todavía trabajan con planos 2D.** Muzubi lee los
+DWG/DXF del proyecto, mide las interferencias con código determinista, sienta a una mesa de agentes
+especialistas (eléctrico, sanitario, gas y arquitecto) a discutirlas con la norma del proyecto cargada,
+deja que el coordinador decida y guarda la traza de todo.
 
-En el proyecto, abre **Revisión con agentes → Modelo 3D preliminar · IFC4** para elegir arquitectura, estructura, agua potable y alcantarillado. Consulta el [contrato de descarga y los límites del modelo 3D](docs/archivos/modelo-3d.md).
+Muzubi by Koji AI · Hack CChC 2026 (18 al 20 de diciembre de 2026) · Track: Agentes para el desarrollo
+del proyecto. Los servicios y paquetes se llaman `koji-ai-*` por razones históricas.
 
-Repositorio del equipo **Kōji AI** en el Hack 2026 CChC (18 al 20 de diciembre de 2026).
+## Contenido
 
-**Track:** Agentes para el desarrollo del proyecto
+1. [Pruébalo](#pruébalo)
+2. [Cómo funciona](#cómo-funciona)
+3. [Qué es determinista y qué hace la IA](#qué-es-determinista-y-qué-hace-la-ia)
+4. [Evidencia verificable](#evidencia-verificable)
+5. [Qué construimos y qué es prototipo](#qué-construimos-y-qué-es-prototipo)
+6. [Mapa del repo](#mapa-del-repo)
+7. [Correr en local](#correr-en-local)
+8. [CI/CD y reglas del repo](#cicd-y-reglas-del-repo)
+9. [Variables y secretos](#variables-y-secretos)
+10. [Equipo](#equipo)
 
+## Pruébalo
 
-Monorepo con un frontend Next.js, un backend FastAPI, un Worker de archivos, una granja de
-agentes revisores y un servidor MCP, desplegados como Workers de Cloudflare.
+| | URL | Acceso |
+|---|---|---|
+| Web | **https://muzubi.win** | Login con Google; un admin habilita cada cuenta en `/admin` (hoy, el equipo) |
+| Servidor MCP | **https://mcp.muzubi.win/mcp** | OAuth con Google, mismas cuentas que la web |
 
-## Stack
+Para usar el MCP desde Claude: Configuración → Conectores → Agregar conector personalizado → pegar la
+URL. Sirve igual para ChatGPT o cualquier cliente MCP (Streamable HTTP). Tools y detalles en
+[backend/mcp/README.md](backend/mcp/README.md).
 
-| Parte | Tecnología |
-|---|---|
-| `frontend/web` | Next.js 16, React 19, TypeScript, Tailwind CSS 4, SWR, Bun |
-| `backend/orchestrator` | FastAPI, Pydantic, uv, Python 3.14 (Granian en local) |
-| `backend/files` | Worker TypeScript: administrador de archivos (planos DWG y normativa), versiones, cola FIFO y preprocesamiento. Lee los DWG en un Cloudflare Container (LibreDWG) |
-| `backend/agentes` | Worker TypeScript: granja de agentes revisores (Durable Objects con `agents`), LLM por OpenCode Zen, salida IFC4 |
-| `backend/mcp` | Servidor MCP en TypeScript (`@modelcontextprotocol/server` + `agents`), Bun |
-| Datos | Cloudflare D1 (SQLite) y R2 |
-| Deploy | Cloudflare Workers (OpenNext + Python Workers), GitHub Actions |
+Rutas principales de la web: `/proyectos/<id>` (planos y normas), `/proyectos/<id>/revisiones/<rid>`
+(revisión en vivo), `/proyectos/<id>/agentes` (contexto de cada especialista) y `/estudios/<id>`.
 
-## Arquitectura
+## Cómo funciona
 
-![Arquitectura general](docs/architecture/general.svg)
+Cada revisión sigue un ciclo de cinco pasos, el mismo que muestra la pantalla
+([`ciclo.tsx`](frontend/web/src/components/agentes/ciclo.tsx)):
 
-El frontend siempre llama a rutas relativas (`/api/...`), sin CORS.
+| Paso | Qué pasa | Dónde |
+|---|---|---|
+| **Leyó** | Se sube el DWG/DXF; LibreDWG (WebAssembly) en un Cloudflare Container extrae capas, entidades y bloques. Un LLM rápido clasifica capas por disciplina y anota recintos | `backend/files` |
+| **Midió** | Código determinista alinea los planos (muros, ejes, bloques o dos puntos homólogos), encuentra los cruces tubería × muro/pilar, revisa pasadas y cotas | `backend/agentes/src/coordinacion.ts` y afines |
+| **Discutieron** | Ronda 1: cada especialista revisa con su contexto y fragmentos de norma, y puede pedir una consulta al CAD. Ronda 2: responde a los demás (de acuerdo, objeta, interferencia). El orquestador consolida | `backend/agentes/src/agentes/` |
+| **Decidiste** | El coordinador decide sobre cada observación (motivo, qué disciplina cede, restricción). Queda en la tabla `decisiones` y entra en las revisiones siguientes | `POST /api/agentes/revisiones/<rid>/decisiones`, tool MCP `registrar_decision` |
+| **Próxima versión** | Se sube la versión corregida y se compara con la anterior. La propuesta automática de v2 es **prototipo** (ver abajo) | `comparar_versiones`, `correccion.tsx` |
 
-### C4 nivel 1: contexto
-
-![C4 nivel 1: contexto](docs/architecture/c4-context.svg)
-
-### C4 nivel 2: contenedores
-
-![C4 nivel 2: contenedores](docs/architecture/c4-containers.svg)
-
-Las fuentes están en `docs/architecture/*.d2`. Para regenerarlos: `make diagrams`
-(requiere [D2](https://d2lang.com/) y conexión para descargar los logos).
-
-## Estructura
-
-```
-.
-├── frontend/web/               # Next.js
-│   ├── src/app/                # páginas
-│   ├── src/api/                # llamadas al backend
-│   ├── src/hooks/              # datos con SWR
-│   ├── src/components/         # componentes
-│   ├── worker.ts               # entrada en Cloudflare: reparte /api/* y Next
-│   └── wrangler.jsonc
-├── backend/orchestrator/       # API (FastAPI)
-│   ├── src/app/                # código de la API
-│   ├── src/worker.py           # entrada del Python Worker
-│   ├── migrations/             # migraciones de D1
-│   ├── tests/
-│   └── wrangler.jsonc
-├── backend/files/              # Worker de archivos (TypeScript); contrato en docs/archivos/contrato.md
-├── backend/agentes/            # granja de agentes revisores (orquestador + especialistas)
-├── backend/mcp/                # servidor MCP (tools para Claude, ChatGPT...)
-│   ├── src/tools/              # una tool por archivo
-│   └── wrangler.jsonc
-├── infra/                      # bootstrap de D1, vars y secretos de Cloudflare
-├── docs/architecture/          # diagramas D2
-├── Makefile
-└── koji-ai.code-workspace
+```mermaid
+flowchart LR
+  U[Coordinador<br/>navegador] --> WEB[koji-ai-web<br/>Next.js en Workers]
+  C[Claude / ChatGPT] -->|OAuth| MCP[koji-ai-mcp<br/>servidor MCP]
+  WEB -->|/api/*| API[koji-ai-api<br/>FastAPI]
+  WEB -->|/api/archivos/*| FILES[koji-ai-files<br/>archivos y cola]
+  WEB -->|/api/agentes/*| AG[koji-ai-agentes<br/>orquestador + especialistas<br/>Durable Objects]
+  MCP --> FILES
+  MCP --> AG
+  FILES --> CAD[Container LibreDWG]
+  FILES --> R2[(R2<br/>planos y normas)]
+  FILES --> D1[(D1<br/>SQLite)]
+  AG --> D1
+  AG --> FILES
+  AG --> LLM[LLM<br/>OpenCode Zen]
+  FILES --> LLM
 ```
 
-## Requisitos
+Diagramas C4 en [`docs/architecture/`](docs/architecture/) (`make diagrams` los regenera con D2).
+Contrato de archivos en [`docs/archivos/contrato.md`](docs/archivos/contrato.md); coordinación de dos
+planos en [`docs/archivos/coordinacion.md`](docs/archivos/coordinacion.md).
 
-- [Bun](https://bun.sh/) ≥ 1.4
-- [uv](https://docs.astral.sh/uv/) ≥ 0.13.4 (`uv self update`)
-- Node.js ≥ 22 (lo usa Wrangler)
-- Python 3.14 (lo gestiona uv)
-- `jq` (solo para `infra/secretos.sh`)
+## Qué es determinista y qué hace la IA
 
-## Setup
+| Código determinista (mismo plano, mismo resultado) | Modelo de lenguaje |
+|---|---|
+| Lectura DWG/DXF (LibreDWG) y extracción de geometría | Clasificar capas por disciplina y leer recintos al subir el plano |
+| Alineación de planos, unidades y retículas | Interpretar lo medido para su disciplina |
+| Cruces tubería × muro/pilar, pasadas, diámetros, cotas | Redactar observaciones y citar la norma |
+| `detect_choques` en 2D (superposición y fierro × tubería) | Discutir entre especialistas (ronda 2) |
+| Exportación IFC4 y modelo 3D preliminar (sin LLM) | Resumen del orquestador y sugerencia de decisión |
+
+**Control de alucinaciones**, cada punto con su código:
+
+- **Esquema fijo:** cada respuesta se valida con zod ([`prompts.ts`](backend/agentes/src/agentes/prompts.ts)).
+  Si no cumple tras un reintento, el agente queda en error; no se rellena un resultado.
+- **Regla de evidencia:** el prompt exige citar la norma o dejar `norma: null`; si falta evidencia 3D,
+  pedir cotas y no declarar interferencia. Los textos del CAD se tratan como evidencia, nunca como
+  instrucciones. Los cruces los clasifica el dato medido; el especialista no recalcula geometría.
+- **Traza por observación:** cada consulta al CAD y su respuesta quedan en la conversación; la web
+  muestra qué texto del plano recibió cada especialista y la traza de cada observación.
+- **Decide una persona:** las decisiones las firma la cuenta del coordinador; solo se agregan filas
+  (cambiar de opinión es otra decisión con `reemplaza`).
+- **Nada se aplica sin aprobación:** los criterios aprendidos en un estudio llegan a los agentes solo si
+  una persona los aprueba (tabla `aplicaciones_estudio`, con quién lo hizo). La tool `cubicacion` no
+  está implementada y responde error para que el modelo no invente cantidades.
+
+## Evidencia verificable
+
+**Tests.** `make test` pasa completo (corrido el 20-12-2026 sobre esta rama):
+
+| Servicio | Runner | Tests |
+|---|---|---|
+| `frontend/web` | bun test | 183 |
+| `backend/orchestrator` | pytest | 9 |
+| `backend/files` | vitest | 58 |
+| `backend/agentes` | vitest | 160 |
+| `backend/mcp` | bun test | 66 |
+| **Total** | | **476** |
+
+`make lint` (ESLint, Ruff y `tsc`) también pasa. Aparte, `backend/coordinacion/` trae 6 tests de
+Python (`python -m unittest discover`) para el detector de interferencias sobre IFC; no están en
+`make test` ni se corrieron para este README.
+
+**Evaluador de errores sembrados.** [`docs/demo/interferencias/casos/`](docs/demo/interferencias/casos/README.md):
+11 casos DXF generados con `verdad.json` (cada cruce: choque, señuelo, permitido o control), calculada
+por el generador sin usar el detector. 8 casos de desarrollo y 3 ciegos que no se miran al corregir.
+
+| Capa determinista | Encontrados | Clasificación por datos | Falsas altas |
+|---|---|---|---|
+| Línea base (PR #39) | 43/68 dev · 0/38 ciegos | 31/43 · — | 0 |
+| Tras 3 iteraciones | **68/68 dev · 38/38 ciegos** | **68/68 · 38/38** | 0 |
+
+Con agentes, [`evaluar.mjs`](docs/demo/interferencias/evaluar.mjs) aplica puertas fijas (ningún choque
+perdido, precisión de altas ≥ 0,8, ruido ≤ 40 %, ≤ 120 mil tokens, ≤ 6 min). Medido sobre el caso
+original en producción: la corrida `rev-9fb0b364` pasó todas (0 altas espurias, precisión 1, ruido
+0,33, 104.928 tokens). **Pendiente:** la medición de los casos ciegos con agentes (3 corridas cada uno)
+no está registrada en el repo.
+
+**Costo y tiempo de una revisión** (límites en [`config.ts`](backend/agentes/src/config.ts)): 2 rondas,
+tope de 250.000 tokens por revisión y 60.000 por especialista, 8.000 de salida por llamada y plazo de
+10 minutos. Al agotarse, la revisión se cierra con lo entregado y no queda ningún Durable Object
+trabajando.
+
+| Uso | Modelo (OpenCode Zen) | US$ por millón (entrada / salida) |
+|---|---|---|
+| Especialistas y orquestador | `deepseek-v4.1-flash` | 0,12 / 0,48 (con descuento; lista 0,30 / 1,20) |
+| Lectura del plano al subirlo | `glm-5.3-flash` | 0,15 / 0,50 |
+
+El tope acota una revisión a **US$ 0,12 o menos** aun si todo fuera salida (US$ 0,30 a precio de lista).
+Una corrida normal es casi toda entrada y cuesta unos centavos. Precios de la
+[tabla de OpenCode Zen](https://opencode.ai/docs/en/zen/) al 19-12-2026.
+
+## Qué construimos y qué es prototipo
+
+Partimos de una base previa importada al inicio (commit `b87a992`, «importa base previa al
+hackathon»). Durante la hackathon:
+
+- **Lectura de planos:** DWG en Cloudflare Container aislado (sin Internet), geometría de bloques, lectura
+  con IA de capas y recintos, cola FIFO con reprocesamiento.
+- **Medición:** coordinación de dos planos, cruces tubería × muro/pilar con pasadas y diámetros,
+  encuentros en T, cotas NPT y planta tipo, fusión de interferencias repetidas entre niveles, y el
+  evaluador de casos sembrados.
+- **Mesa de agentes:** consultas al CAD por agente, ronda de discusión, observaciones repetidas
+  fusionadas, relectura del CAD por el coordinador, sugerencia de decisión.
+- **Decisiones y estudios:** registro de decisiones (reabrir incluido), estudio de proyectos de una
+  empresa vía MCP con aprobación humana de criterios.
+- **IFC:** salida IFC4 por revisión, IFC federado del proyecto y modelo 3D preliminar
+  (arquitectura, estructura, agua potable, alcantarillado) con visor web-ifc/three.
+- **Interfaz:** marca Muzubi, sistema de diseño ([DESIGN.md](DESIGN.md)), ciclo visible, mesa de
+  especialistas, reproducción de la revisión, enlaces directos a una observación.
+- **MCP:** tools de lectura, `detect_choques`, decisiones, estudio y la maqueta `ver_plano` dentro del chat.
+
+**Prototipo o pendiente (dicho así en el código o en pantalla):**
+
+- **«Corrección propuesta» y «v2 propuesta»:** rotuladas PROTOTIPO; esquema ilustrativo, no guarda ni
+  exporta ([`correccion.tsx`](frontend/web/src/components/agentes/correccion.tsx)).
+- **Modelo 3D:** pestaña opcional marcada «beta» (`MODELO_3D_PRINCIPAL = false`). Son trazos 2D
+  extruidos con supuestos de altura y diámetro: no sirve para ejecución, cubicación ni para acreditar
+  colisiones 3D ([límites](docs/archivos/modelo-3d.md)).
+- **`cubicacion`** (MCP): sin implementar.
+- La medición de cruces del evaluador cubre redes de agua (alcantarillado y agua potable) contra muros
+  y pilares; es lo que miden los casos sembrados.
+
+## Mapa del repo
+
+```
+frontend/web/          Next.js 16 + React 19 + Tailwind 4; worker.ts reparte /api/* y hace el login
+backend/orchestrator/  FastAPI (Python Worker); migrations/ = esquema de D1
+backend/files/         Worker de archivos: planos, normas, versiones, cola, Container LibreDWG
+backend/agentes/       Orquestador y especialistas (Durable Objects), medición, IFC
+backend/mcp/           Servidor MCP: una tool por archivo en src/tools/, MCP App en ui/
+backend/coordinacion/  Detector de interferencias sobre IFC (Python, uso local)
+docs/                  architecture/ (C4), archivos/ (contratos), criterios/, demo/, marca/
+infra/                 bootstrap de D1/R2, vars y secretos (los corre el pipeline)
+.skills/hackathon-ci/  reglas de CI/CD para humanos y agentes
+```
+
+## Correr en local
+
+Requisitos: [Bun](https://bun.sh/) ≥ 1.4, [uv](https://docs.astral.sh/uv/) ≥ 0.13.4, Node.js ≥ 22
+(Wrangler), Python 3.14 (vía uv).
 
 ```bash
 make install
-
-# El backend exige todas las variables de entorno
 cp backend/orchestrator/.env.example backend/orchestrator/.env
+make test lint        # lo mismo que corre CI
+make dev              # web :3000, API :8080, archivos :8787, MCP :8788/mcp, agentes :8789
 ```
 
-## Desarrollo
+Con `make dev` no hay login. `make cf-preview` prueba los Workers en local (:3000); para entrar sin
+login ahí, crea `frontend/web/.dev.vars` con `KOJI_LOCAL=1`. Para los agentes y la lectura con IA en
+local, pon `OPENCODE_API_KEY` en `backend/agentes/.dev.vars` y `backend/files/.dev.vars`.
+Solo el front: `cd frontend/web && bun run dev`. `make help` lista todos los comandos.
 
-```bash
-make dev
-```
+## CI/CD y reglas del repo
 
-- Web: http://localhost:3000
-- API: http://localhost:8080/api/health
+- **Un solo entorno, producción.** Cada push a `main` corre
+  [`deploy-cloudflare.yml`](.github/workflows/deploy-cloudflare.yml): `make test lint`, `make infra`,
+  `make migrate`, `make deploy`, `make secretos`.
+- **Flujo:** ramas de trabajo → PR a `dev` → PR de `dev` a `main` (ver el historial de merges).
+- **Reglas** ([`.skills/hackathon-ci/SKILL.md`](.skills/hackathon-ci/SKILL.md)): nada se crea ni se
+  borra en Cloudflare o GitHub desde la terminal; todo se declara en el repo y lo aplica el pipeline.
+  Todo proceso que se repite, espera o cobra por uso necesita un límite explícito en código (p. ej.
+  `LIMITES`) y un test cuando se pueda.
 
-Para apuntar el rewrite a otra API: `API_URL=http://host:puerto bun run dev`.
-
-Local usa Granian y producción no, así que antes de desplegar conviene probar los
-Workers con `make cf-preview` (http://localhost:3000). Para entrar sin login en `cf-preview`,
-crea `frontend/web/.dev.vars` con `KOJI_LOCAL=1` (git lo ignora). Con `make dev` no hay login.
-
-## Comandos (`make help`)
-
-| Comando | Descripción |
+| Worker | Acceso |
 |---|---|
-| `make install` | Instala dependencias |
-| `make dev` | Next + Granian |
-| `make test` | Tests del backend y del MCP |
-| `make lint` | ESLint, Ruff y typecheck del MCP |
-| `make fmt` | Ruff format |
-| `make cf-preview` | Los tres Workers en local |
-| `make mcp-dev` | Servidor MCP en local (http://localhost:8788/mcp) |
-| `make cf-login` | `wrangler login` |
-| `make infra` | Crea la D1 y el bucket R2 si no existen |
-| `make migrate` | Aplica las migraciones de D1 |
-| `make deploy` | Despliega API, archivos, agentes, web y MCP |
-| `make secretos` | Sube los secrets que estén en el entorno |
-| `make diagrams` | Regenera los diagramas |
+| `koji-ai-web` | https://muzubi.win |
+| `koji-ai-api`, `koji-ai-files`, `koji-ai-agentes` | sin URL pública; por `/api/*` de la web (service bindings) |
+| `koji-ai-mcp` | https://mcp.muzubi.win/mcp |
 
-### Llamar al backend desde el frontend
+Datos: D1 `koji-ai-db` (migraciones en `backend/orchestrator/migrations/`) y R2 `koji-ai-files`.
+`backend/files` necesita el plan Workers Paid (leer un plano usa más CPU que el plan gratis).
 
-1. Define el tipo y la función en `src/api/<recurso>.ts` usando `apiFetch`.
-2. Crea el hook en `src/hooks/use-<recurso>.ts`.
-3. Úsalo en un componente con `"use client"`; las páginas siguen siendo Server Components.
+## Variables y secretos
 
-No crees `src/app/api/`: en Cloudflare `/api/archivos/*` va al Worker de archivos y el resto de
-`/api/*` al backend FastAPI.
+Producción toma todo de GitHub; no se edita en Cloudflare ni en `wrangler.jsonc`. Local:
+`backend/orchestrator/.env` (ver `.env.example`).
 
-## Variables de entorno
-
-El backend no tiene defaults: `APP_ENV`, `APP_HOST`, `APP_PORT` y `HTTP_TIMEOUT`.
-R2 y `UPLOAD_TOKEN` son opcionales (sin ellos la subida queda desactivada).
-
-- Local: `backend/orchestrator/.env` (ver `.env.example`).
-- Producción: todo viene de GitHub; no se edita en Cloudflare ni en `wrangler.jsonc`.
-
-| Variable | Dónde en GitHub | Cómo llega a Cloudflare |
+| Variable | En GitHub | Llega a Cloudflare por |
 |---|---|---|
-| `APP_ENV`, `APP_HOST`, `APP_PORT`, `HTTP_TIMEOUT` | Variables del repo | `wrangler deploy --var` (`infra/vars.sh`) |
-| `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `UPLOAD_TOKEN` | Secrets del repo | `wrangler secret bulk` (`infra/secretos.sh`) |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SESION_CLAVE`, `ADMIN_CORREOS` | Secrets del repo | `wrangler secret bulk` a `koji-ai-web`; los de Google y `ADMIN_CORREOS` también a `koji-ai-mcp` (`infra/secretos.sh`). Ver [Inicio de sesión](#inicio-de-sesión) |
-| `OPENCODE_API_KEY` | Secret del repo | `wrangler secret bulk` a `koji-ai-agentes` y `koji-ai-files` (`infra/secretos.sh`). En local, en `backend/agentes/.dev.vars` y `backend/files/.dev.vars` |
-| `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | Secrets del repo | Los usa Wrangler en el deploy |
+| `APP_ENV`, `APP_HOST`, `APP_PORT`, `HTTP_TIMEOUT` | Variables del repo | `infra/vars.sh` (`--var`) |
+| `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `UPLOAD_TOKEN` | Secrets | `infra/secretos.sh` |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SESION_CLAVE`, `ADMIN_CORREOS` | Secrets | `infra/secretos.sh` a web (y Google + admins al MCP) |
+| `OPENCODE_API_KEY` | Secret | `infra/secretos.sh` a agentes y archivos |
+| `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | Secrets | los usa Wrangler en el deploy |
 
-Para agregar una variable: ponla en `.env.example`, en la lista de `src/worker.py`, en
-`infra/vars.sh` o `infra/secretos.sh` y en el bloque `env` del workflow.
+Para agregar una: `.env.example`, `src/worker.py`, `infra/vars.sh` o `infra/secretos.sh`, y el `env`
+del paso del workflow que la usa. Sin los secretos de Google o `SESION_CLAVE` la web queda cerrada
+para todos (503). La sesión es una cookie firmada de 12 h y cada petición verifica en D1 que la cuenta
+siga habilitada. Configuración del cliente OAuth de Google y del MCP en
+[backend/mcp/README.md](backend/mcp/README.md#autenticación).
 
-El token de Cloudflare necesita permisos de edición sobre Workers Scripts, D1,
-Workers R2 Storage y Workers KV Storage (el KV `OAUTH_KV` del MCP lo crea `wrangler deploy`).
+## Equipo
 
-## Inicio de sesión
+Equipo Koji AI:
 
-La plataforma web pide entrar con Google (`frontend/web/src/auth`, el mismo esquema de Argos).
-`worker.ts` lo revisa antes que todo, también los archivos estáticos (`run_worker_first`):
-
-- `/login`, `/auth/google`, `/auth/callback` (vuelta de Google) y `/salir`.
-- Una cuenta nueva queda **pendiente** (rol `miembro`, deshabilitada) hasta que un admin la
-  habilite en `/admin`. Los correos de `ADMIN_CORREOS` entran siempre como admin.
-- La sesión es una cookie firmada con `SESION_CLAVE` (12 h). En cada petición se mira en D1
-  (tabla `usuarios`) que la cuenta siga habilitada.
-- La web le pasa el correo de la sesión a `koji-ai-files` en la cabecera `X-Koji-Usuario`
-  (borra la que mande el navegador). `GET /api/yo` devuelve la cuenta de la sesión.
-- Sin la sesión, las páginas van a `/login` y `/api/*` responde 401. Excepción: `POST /api/files`
-  con `Authorization: Bearer` pasa directo a la API, que valida `UPLOAD_TOKEN`.
-- Sin los secretos de Google o `SESION_CLAVE` la web queda **cerrada para todos** (503).
-- El servidor MCP (`koji-ai-mcp`) usa las mismas cuentas con su propio OAuth: ver
-  [backend/mcp/README.md](backend/mcp/README.md#autenticación).
-
-Cliente de Google (una vez, a mano):
-
-1. https://console.cloud.google.com → un proyecto → **APIs y servicios** → **Pantalla de
-   consentimiento OAuth**: tipo *Externo*, nombre Koji, y publicarla.
-2. **Credenciales** → **Crear credenciales** → **ID de cliente de OAuth** → *Aplicación web*.
-3. **URIs de redireccionamiento autorizados**, una por Worker:
-   `https://muzubi.win/auth/callback` y
-   `https://mcp.muzubi.win/auth/callback`.
-4. Guarda el ID y el secreto como secrets del repo `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET`.
-   `SESION_CLAVE`: `openssl rand -base64 48`. `ADMIN_CORREOS`: correos separados por coma.
-
-## Archivos (R2)
-
-`make infra` crea el bucket `koji-ai-files` si no existe; el secret `R2_BUCKET` debe tener ese
-nombre. R2 se activa una vez en el panel de Cloudflare, y las llaves S3 (`R2_ACCESS_KEY_ID`,
-`R2_SECRET_ACCESS_KEY`) también se crean ahí. `R2_ENDPOINT` es
-`https://<account_id>.r2.cloudflarestorage.com`.
-
-## Administrador de archivos (`backend/files`)
-
-Guarda, versiona y preprocesa los planos (`.dwg`, `.dxf`) y la normativa (`.pdf`, `.docx`,
-`.txt`, `.md`) de cada proyecto para que el agente los lea. API, tipos y decisiones en
-[`docs/archivos/contrato.md`](docs/archivos/contrato.md).
-
-- Worker `koji-ai-files`, sin URL pública: la web le pasa `/api/archivos/*` por el service
-  binding `FILES`. Usa la misma D1 (`DB`) y el bucket `koji-ai-files` con un binding directo
-  (`BUCKET`).
-- Lectura con IA: al procesar un plano, un LLM rápido (`LLM_MODELO_LECTURA`, GLM-5.3 Flash por
-  OpenCode Zen) clasifica sus capas por disciplina, interpreta los recintos y anota alertas
-  (`ia` en la extracción, `src/lectura-ia.ts`). Usa el secret `OPENCODE_API_KEY`; sin él, o si
-  falla o no responde en 20 s, el plano queda listo igual con una advertencia.
-- Cola FIFO en la tabla `trabajos` de D1. Se procesa al subir (`waitUntil`) y con un cron cada
-  minuto.
-- Lee DWG con `@mlightcad/libredwg-web` (LibreDWG en WebAssembly, **GPL-3.0**). En producción
-  corre en un **Cloudflare Container** (`LectorCad`, binding `CAD`, imagen del `Dockerfile` con
-  Node 24): instancia basic de 1 GiB, sin acceso a Internet ni URL pública, que se apaga tras 120 s
-  sin trabajo. El Worker le manda los bytes y recibe la extracción. Detalle en
-  [`docs/archivos/coordinacion.md`](docs/archivos/coordinacion.md#despliegue-del-lector).
-- Sin el binding (tests, local sin Docker) lo lee el propio Worker con el mismo WebAssembly,
-  parchado al instalar porque usa `new Function`, que Workers no permite.
-- Necesita el plan **Workers Paid**: leer un plano usa más de los 10 ms de CPU del plan gratis
-  (`limits.cpu_ms` en su `wrangler.jsonc`).
-- Memoria en el Worker: 128 MB en cualquier plan. LibreDWG viene compilado con 1 GB de memoria
-  inicial; el `postinstall` lo deja en 16 MB que crecen hasta 96 MB (`scripts/memoria-wasm.mjs`).
-  Un plano que no cabe falla con un mensaje que pide limpiarlo o dividirlo. Los planos admiten
-  hasta 15 MB.
-- Quién sube: el correo de la sesión, en la cabecera `X-Koji-Usuario` que pone la web. Sin
-  cabecera (local sin login, MCP) usa el usuario simulado `u-nicolas`.
-- En local corre en el puerto 8787 (`make dev`) y `next dev` le reescribe `/api/archivos/*`.
-
-## Granja de agentes (`backend/agentes`)
-
-Revisión coordinada de un plano, o de dos planos del mismo proyecto, por un orquestador y cuatro
-especialistas: eléctrico, sanitario, gas y arquitecto. Cada uno es un Durable Object (`OrquestadorAgent` por revisión,
-`EspecialistaAgent` con nombre `<revisión>--<rol>`), como en Argos.
-
-1. **Contexto `.md` por proyecto y rol** (tabla `contextos_agente`): se genera con el LLM desde
-   las normas cargadas en el proyecto y se edita en la web (`/proyectos/<id>/agentes`). Los
-   criterios de la empresa entran solo aprobando un estudio (ver abajo); el MCP no puede escribirlo.
-2. **Ronda 1:** cada especialista revisa el plano (lo de sus capas, usando la lectura con IA) con
-   su contexto y los fragmentos de norma de su disciplina, y entrega observaciones.
-   **Evidencia por agente:** antes de cerrar la ronda puede pedir una consulta al CAD
-   (`src/consultas.ts`: buscar textos, entidades por capa o zona, o `detect_choques` en una zona) y
-   rehace sus observaciones con esa respuesta. Cada consulta y su respuesta quedan en la
-   conversación, y la web muestra el texto del plano que recibió cada especialista. Los datos del
-   CAD van como evidencia, nunca como instrucciones.
-3. **Ronda 2:** cada uno lee lo que dijeron los demás y responde: de acuerdo, objeta o
-   interferencia.
-4. **Cierre:** el orquestador consolida un resumen. La conversación se ve en vivo en
-   `/proyectos/<id>/revisiones/<rid>`.
-5. **Salida IFC4** (`GET /api/agentes/revisiones/<rid>/revision.ifc`): un `IfcSpace` extruido por
-   recinto y una `IfcAnnotation` por observación con su Pset `Koji_Observacion`, agrupadas por
-   disciplina. Solo exporta recintos de arquitectura plausibles (descarta notas, cotas y
-   simbología) y lleva los trazos eléctricos como referencias CAD 2D. Se genera en cada pedido,
-   así que las revisiones antiguas también salen con la versión vigente. Se abre en Bonsai,
-   IfcClash o cualquier visor IFC4; se valida con IfcOpenShell. La página de la revisión lo
-   muestra en 3D (`frontend/web/src/components/agentes/visor-ifc.tsx`, con web-ifc y three):
-   clic en un punto = su observación. `public/web-ifc/web-ifc.wasm` se copia de
-   `node_modules/web-ifc` al actualizar la dependencia; un test avisa si no coinciden.
-6. **Dos planos** (`version_ids: [principal, segundo]`): se alinean por muros, ejes, bloques o
-   dos puntos homólogos indicados a mano, y los cruces de tuberías con muros en planta se entregan
-   a los especialistas como candidatos. El IFC de la revisión trae las dos plantas alineadas.
-   Detalle en [`docs/archivos/coordinacion.md`](docs/archivos/coordinacion.md).
-7. **IFC del proyecto sin revisión**
-   (`GET /api/agentes/proyectos/<pid>/proyecto.ifc?principal=<vid>&unidad=cm`): junta la última
-   versión de todos los planos del proyecto alineados al principal. No llama a los especialistas
-   ni busca interferencias, y exige que todos los planos estén procesados. Los que no se pueden
-   ubicar con seguridad quedan separados. Son trazos 2D: no acreditan colisiones 3D.
-8. **Decisiones del coordinador** (tabla `decisiones`, la misma de las tools `registrar_decision` y
-   `read_decisiones` del MCP): al preparar, las vigentes del proyecto van en el encargo de cada
-   especialista (las de su disciplina y todas las restricciones), con la regla de no reabrirlas, y
-   el resumen dice qué observaciones ya están resueltas o las contradicen. El coordinador decide
-   sobre una observación con `POST /api/agentes/revisiones/<rid>/decisiones`
-   (`{observacion, decision, motivo, cede?, restriccion?, reemplaza?}`): queda registrada y marcada
-   en la observación (`decision`). El registro vive en `backend/mcp/src/decisiones.ts` y agentes lo
-   importa.
-
-Límites (`src/config.ts`): 2 rondas, 250.000 tokens por revisión (entrada y salida de todos los
-agentes), 60.000 por especialista, 2 llamadas por especialista y ronda (la consulta al CAD o el
-reintento por JSON inválido), 8.000 tokens de salida por llamada y un plazo de 10 minutos. Al
-vencer o agotarse, la revisión se cierra con lo entregado y se detiene a los especialistas: ningún
-Durable Object queda trabajando. Cada respuesta se valida contra un esquema (zod); si no cumple
-tras el reintento, el agente queda en error y no se inventa un resultado.
-
-Modelos (OpenCode Zen, endpoint OpenAI-compatible; `vars` en su `wrangler.jsonc`):
-
-| Uso | Variable | Modelo | Precio por millón de tokens (entrada / salida) |
-|---|---|---|---|
-| Especialistas | `LLM_MODELO_ESPECIALISTA` | `deepseek-v4.1-flash` | US$ 0,12 / 0,48 (con descuento; lista 0,30 / 1,20) |
-| Orquestador: contextos y resumen | `LLM_MODELO_ORQUESTADOR` | `deepseek-v4.1-flash` | Igual |
-| Lectura del plano al subirlo (`koji-ai-files`) | `LLM_MODELO_LECTURA` | `glm-5.3-flash` | US$ 0,15 / 0,50 |
-| Declarado para tools rápidas del MCP; hoy sin uso en el código | `LLM_MODELO_RAPIDO` | `glm-5.3-flash` | US$ 0,15 / 0,50 |
-
-Costo de una revisión: el tope de 250.000 tokens la acota a **US$ 0,12 o menos** con el precio
-actual (US$ 0,30 a precio de lista), aun si todos fueran de salida. Una corrida normal es casi
-toda entrada y cuesta unos centavos. Para más calidad se puede subir solo el orquestador a un
-modelo más capaz: con `kimi-k3.1-pro` (US$ 2 / 10) el peor caso sube a US$ 2,50. Precios de la
-[tabla de OpenCode Zen](https://opencode.ai/docs/en/zen/) al 19·12·2026. En local corre en el puerto 8789 y comparte la D1 local de `koji-ai-files`
-(`--persist-to`).
-
-## Estudio de proyectos de una empresa
-
-El agente revisa las carpetas de proyectos de una persona (desde Claude Code en su computador, con
-el conector MCP de Koji y la rutina `estudiar_proyectos`), evalúa la calidad de los datos y concluye
-con evidencia cómo revisa cada disciplina y cómo decide el coordinador. Cada paso se ve en vivo en
-`/estudios/<id>`. Detalle y pasos en [backend/mcp/README.md](backend/mcp/README.md#estudio-de-proyectos-de-una-empresa).
-
-Los criterios del estudio llegan a los agentes revisores solo cuando una persona los aprueba en esa
-página: elige el proyecto y los criterios, y `koji-ai-agentes`
-(`POST /api/agentes/estudios/<id>/aplicaciones`) los escribe en un bloque marcado del contexto de
-cada rol, con su evidencia. Cada aprobación queda en la tabla `aplicaciones_estudio` (migración
-`0007`) con quién la hizo. Regenerar el contexto desde las normas conserva esos bloques.
-
-## Base de datos (D1)
-
-`make infra` crea la base `koji-ai-db` si no existe y `make migrate` aplica
-`backend/orchestrator/migrations/*.sql`. El `wrangler.jsonc` la declara solo por nombre (sin
-`database_id`): wrangler la busca en la cuenta. En el Worker de la API es el binding `DB`. Para agregar tablas crea `migrations/0002_<nombre>.sql`.
-
-## Deploy en Cloudflare
-
-Solo hay un entorno, producción, y se despliega con cada push a `main`
-(también a mano con `gh workflow run deploy-cloudflare.yml --ref main`). Pasos del workflow:
-test y lint, `make infra`, `make migrate`, `make deploy` y `make secretos` (después del
-deploy, porque el Worker tiene que existir).
-
-| Worker | URL |
+| Quién | Rol en la hackathon |
 |---|---|
-| `koji-ai-web` | https://muzubi.win (login con Google) |
-| `koji-ai-api` | sin URL pública; se accede por `/api/*` en la URL de la web |
-| `koji-ai-files` | sin URL pública; se accede por `/api/archivos/*` en la URL de la web |
-| `koji-ai-agentes` | sin URL pública; se accede por `/api/agentes/*` en la URL de la web y desde el MCP |
-| `koji-ai-mcp` | https://mcp.muzubi.win/mcp (OAuth con Google, las mismas cuentas de la web) |
+| Andrés | Integración, lectura de archivos, agentes, infraestructura y CI/CD |
+| Daniel | Algoritmos deterministas: geometría, interferencias, estudios |
+| Cristóbal | Ingeniería civil; motor 3D/IFC y validación de interferencias |
+| Claudia | Ingeniería estructural; casos de obra y presentación |
+| Nico | Producto, diseño e interfaz |
 
-Todo pide iniciar sesión: la web y el MCP usan las mismas cuentas de Google, habilitadas en
-`/admin`.
-
-El MCP y sus tools: [backend/mcp/README.md](backend/mcp/README.md).
-
-Los Workers se crean solos en el primer deploy. Desde tu máquina, con `APP_*` y
-`HTTP_TIMEOUT` exportadas (y los secrets de R2 si quieres subirlos):
-
-```bash
-make cf-login
-make infra migrate deploy secretos
-```
-
-## Tests y calidad
-
-```bash
-make test   # pytest y vitest (archivos)
-make lint   # eslint, ruff y tsc (archivos)
-```
-
-## VS Code
-
-Abrir el workspace con `web`, `orchestrator`, `files` y `mcp` como raíces:
-
-```bash
-code koji-ai.code-workspace
-```
+Contribuciones por persona: `git shortlog -sn origin/main`.

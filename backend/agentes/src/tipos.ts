@@ -51,6 +51,8 @@ export interface Observacion {
   respuestas: Respuesta[];
   /** Id de la decisión del coordinador sobre esta observación (tabla decisiones), si ya la hay. */
   decision?: string | null;
+  /** Id de la fila de reapertura, si el coordinador la reabrió: la próxima decisión la reemplaza. */
+  reabierta?: string | null;
   /** Decisión que propone el orquestador al consolidar. El coordinador la acepta, la ajusta o no. */
   sugerencia?: Sugerencia | null;
 }

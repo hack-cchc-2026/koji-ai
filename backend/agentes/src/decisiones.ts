@@ -42,6 +42,14 @@ export function aplicarSugerencias(obs: Observacion[], sugerencias: z.infer<type
   });
 }
 
+/**
+ * Texto con que se registra la reapertura de una observación. El registro es solo de agregar (como
+ * git): reabrir no borra nada, agrega una fila que `reemplaza` a la decisión vigente con este texto,
+ * y desde ahí la observación vuelve a estar sin decidir. Sin migración: la marca vive en `decision`.
+ */
+export const REABIERTA = "(reabierta: sin decisión vigente)";
+export const esReabierta = (d: { decision: string }) => d.decision === REABIERTA;
+
 /** Una decisión tal como la devuelve RegistroDecisiones.listar. */
 export interface Decision {
   id: string;
@@ -63,7 +71,8 @@ const recortar = (s: string) => (s.length > LIMITES.max_decisiones_md ? s.slice(
  * todas las restricciones, y las decisiones que involucran su disciplina (o todas, sin rol).
  * Vacío si no hay ninguna.
  */
-export function decisionesMd(decisiones: Decision[], rol?: Rol): string {
+export function decisionesMd(todas: Decision[], rol?: Rol): string {
+  const decisiones = todas.filter((d) => !esReabierta(d));
   if (!decisiones.length) return "";
   const restricciones = decisiones.filter((d) => d.restriccion);
   const propias = rol ? decisiones.filter((d) => d.disciplinas.includes(DISCIPLINA_DE_ROL[rol]) || d.cede === DISCIPLINA_DE_ROL[rol]) : decisiones;
@@ -111,11 +120,19 @@ export function decisionesDeRevision(obs: Pick<Observacion, "id" | "decision">[]
   for (const o of obs) {
     let d = o.decision ? por.get(o.decision) : undefined;
     for (let i = 0; d?.reemplazada_por && i < todas.length; i++) d = por.get(d.reemplazada_por) ?? d;
-    if (!d) continue;
+    if (!d || esReabierta(d)) continue;
     const { id, decision, motivo, decidido_por, decidido_en, cede, restriccion } = d;
     salida.push({ observacion: o.id, id, decision, motivo, decidido_por, decidido_en, ...(cede ? { cede } : {}), ...(restriccion ? { restriccion } : {}) });
   }
   return salida;
+}
+
+/**
+ * La decisión vigente de una observación (siguiendo la cadena de reemplazos), o null si no tiene o
+ * si ya está reabierta. Es la que reemplaza la fila de reapertura.
+ */
+export function vigenteDeObservacion(o: Pick<Observacion, "id" | "decision">, todas: DecisionLeida[]): DecisionDeObservacion | null {
+  return decisionesDeRevision([o], todas)[0] ?? null;
 }
 
 /** Lo que manda el coordinador al decidir sobre una observación. */

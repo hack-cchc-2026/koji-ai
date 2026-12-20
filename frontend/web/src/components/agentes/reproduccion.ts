@@ -1,7 +1,7 @@
 import type { Autor, EstadoAgente, Mensaje, Observacion, Postura, Revision, Rol } from "@/api/agentes-tipos";
 import type { PlanoExtraccion } from "@/api/archivos-tipos";
 import { curva, EASE } from "@/lib/movimiento";
-import { centroDisciplina } from "./disciplinas";
+import { centroDisciplina, NOMBRE_ESPECIALIDAD } from "./disciplinas";
 
 /**
  * Reproducción de una revisión: convierte los mensajes reales en una línea de tiempo y calcula,
@@ -304,4 +304,15 @@ export function activos(roles: Rol[], t: number, linea: Linea, rev: Revision): R
   }
   const habla = ultimo && t - ultimo.t < VIVO && ultimo.m.de !== "orquestador" ? ultimo.m.de : null;
   return roles.filter((r) => r === habla || estado(r, t, linea, rev) === "trabajando");
+}
+
+/** Largo máximo del rótulo de un hallazgo junto a su pin ("Sanitario · agua fría atraviesa muro…"). */
+const MAX_HALLAZGO = 48;
+/** "Sanitario · agua fría atraviesa muro sin pasada": especialidad y título, cortado a MAX_HALLAZGO. */
+export function textoHallazgo(o: Pick<Observacion, "rol" | "titulo">): string {
+  const t = o.titulo.trim();
+  // La mayúscula inicial baja tras el punto medio, salvo siglas ("NCh", "PVC").
+  const titulo = /^\p{Lu}\p{Ll}/u.test(t) ? t[0].toLowerCase() + t.slice(1) : t;
+  const s = `${NOMBRE_ESPECIALIDAD[o.rol]} · ${titulo}`;
+  return s.length <= MAX_HALLAZGO ? s : `${s.slice(0, MAX_HALLAZGO - 1).trimEnd()}…`;
 }

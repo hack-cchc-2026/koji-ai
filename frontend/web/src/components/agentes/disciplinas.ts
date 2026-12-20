@@ -62,3 +62,34 @@ function mediana(v: number[]) {
   const i = s.length >> 1;
   return s.length % 2 ? s[i] : (s[i - 1] + s[i]) / 2;
 }
+
+// ── Especialidad de una observación, a partir de su ID ("san-1", "ele-4") ──
+
+/** Las especialidades que pueden firmar una observación o un mensaje. Estructura aún no tiene agente. */
+export type Especialidad = Rol | "estructura" | "orquestador";
+
+const PREFIJO: Record<string, Especialidad> = {
+  ele: "electrico", elec: "electrico", san: "sanitario", gas: "gas", arq: "arquitecto",
+  est: "estructura", estr: "estructura", orq: "orquestador",
+};
+
+export const NOMBRE_ESPECIALIDAD: Record<Especialidad, string> = {
+  electrico: "Eléctrico", sanitario: "Sanitario", gas: "Gas", arquitecto: "Arquitecto",
+  estructura: "Estructura", orquestador: "Orquestador",
+};
+
+/** "san-1" → "sanitario"; null si el prefijo no es de ninguna especialidad conocida. */
+export function especialidadDeId(id: string): Especialidad | null {
+  const m = id.trim().toLowerCase().match(/^([a-z]+)-\d+$/);
+  return (m && PREFIJO[m[1]]) || null;
+}
+
+/**
+ * Lo que dice un ID a quien no es de la industria: "Sanitario · observación 1 · <título>".
+ * `rol` manda sobre el prefijo (la observación sabe de quién es); sin ninguno, solo el ID.
+ */
+export function describirId(id: string, titulo?: string, rol?: Especialidad): string {
+  const esp = rol ?? especialidadDeId(id);
+  const n = id.match(/-(\d+)$/)?.[1];
+  return [esp ? NOMBRE_ESPECIALIDAD[esp] : null, n ? `observación ${n}` : id, titulo].filter(Boolean).join(" · ");
+}

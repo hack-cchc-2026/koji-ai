@@ -7,10 +7,12 @@ import { NOMBRE, ROLES } from "@/api/agentes";
 import type { Autor, Contexto, Postura, Revision, Rol } from "@/api/agentes-tipos";
 import type { PlanoExtraccion } from "@/api/archivos-tipos";
 import { cx } from "@/components/ui";
+import { leerConsulta, tieneJsonLargo } from "@/lib/consulta-cad";
 import { numero } from "@/lib/formato";
 import { curva, DUR, EASE, movimientoReducido } from "@/lib/movimiento";
 import { type Caja, chocan, colocar, type Pieza } from "./colocar-rotulos";
-import { destinos, estado, type Linea, llegada, posicion, ubicar, ubicarObs, VIAJE, VIVO, VUELO } from "./reproduccion";
+import { IconoEspecialidad } from "./icono-especialidad";
+import { destinos, estado, type Linea, llegada, posicion, textoHallazgo, ubicar, ubicarObs, VIAJE, VIVO, VUELO } from "./reproduccion";
 
 /**
  * La revisión como escena: la mesa (quién habla con quién), los agentes sobre el plano, el hilo y
@@ -247,6 +249,10 @@ const TEXTO_PLANO = { fontSize: 12 } as const;
 
 type Forma = "nombre" | "abrev" | "cuadro";
 
+/** Ancho estimado de una letra a 12 px en texto corrido (no en versalitas). */
+const LETRA_TEXTO = 6.2;
+
+
 /**
  * Lo que flota sobre la escena y no hay que tapar (en coordenadas de la escena). Solo cuando el
  * plano va en grande; en el plano chico no hay controles encima. Medidas de vista-revision.tsx.
@@ -346,6 +352,30 @@ export function CapaAgentes({
   // Se reservan los controles flotantes y el centro de cada cruz (los brazos pueden cruzarse).
   const cruces = ROLES.flatMap((r) => (pos[r] ? [{ x: pos[r][0] - 4, y: pos[r][1] - 4, w: 8, h: 8 }] : []));
   const lugar = colocar(piezas, [...reservados(tam, t >= linea.dur - 0.01, mesa), ...cruces], { x: 0, y: 0, w: tam.w, h: tam.h });
+
+  // ---- Rótulo del hallazgo: el último que apareció, pegado a su pin, hasta que llega el siguiente ----
+  // Va al lado del pin (nunca encima); si a la derecha choca con la mesa flotante o sale del
+  // lienzo, se pone al otro lado. Al final de la reproducción no hay: el plano queda en reposo.
+  const ultimoHallazgo = t < linea.dur - 0.01 ? vistas.at(-1) : undefined;
+  const pinHallazgo = ultimoHallazgo ? pines.find((x) => x.p === ultimoHallazgo) : undefined;
+  const cajaPinHallazgo = pinHallazgo ? lugar.get(`p${pinHallazgo.obs.id}`)?.caja : undefined;
+  const hallazgo = pinHallazgo && cajaPinHallazgo ? (() => {
+    const c = cajaPinHallazgo;
+    const texto = textoHallazgo(pinHallazgo.obs);
+    const w = Math.min(tam.w - 8, texto.length * LETRA_TEXTO + 14 + 6 + 18);
+    const h = 24;
+    const y = Math.max(0, Math.min(c.y, tam.h - h));
+    const der: Caja = { x: c.x + c.w + 6, y, w, h };
+    const izq: Caja = { x: c.x - 6 - w, y, w, h };
+    const libre = (k: Caja) => !mesa || !chocan(k, mesa, 4);
+    const dentro = (k: Caja) => k.x >= 0 && k.x + k.w <= tam.w;
+    // A la derecha si cabe; si no, a la izquierda si cabe; si ninguno cabe entero, el lado que no tapa la mesa.
+    const cabe = (k: Caja) => libre(k) && dentro(k);
+    const lado = cabe(der) ? "der" : cabe(izq) ? "izq" : libre(der) || !libre(izq) ? "der" : "izq";
+    const k = lado === "der" ? der : izq;
+    return { obs: pinHallazgo.obs, texto, lado, caja: { ...k, x: Math.max(0, Math.min(k.x, tam.w - w)) } };
+  })() : null;
+  const reducido = movimientoReducido();
 
   // Los pines no se mueven por la mesa (están anclados al plano): se cuenta cuáles quedan debajo
   // para avisar, y si alguno está en juego (nuevo, elegido, mirado o el que habla) la mesa se
@@ -525,6 +555,20 @@ export function CapaAgentes({
         </svg>
         {habla && cruz(habla)}
         {pinElegido && pin(pinElegido)}
+        {hallazgo && (
+          // A la izquierda se ancla por su borde derecho: el ancho es estimado y el rótulo queda pegado al pin igual.
+          <span key={hallazgo.obs.id} aria-hidden className="pointer-events-none absolute flex"
+            style={{ left: hallazgo.lado === "der" ? hallazgo.caja.x : hallazgo.caja.x + hallazgo.caja.w, top: hallazgo.caja.y, maxWidth: hallazgo.caja.w,
+              transform: hallazgo.lado === "der" ? undefined : "translateX(-100%)" }}>
+            <motion.span initial={reducido ? false : { opacity: 0, x: hallazgo.lado === "der" ? -4 : 4 }} animate={{ opacity: 1, x: 0 }}
+              transition={{ duration: DUR.corto, ease: EASE.entrada }}
+              className="flex h-6 min-w-0 items-center gap-1.5 whitespace-nowrap border bg-lienzo px-2 text-texto"
+              style={{ ...TEXTO_PLANO, borderColor: TINTA[hallazgo.obs.rol] }}>
+              <IconoEspecialidad esp={hallazgo.obs.rol} />
+              <span className="truncate">{hallazgo.texto}</span>
+            </motion.span>
+          </span>
+        )}
       </div>
     </div>
   );
@@ -546,6 +590,8 @@ export function Hilo({ linea, t, filtro, alIr }: { linea: Linea; t: number; filt
         {pasos.map((p) => {
           const futuro = p.t > t;
           const dest = p.m.para === "todos" ? "todos" : p.m.para.map((d) => NOMBRE[d]).join(", ");
+          const consulta = leerConsulta(p.m.texto);
+          const largo = !consulta && tieneJsonLargo(p.m.texto);
           return (
             <motion.li key={p.m.n} data-n={p.m.n} initial={{ opacity: 0, y: 4 }} animate={{ opacity: futuro ? 0.32 : 1, y: 0 }} transition={{ duration: DUR.corto, ease: EASE.entrada }}>
               <button
@@ -563,14 +609,46 @@ export function Hilo({ linea, t, filtro, alIr }: { linea: Linea; t: number; filt
                   <span className={cx("rotulo mr-2 inline-block border px-1.5 py-px", p.m.tipo === "error" ? "border-peligro-borde text-peligro" : p.m.tipo === "observacion" ? "border-borde-fuerte text-texto" : p.postura === "interferencia" ? "border-aviso-borde text-aviso" : p.postura === "objeta" ? "border-peligro-borde text-peligro" : p.postura === "de_acuerdo" ? "border-ok-borde text-ok" : "border-borde-fuerte text-texto-2")}>
                     {p.m.tipo === "observacion" ? "Observación" : p.postura ? POSTURA[p.postura] : TIPO_MENSAJE[p.m.tipo]}
                   </span>
-                  {p.m.texto}
+                  {consulta ? (
+                    <>
+                      <span className="text-texto">{consulta.frase}</span>
+                      {consulta.resultado && <span className="text-texto-2"> → {consulta.resultado}</span>}
+                    </>
+                  ) : (
+                    <span className={cx(largo && "line-clamp-3 break-all")}>{p.m.texto}</span>
+                  )}
                 </span>
               </button>
+              {consulta && (
+                <div className="space-y-1 pr-3 pb-2.5 pl-[calc(0.75rem+10px+0.625rem+2px)] text-meta text-texto-3">
+                  {consulta.ejemplos.length > 0 && (
+                    <ul className="space-y-0.5">
+                      {consulta.ejemplos.map((e, i) => <li key={i} className="truncate" title={e}>{e}</li>)}
+                    </ul>
+                  )}
+                  <Datos texto={consulta.datos} />
+                </div>
+              )}
+              {largo && (
+                <div className="pr-3 pb-2.5 pl-[calc(0.75rem+10px+0.625rem+2px)] text-meta text-texto-3">
+                  <Datos texto={p.m.texto} etiqueta="Ver todo" />
+                </div>
+              )}
             </motion.li>
           );
         })}
       </AnimatePresence>
     </ol>
+  );
+}
+
+/** Los datos crudos de un mensaje, plegados: mono, acotados en alto y con scroll horizontal. */
+function Datos({ texto, etiqueta = "Ver datos" }: { texto: string; etiqueta?: string }) {
+  return (
+    <details className="text-meta text-texto-3">
+      <summary className="enlace w-fit cursor-pointer">{etiqueta}</summary>
+      <pre className="mt-1.5 max-h-64 max-w-full overflow-auto border border-borde bg-superficie-2 p-2 font-mono text-meta text-texto-2 whitespace-pre">{texto}</pre>
+    </details>
   );
 }
 
@@ -584,7 +662,7 @@ const mmss = (s: number) => {
 };
 
 /** `en3d`: la escena muestra el 3D; reproducir lleva al plano 2D, y el botón lo dice antes de hacerlo. */
-export function LineaTiempo({ linea, r, vivo, en3d = false }: { linea: Linea; r: ReturnType<typeof useReproduccion>; vivo: boolean; en3d?: boolean }) {
+export function LineaTiempo({ linea, r, vivo, en3d = false, className }: { linea: Linea; r: ReturnType<typeof useReproduccion>; vivo: boolean; en3d?: boolean; className?: string }) {
   const pista = useRef<HTMLDivElement>(null);
   const desde = (x: number) => {
     const b = pista.current?.getBoundingClientRect();
@@ -595,7 +673,7 @@ export function LineaTiempo({ linea, r, vivo, en3d = false }: { linea: Linea; r:
   const paso = (d: number) => r.ir(d > 0 ? (saltos.find((s) => s > r.t + 0.05) ?? linea.dur) : ([...saltos].reverse().find((s) => s < r.t - 0.05) ?? 0));
 
   return (
-    <div className="grid grid-cols-[auto_auto_auto_minmax(0,1fr)_auto] items-stretch border border-borde bg-superficie">
+    <div className={cx("grid grid-cols-[auto_auto_auto_minmax(0,1fr)_auto] items-stretch border border-borde bg-superficie", className)}>
       <button type="button" className="grid w-12 place-items-center border-r border-borde text-texto hover:bg-superficie-2" onClick={() => (r.jugando ? r.pausar() : r.jugar())} aria-label={r.jugando ? "Pausar" : en3d ? "Reproducir la revisión sobre el plano 2D" : "Reproducir la revisión"}
         title={!r.jugando && en3d ? "La reproducción ocurre sobre el plano 2D: la vista cambia al plano" : undefined}>
         <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>

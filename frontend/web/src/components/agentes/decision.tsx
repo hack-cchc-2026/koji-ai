@@ -4,7 +4,7 @@ import { motion } from "motion/react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { mutate } from "swr";
 
-import { decidir, NOMBRE, type DecisionRegistrada } from "@/api/agentes";
+import { decidir, NOMBRE, reabrirDecision, type DecisionRegistrada } from "@/api/agentes";
 import type { Observacion, Revision, Rol } from "@/api/agentes-tipos";
 import { disciplina } from "@/components/estudios/comun";
 import { claveDecisiones, useDecisiones } from "@/hooks/use-agentes";
@@ -44,17 +44,35 @@ export function esBasura(texto: string): boolean {
 }
 
 export const MIN_QUEDA = 10;
-export const MIN_MOTIVO = 6;
+/** El motivo se lee después en el registro: al menos 20 caracteres y 4 palabras. */
+export const MIN_MOTIVO = 20;
+export const MIN_PALABRAS_MOTIVO = 4;
+export const AVISO_MOTIVO = "Explica por qué, para que quien lea el registro lo entienda (p. ej. qué norma, qué costo o qué plazo pesó)";
+
+/** Valores de relleno que no dicen nada: cuentan como campo vacío. */
+const RELLENO = new Set(["ninguna", "ninguno", "no", "-", "--", "—", "–", "n/a", "na", "n.a", "nada", "no aplica"]);
+
+/** ¿Es un valor de relleno ("Ninguna", "n/a", "-", "nada"…)? Sin importar mayúsculas, tildes ni el punto final. */
+export function esRelleno(texto: string): boolean {
+  const t = texto.normalize("NFD").replace(/\p{M}/gu, "").trim().toLowerCase().replace(/\s+/g, " ").replace(/\.+$/, "");
+  return RELLENO.has(t);
+}
+
+/** La restricción tal como se registra: vacía o de relleno es "sin restricción" (undefined). */
+export const restriccionFinal = (r: string) => (esRelleno(r) ? undefined : r.trim() || undefined);
+
+const palabras = (s: string) => s.split(/[^\p{L}\p{N}]+/u).filter(Boolean).length;
 
 /** Qué le falta a la decisión para registrarla, en lenguaje de obra. Vacío = lista. */
 export function faltantes({ decision, motivo }: { decision: string; motivo: string }): string[] {
   const f: string[] = [];
   const d = decision.trim(), m = motivo.trim();
   if (!d) f.push("escribe qué queda");
+  else if (esRelleno(d)) f.push("«Qué queda» no puede ser «ninguna»: di qué se hace y dónde");
   else if (esBasura(d)) f.push("«Qué queda» no se entiende: di qué se hace y dónde");
   else if (utiles(d) < MIN_QUEDA) f.push(`«Qué queda» necesita un poco más de detalle (al menos ${MIN_QUEDA} letras)`);
   if (!m) f.push("escribe el motivo");
-  else if (esBasura(m) || utiles(m) < MIN_MOTIVO) f.push("el motivo necesita una razón que se entienda");
+  else if (esRelleno(m) || esBasura(m) || m.length < MIN_MOTIVO || palabras(m) < MIN_PALABRAS_MOTIVO) f.push(AVISO_MOTIVO);
   return f;
 }
 
@@ -123,6 +141,17 @@ export function useDatosDecision(rev: Revision, o: Observacion) {
   return datosDecision(rev, o, reg);
 }
 
+/**
+ * Verde de "resuelto" para lo ya decidido. No es el menta (`ok` y `acento` son el mismo menta, y el
+ * menta marca la selección): es el verde azulado Okabe-Ito, apenas teñido en el fondo (8 %) para
+ * que una tarjeta decidida se distinga sin competir con la elegida (fondo y borde menta).
+ * El `!` del color le gana a `.rotulo`, que fija texto-3 fuera de las capas. Si DESIGN.md suma un token propio de "resuelto", va aquí.
+ */
+export const RESUELTO = {
+  fondo: "bg-[color-mix(in_oklab,var(--color-agente-arquitecto)_8%,transparent)]",
+  sello: "border-[color-mix(in_oklab,var(--color-agente-arquitecto)_55%,transparent)] text-agente-arquitecto!",
+};
+
 /** Sello de una observación: decidida (con su texto), con sugerencia del orquestador o pendiente. */
 export function SelloDecision({ rev, o, apilado = false }: { rev: Revision; o: Observacion; /** Rótulo arriba y texto debajo, para columnas angostas. */ apilado?: boolean }) {
   const d = useDatosDecision(rev, o);
@@ -131,15 +160,15 @@ export function SelloDecision({ rev, o, apilado = false }: { rev: Revision; o: O
     return (
       <span className={cx(caja, "text-texto-2")}>
         <span className="rotulo shrink-0 border border-borde-fuerte px-1.5 py-px">Sugerida</span>
-        <span className="max-w-full truncate" title={o.sugerencia.decision}>{o.sugerencia.decision}</span>
+        <span className={cx("max-w-full", apilado ? "line-clamp-2 break-words" : "truncate")} title={o.sugerencia.decision}>{o.sugerencia.decision}</span>
       </span>
     );
   }
   if (!d) return <span className="rotulo text-texto-3">Sin decisión</span>;
   return (
     <span className={cx(caja, "text-texto")} title={[d.texto, pieDecision(d)].filter(Boolean).join(" · ")}>
-      <span className="rotulo shrink-0 border border-ok-borde px-1.5 py-px text-ok">Decidida</span>
-      {d.texto && <span className="max-w-full truncate">{d.texto}</span>}
+      <span className={cx("rotulo shrink-0 border px-1.5 py-px", RESUELTO.sello)}>Decidida</span>
+      {d.texto && <span className={cx("max-w-full", apilado ? "line-clamp-2 break-words" : "truncate")}>{d.texto}</span>}
     </span>
   );
 }
@@ -151,12 +180,100 @@ export function ResumenDecision({ rev, o }: { rev: Revision; o: Observacion }) {
   return (
     <div className="min-w-0 space-y-0.5">
       <p className="flex items-baseline gap-1.5 text-cuerpo text-texto">
-        <span className="rotulo shrink-0 border border-ok-borde px-1.5 py-px text-ok">Decidida</span>
+        <span className={cx("rotulo shrink-0 border px-1.5 py-px", RESUELTO.sello)}>Decidida</span>
         {d.texto && <span className="min-w-0">{d.texto}</span>}
       </p>
       <p className="text-meta text-texto-3">{pieDecision(d)}</p>
       {d.motivo && <p className="text-meta text-texto-2">Motivo: {d.motivo}</p>}
     </div>
+  );
+}
+
+/**
+ * La revisión tras reabrir una observación en el ejemplo (que no vive en el servidor): queda sin
+ * decidir y el hilo lo anota, igual que lo hace el orquestador.
+ */
+export function reabrirEnEjemplo(rev: Revision, o: Observacion): Revision {
+  const n = rev.mensajes.length + 1;
+  return {
+    ...rev,
+    observaciones: rev.observaciones.map((x) => (x.id === o.id ? { ...x, decision: null } : x)),
+    mensajes: [...rev.mensajes, { n, t: new Date().toISOString(), de: "orquestador", para: "todos", tipo: "nota", texto: `Se reabrió ${o.id}: la decisión ${o.decision} deja de estar vigente.`, ref: o.id }],
+  };
+}
+
+/**
+ * "Decidir" o, si ya está decidida, "Editar decisión" y "Reabrir". Reabrir pide una confirmación
+ * ligera en la misma línea: la observación vuelve a "sin decidir", pero nada se borra (el registro
+ * agrega una reapertura y conserva el historial).
+ */
+export function AccionesDecision({ rev, o, alDecidir, alActualizar }: {
+  rev: Revision; o: Observacion;
+  /** Abre el panel de decisión; recibe el botón que lo abrió. */
+  alDecidir: (desde: HTMLElement) => void;
+  /** Recibe la revisión con la observación reabierta. */
+  alActualizar?: (r: Revision) => void;
+}) {
+  const [confirmar, setConfirmar] = useState(false);
+  const [enviando, setEnviando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const si = useRef<HTMLButtonElement>(null);
+  const reabrirBtn = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (confirmar) si.current?.focus();
+  }, [confirmar]);
+
+  const cancelar = () => {
+    setConfirmar(false);
+    requestAnimationFrame(() => reabrirBtn.current?.focus());
+  };
+  const reabrirYa = async () => {
+    if (!o.decision || !alActualizar) return;
+    setEnviando(true);
+    setError(null);
+    try {
+      if (rev.id === "ejemplo") {
+        alActualizar(reabrirEnEjemplo(rev, o));
+      } else {
+        const r = await reabrirDecision(rev.id, o.id);
+        void mutate<DecisionRegistrada[]>(claveDecisiones(rev.id), (prev = []) => prev.filter((x) => x.observacion !== o.id));
+        void mutate(["agentes/revisiones", rev.proyecto_id]);
+        alActualizar(r.revision);
+      }
+      setConfirmar(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo reabrir.");
+    } finally {
+      setEnviando(false);
+    }
+  };
+
+  if (!o.decision) {
+    return (
+      <button type="button" onClick={(e) => alDecidir(e.currentTarget)} className="shrink-0 text-meta font-medium text-acento hover:underline">Decidir</button>
+    );
+  }
+  if (confirmar) {
+    return (
+      <span role="group" aria-label={`Reabrir ${o.id}`} className="flex flex-wrap items-baseline justify-end gap-x-3 gap-y-1 text-meta"
+        onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); cancelar(); } }}>
+        <span className="text-texto-2">¿Vuelve a sin decidir? El historial se conserva.</span>
+        <button ref={si} type="button" onClick={reabrirYa} disabled={enviando} className="font-medium text-peligro hover:underline disabled:opacity-50">
+          {enviando ? "Reabriendo…" : "Reabrir"}
+        </button>
+        <button type="button" onClick={cancelar} disabled={enviando} className="font-medium text-texto-2 hover:text-texto">Cancelar</button>
+        {error && <span role="alert" className="basis-full text-right text-peligro">{error}</span>}
+      </span>
+    );
+  }
+  return (
+    <span className="flex shrink-0 items-baseline gap-3 text-meta">
+      {alActualizar && (
+        <button ref={reabrirBtn} type="button" onClick={() => setConfirmar(true)} title="Deshace la decisión: la observación vuelve a sin decidir"
+          className="font-medium text-texto-2 hover:text-texto hover:underline">Reabrir</button>
+      )}
+      <button type="button" onClick={(e) => alDecidir(e.currentTarget)} className="font-medium text-acento hover:underline">Editar decisión</button>
+    </span>
   );
 }
 
@@ -193,6 +310,8 @@ export function HojaDecision({ rev, o, ejemplo, alDecidir, alCerrar, alVerMoment
   const forma = useRef<HTMLFormElement>(null);
   const falta = faltantes({ decision, motivo });
   const listo = falta.length === 0;
+  // El aviso del motivo aparece junto al campo recién cuando se escribió algo que no alcanza.
+  const motivoFlojo = motivo.trim() !== "" && falta.includes(AVISO_MOTIVO);
   const escrito = decision !== inicial.decision || motivo !== inicial.motivo || restriccion !== inicial.restriccion || cede !== inicial.cede;
   const [reducido] = useState(movimientoReducido);
 
@@ -251,7 +370,7 @@ export function HojaDecision({ rev, o, ejemplo, alDecidir, alCerrar, alVerMoment
     if (!listo || enviando) return;
     const cuerpo = {
       observacion: o.id, decision: decision.trim().replace(/\s+/g, " "), motivo: motivo.trim(),
-      cede: cede || undefined, restriccion: restriccion.trim() || undefined, reemplaza: o.decision ?? undefined,
+      cede: cede || undefined, restriccion: restriccionFinal(restriccion), reemplaza: o.decision ?? undefined,
     };
     setEnviando(true);
     setError(null);
@@ -383,11 +502,18 @@ export function HojaDecision({ rev, o, ejemplo, alDecidir, alCerrar, alVerMoment
             </fieldset>
             <label className="block text-cuerpo">
               <span className="mb-1 block font-medium text-texto">Motivo</span>
-              <textarea className={cx(campo, "h-20 resize-y")} value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Por qué esta solución y no las otras" />
+              <textarea className={cx(campo, "h-20 resize-y")} value={motivo} onChange={(e) => setMotivo(e.target.value)}
+                aria-invalid={motivoFlojo || undefined} aria-describedby={motivoFlojo ? `motivo-${o.id}` : undefined}
+                placeholder="p. ej. Mover el tablero 60 cm cuesta menos que desviar la matriz de gas y cumple la distancia de la NCh Elec. 4/2003" />
+              {motivoFlojo && <span id={`motivo-${o.id}`} className="mt-1 block text-meta text-aviso">{AVISO_MOTIVO}.</span>}
             </label>
             <label className="block text-cuerpo">
               <span className="mb-1 block font-medium text-texto">Restricción para el resto del proyecto <span className="font-normal text-texto-3">(opcional)</span></span>
-              <input className={campo} value={restriccion} onChange={(e) => setRestriccion(e.target.value)} placeholder="Ninguna canalización eléctrica a menos de 30 cm del gas" />
+              <input className={campo} value={restriccion} onChange={(e) => setRestriccion(e.target.value)} placeholder="Ninguna canalización eléctrica a menos de 30 cm del gas"
+                aria-describedby={`restriccion-${o.id}`} />
+              <span id={`restriccion-${o.id}`} className="mt-1 block text-meta text-texto-3">
+                {esRelleno(restriccion) ? "Se registra sin restricción." : "Déjala vacía si no hay restricción."}
+              </span>
             </label>
             {error != null && (
               <MensajeError error={error} servicio="agentes">
@@ -417,7 +543,7 @@ export function HojaDecision({ rev, o, ejemplo, alDecidir, alCerrar, alVerMoment
                 <kbd className="ml-auto font-mono text-meta text-texto-3" title="⌘↵ o Ctrl+↵ registra">⌘↵</kbd>
               </div>
               <p id={`falta-${o.id}`} className="text-meta text-texto-3" aria-live="polite">
-                {listo ? "Queda con tu cuenta y la próxima revisión no la reabre." : `Para registrar: ${falta.join(" · ")}.`}
+                {listo ? "Queda con tu cuenta y la próxima revisión no la reabre." : `Para registrar: ${falta.map((x) => (x === AVISO_MOTIVO ? "un motivo que se entienda (ver arriba)" : x)).join(" · ")}.`}
               </p>
             </>
           )}

@@ -19,7 +19,7 @@ const redHatMono = Red_Hat_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Muzubi",
+  title: { default: "Muzubi", template: "%s · Muzubi" },
   description: "Planos y normativa de cada proyecto, versionados y listos para el agente.",
 };
 
