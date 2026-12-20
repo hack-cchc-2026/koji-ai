@@ -19,8 +19,13 @@ export function VistaEstudio({ eid }: { eid: string }) {
   // Criterios marcados para aprobar; se inicializan cuando llega el resultado.
   const [marcados, setMarcados] = useState<Set<string> | null>(null);
   // Proyecto donde se aprueban: sin él no se marca nada, para que la casilla siempre hable de un proyecto.
-  const [proyecto, setProyecto] = useState("");
+  const [elegido, setProyecto] = useState("");
   const proyectos = useProyectos();
+  // Sin elección, parte en el proyecto de la última aprobación (o el primero): así las casillas se pueden
+  // usar de inmediato y siempre dicen para qué proyecto son. La barra de abajo permite cambiarlo.
+  const ids = proyectos.data?.map((p) => p.id) ?? [];
+  const ultima = [...(e?.aplicaciones ?? [])].sort((x, y) => y.aprobado_en.localeCompare(x.aprobado_en))[0]?.proyecto_id;
+  const proyecto = elegido || (ultima && ids.includes(ultima) ? ultima : ids[0] ?? "");
   const nombreProyecto = (pid: string) => proyectos.data?.find((p) => p.id === pid)?.nombre ?? pid;
 
   if (error) {
@@ -105,6 +110,11 @@ export function VistaEstudio({ eid }: { eid: string }) {
 
       {pestana === "conclusiones" && (e.resultado ? (
         <>
+          {aplicable && proyecto && (
+            <p className="text-cuerpo text-texto-2">
+              Marca los criterios que quieres que usen los especialistas en <span className="font-medium text-texto">{nombreProyecto(proyecto)}</span> y apruébalos en la barra de abajo.
+            </p>
+          )}
           <ResultadoEstudio e={e} aprobacion={aplicable ? { marcados: sel, alternar, proyecto, porProyecto, nombreProyecto } : null} />
           {aplicable && (
             <AplicarAgentes e={e} proyecto={proyecto} setProyecto={setProyecto} nuevos={nuevos} aprobadosAqui={aprobadosAqui}
