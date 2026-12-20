@@ -19,12 +19,13 @@ import { z } from "zod";
 import { DEF_ROL, LIMITES, nombreEspecialista, ROLES } from "../config";
 import { generarContexto, leerContexto } from "../contextos";
 import { aplicarSugerencias, decisionesMd, RegistroDecisiones, SUGERENCIA, type Decision } from "../decisiones";
-import { compararPlanos } from "../coordinacion";
-import { capasDeRol, leerExtraccion, leerVersion, normasParaRol, planoParaRol } from "../expediente";
+import { candidatos, compararPlanos } from "../coordinacion";
+import { aMetros, capasDeRol, leerExtraccion, leerVersion, normasParaRol, planoDeRevision } from "../expediente";
+import { fusionar } from "../fusion";
 import { pedirJson, type Uso } from "../llm";
 import { configLLM } from "../modelos";
 import type { Autor, Encargo, Entrega, Env, Mensaje, Observacion, Revision, Rol } from "../tipos";
-import { lineaObservacion } from "./especialista";
+import { lineaObservacion } from "./prompts";
 
 const MAX_MENSAJES = 300;
 const TERMINALES = new Set(["terminada", "vencida", "detenida", "error"]);
@@ -154,6 +155,12 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
         }
         const evidencia = planos.length === 2 ? compararPlanos(planos[0], planos[1], s.puntos) : "";
         if (evidencia) this.decir("todos", "nota", evidencia);
+        const metro = planos[0] && aMetros(planos[0].x.unidades);
+        this.setState({
+          ...this.state,
+          cruces: [...candidatos(evidencia).values()].map(({ id, x, y }) => ({ id, x, y })),
+          radio_cruce: metro ? 1 / metro : null,
+        });
         const decisiones = await this.decisiones();
         if (decisiones.length) this.decir("todos", "nota", `Hay ${decisiones.length} decisiones vigentes del coordinador en este proyecto: van en el encargo de cada uno.`);
         const uso: Uso = { tokens: 0, llamadas: 0 };
@@ -173,9 +180,7 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
             const normas = await normasParaRol(this.env.FILES, s.proyecto_id, rol);
             return [rol, {
               contexto_md: contexto?.markdown ?? `# ${DEF_ROL[rol].nombre}\nRevisas ${DEF_ROL[rol].foco}.`,
-              plano_md: evidencia ? [evidencia, ...planos.map(p =>
-                "# " + p.nombre.slice(0, 100) + "\n" + planoParaRol(p.x, rol, 5750)
-              )].join("\n") : planoParaRol(planos[0].x, rol),
+              plano_md: planoDeRevision(planos, evidencia, rol),
               normas_md: normas.md,
               decisiones_md: decisionesMd(decisiones, rol),
               con_capas: planos.some(p => capasDeRol(p.x, rol).size > 0),
@@ -197,22 +202,23 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
     const s = this.state;
     if (TERMINALES.has(s.estado) || e.ronda !== s.ronda) return;
 
-    const previas = s.observaciones.filter((o) => o.rol === e.rol).length;
-    const nuevas: Observacion[] = e.observaciones.map((o, i) => ({
-      ...o,
-      id: `${DEF_ROL[e.rol].prefijo}-${previas + i + 1}`,
-      rol: e.rol,
-      ronda: e.ronda,
-      respuestas: [],
-    }));
-    const observaciones = s.observaciones.map((o) => {
+    const conRespuestas = s.observaciones.map((o) => {
       const rs = e.respuestas.filter((r) => r.observacion === o.id).map((r) => ({ rol: e.rol, postura: r.postura, texto: r.texto }));
       return rs.length ? { ...o, respuestas: [...o.respuestas, ...rs] } : o;
     });
+    // Lo que repite un cruce o la falta de información pasa a ser respuesta de la observación que ya existe.
+    let n = s.observaciones.filter((o) => o.rol === e.rol).length;
+    const { observaciones, agregadas: nuevas, fundidas } = fusionar(
+      conRespuestas,
+      e.observaciones.map((o) => ({ ...o, rol: e.rol, ronda: e.ronda, respuestas: [] })),
+      s.cruces ?? [],
+      s.radio_cruce ?? null,
+      () => `${DEF_ROL[e.rol].prefijo}-${++n}`,
+    );
 
     this.setState({
       ...s,
-      observaciones: [...observaciones, ...nuevas],
+      observaciones,
       agentes: s.agentes.map((a) =>
         a.rol === e.rol
           ? { ...a, estado: e.error ? "error" : e.sin_presupuesto ? "sin_presupuesto" : "entregó", tokens: a.tokens + e.tokens, llamadas: a.llamadas + e.llamadas }
@@ -221,7 +227,7 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
     });
     this.sumarTokens(e.tokens);
 
-    const porNombre = (id: string) => s.observaciones.find((o) => o.id === id);
+    const porNombre = (id: string) => observaciones.find((o) => o.id === id);
     this.agregarMensajes([
       ...e.respuestas.map((r) => ({
         de: e.rol as Autor,
@@ -231,9 +237,16 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
         ref: r.observacion,
       })),
       ...nuevas.map((o) => ({ de: e.rol as Autor, para: "todos" as const, tipo: "observacion" as const, texto: `${o.titulo}. ${o.detalle}`, ref: o.id })),
+      ...fundidas.map((f) => ({
+        de: e.rol as Autor,
+        para: [porNombre(f.en)?.rol ?? "orquestador"] as Autor[],
+        tipo: "respuesta" as const,
+        texto: `Se junta con ${f.en} (lo mismo): ${f.respuesta.texto}`,
+        ref: f.en,
+      })),
       ...(e.error ? [{ de: e.rol as Autor, para: ["orquestador"] as Autor[], tipo: "error" as const, texto: e.error, ref: null }] : []),
       ...(e.sin_presupuesto ? [{ de: e.rol as Autor, para: ["orquestador"] as Autor[], tipo: "nota" as const, texto: "Agoté mi presupuesto de tokens: no reviso más.", ref: null }] : []),
-      ...(!e.error && !e.sin_presupuesto && !nuevas.length && !e.respuestas.length
+      ...(!e.error && !e.sin_presupuesto && !nuevas.length && !fundidas.length && !e.respuestas.length
         ? [{ de: e.rol as Autor, para: "todos" as const, tipo: "nota" as const, texto: "Nada que agregar en esta ronda.", ref: null }]
         : []),
     ]);
@@ -332,7 +345,7 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
     if (ronda === 1) await this.env.DB.prepare(`UPDATE revisiones SET estado = 'en_curso' WHERE id = ?`).bind(this.state.id).run();
     await Promise.all(
       activos.map(async (rol) => {
-        const { con_capas: _, decisiones_md, ...m } = materiales.get(rol)!;
+        const { con_capas, decisiones_md, ...m } = materiales.get(rol)!;
         const encargo: Encargo = {
           revision_id: this.state.id,
           version_ids: this.state.version_ids ?? [this.state.version_id],
@@ -340,6 +353,7 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
           ronda,
           ...m,
           decisiones_md: decisiones_md ?? "",
+          con_capas: con_capas !== false,
           otras: ronda === 1 ? [] : this.state.observaciones.filter((o) => o.rol !== rol),
         };
         const stub = await getAgentByName(this.env.EspecialistaAgent, nombreEspecialista(this.state.id, rol));

@@ -79,6 +79,12 @@ export function planoParaRol(x: PlanoExtraccion, rol: Rol, limite: number = LIMI
   return recortar(l.join("\n"), limite - espacioGeneral - 40) + "\n" + general;
 }
 
+/** Plano que recibe un rol en una revisión. Con dos planos: la evidencia de coordinación y cada plano recortado. */
+export function planoDeRevision(planos: { nombre: string; x: PlanoExtraccion }[], evidencia: string, rol: Rol): string {
+  if (!evidencia) return planoParaRol(planos[0].x, rol);
+  return [evidencia, ...planos.map((p) => "# " + p.nombre.slice(0, 100) + "\n" + planoParaRol(p.x, rol, 5750))].join("\n");
+}
+
 /**
  * Fragmentos de normas para un rol: una búsqueda por palabra (FTS de koji-ai-files), tomando
  * por turnos de cada búsqueda para que no gane una sola palabra. Devuelve Markdown y fuentes.

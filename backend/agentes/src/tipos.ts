@@ -95,6 +95,10 @@ export interface Revision {
   agentes: AgenteEnRevision[];
   mensajes: Mensaje[];
   observaciones: Observacion[];
+  /** Cruces de la comparación de dos planos (C1…): anclan las observaciones repetidas. */
+  cruces?: { id: string; x: number; y: number }[];
+  /** 1 m en unidades del plano principal, para ubicar una observación junto a un cruce. */
+  radio_cruce?: number | null;
   resumen: string | null;
   tokens: number;
   max_tokens: number;
@@ -139,6 +143,8 @@ export interface Encargo {
   decisiones_md: string;
   /** Ronda 2+: lo que dijeron los otros especialistas. */
   otras: Observacion[];
+  /** Los planos traen capas de su disciplina. Si es false, en la ronda 2 solo responde (sin observaciones nuevas). */
+  con_capas?: boolean;
 }
 
 /** Lo que el especialista devuelve al terminar una ronda. */

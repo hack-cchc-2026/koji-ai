@@ -1,5 +1,6 @@
+import { aMetros } from "./expediente";
 import { reticulas } from "./reticulas";
-import type { Geo, PlanoExtraccion } from "./tipos";
+import type { Geo, Observacion, PlanoExtraccion, Severidad } from "./tipos";
 
 type Segmento = { x: number; y: number; dx: number; dy: number; h: string };
 type Plano = { nombre: string; x: PlanoExtraccion };
@@ -148,14 +149,99 @@ export function* registros(arq: Plano, san: Plano, puntosManual?: number[]) {
   }
 }
 
-function cruces(arq: Plano, san: Plano, principal: Plano, puntosManual?: number[]) {
+// Capas de tubería que no son trazos de tubería (cámaras, artefactos, rótulos).
+const NO_TUBO = /camar|artef|text|rotul|cota|simb/i;
+// Pasadas y camisas, dibujadas o anotadas en el plano de los muros.
+const PASADA = /pasad|camis|sleeve|shaft/i;
+// Rótulo de una tubería: material o diámetro.
+const ROTULO_TUBO = /Ø|PVC|HDPE|PEAD|\bPP\b|cobre|\bCU\b|\d+\s*mm/i;
+/** Radios de búsqueda en metros. */
+const RADIO_PASADA_M = 0.3,
+  RADIO_TEXTO_M = 1,
+  RADIO_CARAS_M = 1;
+
+type Cruce = { tubo: Segmento; muro: string; px: number; py: number; wx: number; wy: number; ox: number; oy: number };
+
+const distSegmento = (s: Segmento, x: number, y: number) => {
+  const l = s.dx * s.dx + s.dy * s.dy;
+  const k = l ? Math.max(0, Math.min(1, ((x - s.x) * s.dx + (y - s.y) * s.dy) / l)) : 0;
+  return Math.hypot(s.x + k * s.dx - x, s.y + k * s.dy - y);
+};
+const metros = (d: number, f: number) => (d * f).toFixed(2) + " m";
+const corto = (s: string) => (s.length > 60 ? s.slice(0, 57) + "…" : s);
+
+/**
+ * Datos de un cruce que un modelo chico no debería deducir cruzando coordenadas: capas, rótulo del
+ * tubo y pasadas cerca del muro. Las distancias usan las unidades declaradas de cada plano; sin
+ * ellas no se busca nada cerca.
+ */
+function contextoCruce(c: Cruce[], arq: Plano, san: Plano, capas: { arq: Map<string, string>; san: Map<string, string> }) {
+  const [p] = c;
+  const datos = [(capas.san.get(p.tubo.h) ?? "?") + " × " + (capas.arq.get(p.muro) ?? "?")];
+  const fa = aMetros(arq.x.unidades),
+    fs = aMetros(san.x.unidades);
+  if (c.length > 1 && fa) {
+    const d = Math.max(...c.map((q) => Math.hypot(q.wx - p.wx, q.wy - p.wy)));
+    datos.push(c.length + " caras a " + metros(d, fa));
+  }
+  if (fs) {
+    const rotulo = san.x.textos
+      .filter((t) => ROTULO_TUBO.test(t.texto))
+      .map((t) => ({ t, d: distSegmento(p.tubo, t.x, t.y) * fs }))
+      .filter((r) => r.d <= RADIO_TEXTO_M)
+      .sort((a, b) => a.d - b.d)[0];
+    datos.push(rotulo ? "rótulo del tubo «" + corto(rotulo.t.texto) + "» a " + rotulo.d.toFixed(2) + " m" : "tubo sin rótulo a menos de 1 m");
+  }
+  if (!fa) return datos.join(" · ");
+  const mx = c.reduce((s, q) => s + q.wx, 0) / c.length,
+    my = c.reduce((s, q) => s + q.wy, 0) / c.length;
+  const dibujada = arq.x.entidades
+    .filter((e) => PASADA.test(e.c) && (e.geo?.k === "c" || e.b))
+    .map((e) => {
+      const [cx, cy] = e.geo?.k === "c" ? e.geo.c : [(e.b![0] + e.b![2]) / 2, (e.b![1] + e.b![3]) / 2];
+      return { capa: e.c, d: Math.hypot(cx - mx, cy - my) * fa };
+    })
+    .filter((r) => r.d <= RADIO_PASADA_M)
+    .sort((a, b) => a.d - b.d)[0];
+  const texto = arq.x.textos
+    .filter((t) => PASADA.test(t.texto))
+    .map((t) => ({ t, d: Math.hypot(t.x - mx, t.y - my) * fa }))
+    .filter((r) => r.d <= RADIO_TEXTO_M)
+    .sort((a, b) => a.d - b.d)[0];
+  if (dibujada) datos.push("PASADA DIBUJADA en capa " + dibujada.capa + " a " + dibujada.d.toFixed(2) + " m");
+  if (texto) datos.push("texto «" + corto(texto.t.texto) + "» a " + texto.d.toFixed(2) + " m");
+  if (!dibujada && !texto) datos.push("SIN PASADA a menos de 1 m");
+  return datos.join(" · ");
+}
+
+/** `n` numera los cruces (C1, C2…) en toda la salida de compararPlanos: ambas direcciones y bases. */
+function cruces(arq: Plano, san: Plano, principal: Plano, n: { v: number }, puntosManual?: number[]) {
   const muros = filtrar(arq, /muro|wall/i);
-  const tubos = filtrar(san, /alcantar|tuber|desag/i).sort((a, b) => Math.hypot(b.dx, b.dy) - Math.hypot(a.dx, a.dy));
+  const tubos = san.x.entidades
+    .filter((e) => /alcantar|tuber|desag/i.test(e.c) && !NO_TUBO.test(e.c) && e.geo)
+    .flatMap((e) => segmentos([e.geo!], e.h))
+    .sort((a, b) => Math.hypot(b.dx, b.dy) - Math.hypot(a.dx, a.dy));
   if (!muros.length || !tubos.length) return [];
+  const capas = {
+    arq: new Map(arq.x.entidades.map((e) => [e.h, e.c])),
+    san: new Map(san.x.entidades.map((e) => [e.h, e.c])),
+  };
+  const fa = aMetros(arq.x.unidades);
   const resultados: string[] = [];
   let presupuesto = 2_000_000;
   for (const { escala, tx, ty, puntos, bloque, manual, directo, xmin, xmax, ymin, ymax, red } of registros(arq, san, puntosManual)) {
-    const lista: string[] = [];
+    // Un muro con dos caras (polilínea cerrada) da dos cortes del mismo tubo: van en un solo cruce.
+    const grupos: Cruce[][] = [];
+    const sumar = (c: Cruce) => {
+      const g = grupos.find(
+        ([q]) =>
+          q.tubo.h === c.tubo.h &&
+          q.muro === c.muro &&
+          (!fa || Math.hypot(q.wx - c.wx, q.wy - c.wy) * fa <= RADIO_CARAS_M),
+      );
+      if (g) g.push(c);
+      else grupos.push([c]);
+    };
     for (const original of tubos) {
       const t = manual ? manual(original) : original;
       const dx = t.dx * escala,
@@ -171,15 +257,26 @@ function cruces(arq: Plano, san: Plano, principal: Plano, puntosManual?: number[
         if (!(a > 0 && a < 1 && b > 0 && b < 1)) continue;
         const x = t.x + t.dx * a,
           y = t.y + t.dy * a;
-        const uBase=red?x*escala+tx:x, vBase=red?y*escala+ty:y;
+        // Con retícula, la ventana está en coordenadas del primer plano.
+        const uBase = red ? x * escala + tx : x,
+          vBase = red ? y * escala + ty : y;
         if (!directo && (uBase < xmin || uBase > xmax || vBase < ymin || vBase > ymax)) continue;
-        const px = principal === arq ? x * escala + tx : original.x + original.dx * a;
-        const py = principal === arq ? y * escala + ty : original.y + original.dy * a;
-        lista.push(t.h + " × " + m.h + " en " + px.toFixed(4) + ", " + py.toFixed(4));
-        if (lista.length === 18) break;
+        const wx = x * escala + tx,
+          wy = y * escala + ty,
+          ox = original.x + original.dx * a,
+          oy = original.y + original.dy * a;
+        const px = principal === arq ? wx : ox;
+        const py = principal === arq ? wy : oy;
+        sumar({ tubo: original, muro: m.h, px, py, wx, wy, ox, oy });
+        if (grupos.length > 18) break;
       }
-      if (lista.length >= 18) break;
+      if (grupos.length > 18) break;
     }
+    const lista = grupos.slice(0, 18).map((c) => {
+      const px = c.reduce((s, q) => s + q.px, 0) / c.length,
+        py = c.reduce((s, q) => s + q.py, 0) / c.length;
+      return "C" + ++n.v + " · " + c[0].tubo.h + " × " + c[0].muro + " en " + px.toFixed(4) + ", " + py.toFixed(4) + " · " + contextoCruce(c, arq, san, capas);
+    });
     if (lista.length)
       resultados.push(
         "Base " +
@@ -219,7 +316,9 @@ export function compararPlanos(a: Plano, b: Plano, puntos?: number[]) {
       a.nombre +
       " y " +
       b.nombre +
-      ". Revisar candidatos 2D. No afirmar choque 3D sin cotas absolutas, fundaciones y pasadas.",
+      ". Revisar candidatos 2D. No afirmar choque 3D sin cotas absolutas, fundaciones y pasadas. " +
+      "Cada cruce (C1, C2…) trae capas, rótulo del tubo y pasadas cercanas: SIN PASADA es un choque a resolver; " +
+      "una PASADA DIBUJADA o un texto de pasada junto al cruce indica que probablemente está prevista.",
   ];
   const segundo = niveles(b);
   for (const [piso, valores] of niveles(a)) {
@@ -252,7 +351,74 @@ export function compararPlanos(a: Plano, b: Plano, puntos?: number[]) {
       if (vistos.size >= 8) break;
     }
   }
-  return [...lineas, ...cruces(a, b, a, puntos && [...puntos.slice(4), ...puntos.slice(0, 4)]), ...cruces(b, a, a, puntos)]
+  const n = { v: 0 };
+  return [...lineas, ...cruces(a, b, a, n, puntos && [...puntos.slice(4), ...puntos.slice(0, 4)]), ...cruces(b, a, a, n, puntos)]
     .join("\n")
     .slice(0, 4000);
+}
+
+
+// ─── Candidatos: los cruces con id que clasifica el especialista ─────────────────
+
+export const CLASIFICACIONES = ["choque_sin_pasada", "pasada_prevista_verificar", "sin_interferencia", "falta_informacion"] as const;
+export type Clasificacion = (typeof CLASIFICACIONES)[number];
+/** `regla`: clasificación que dictan los datos de la línea; la usa el respaldo si el modelo no clasifica. */
+export type Candidato = { id: string; capas: string; x: number; y: number; rotulo: string | null; regla: Clasificacion | null };
+
+// "C1 · 78 × 57 en 9.2000, 8.0000 · TUBO × MURO · … · rótulo del tubo «PVC Ø110 i=3% L=3.35 m» a 0.10 m · …"
+const LINEA_CANDIDATO = /^(C\d+) · \S+ × \S+ en (-?[\d.]+), (-?[\d.]+)(?: · ([^·\n]+))?(.*)$/gm;
+
+/** Candidatos de la evidencia de compararPlanos (o de un plano_md que la incluya), por id. */
+export function candidatos(evidencia: string): Map<string, Candidato> {
+  const m = new Map<string, Candidato>();
+  for (const [, id, x, y, capas, resto] of evidencia.matchAll(LINEA_CANDIDATO)) {
+    const rotulo = resto.match(/rótulo del tubo «([^»]+)»/)?.[1].split(/\s+[iL]\s*=/)[0].trim() || null;
+    const regla: Clasificacion | null = /PASADA DIBUJADA|texto «[^»]*PASAD/i.test(resto)
+      ? "pasada_prevista_verificar"
+      : /SIN PASADA/.test(resto)
+        ? "choque_sin_pasada"
+        : null;
+    m.set(id, { id, capas: capas?.trim() ?? "", x: Number(x), y: Number(y), rotulo, regla });
+  }
+  return m;
+}
+
+const SEVERIDAD: Record<Clasificacion, Severidad | null> = {
+  choque_sin_pasada: "alta",
+  falta_informacion: "media",
+  pasada_prevista_verificar: "baja",
+  sin_interferencia: null,
+};
+const FRASE: Record<Clasificacion, string> = {
+  choque_sin_pasada: "sin pasada",
+  falta_informacion: "falta información",
+  pasada_prevista_verificar: "pasada prevista a verificar",
+  sin_interferencia: "sin interferencia",
+};
+
+/**
+ * Clasificación → observación, sin LLM. El título empieza con el id del candidato ("C1: …") para que
+ * dos especialistas que clasifican el mismo cruce se puedan juntar. Se ignoran ids que no están en la
+ * evidencia y repetidos; "sin_interferencia" no genera observación.
+ */
+export function observacionesDeCandidatos(
+  evidencia: string,
+  clasificados: { id: string; clasificacion: Clasificacion; motivo: string }[],
+): Omit<Observacion, "id" | "rol" | "ronda" | "respuestas">[] {
+  const lista = candidatos(evidencia);
+  const vistos = new Set<string>();
+  return clasificados.flatMap((k) => {
+    const c = lista.get(k.id);
+    const severidad = SEVERIDAD[k.clasificacion];
+    if (!c || !severidad || vistos.has(k.id)) return [];
+    vistos.add(k.id);
+    const titulo = `${c.id}: ${c.capas} ${FRASE[k.clasificacion]}${c.rotulo ? ` (${c.rotulo})` : ""} en ${c.x.toFixed(2)}, ${c.y.toFixed(2)}`;
+    return [{
+      titulo: titulo.slice(0, 160),
+      detalle: k.motivo.trim() || `Candidato ${c.id} de la comparación de planos.`,
+      severidad,
+      norma: null,
+      ubicacion: { recinto: null, x: c.x, y: c.y },
+    }];
+  });
 }

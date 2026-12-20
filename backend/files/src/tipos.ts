@@ -145,9 +145,10 @@ export interface Env extends EnvIA {
 export type NivelChoque = "grave" | "medio" | "agudo";
 export interface LadoChoque { capa: string; disciplina: string; elementos: number; handles: string[] }
 export interface GrupoChoque {
-  nivel: NivelChoque; regla: "superposicion" | "fierro_tuberia";
+  nivel: NivelChoque; regla: "superposicion" | "fierro_tuberia" | "tuberia_muro";
   a: LadoChoque; b: LadoChoque; choques: number; area?: number;
   punto: [number, number]; // en coordenadas del dibujo
+  pasada?: { handle: string; capa: string }; // tuberia_muro: el cruce cae en una pasada dibujada
 }
 export interface ChoquesPlano {
   grupos: GrupoChoque[]; // grave primero; hasta 200
