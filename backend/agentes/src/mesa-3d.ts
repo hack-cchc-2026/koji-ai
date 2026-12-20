@@ -1,3 +1,4 @@
+import { categoria, paraMesa } from "../../../frontend/web/src/lib/control-3d";
 import type { Observacion, Revision } from "./tipos";
 import type { Resultado } from "../../../frontend/web/src/lib/clasificar-3d";
 import { ErrorPlanoIfc } from "./ifc";
@@ -10,7 +11,7 @@ export function revisionGeometrica(
   unidad: string | undefined,
   resultados: Resultado[],
 ): Revision {
-  const probables = resultados.filter((p) => p.estado === "Conflicto probable" && !p.soloPlanta);
+  const probables = resultados.filter(paraMesa);
   if (!probables.length) throw new ErrorPlanoIfc("No hay conflictos probables para la mesa.");
   if (probables.length > 250) throw new ErrorPlanoIfc("Más de 250 conflictos probables. Revisa por sectores.");
   const observaciones = probables.map(({ a, b, posicion, motivo, regla }, i): Observacion => {
@@ -24,7 +25,13 @@ export function revisionGeometrica(
         ? "sanitario"
         : "arquitecto",
       ronda: 1,
-      titulo: "Interferencia probable · " + a.capa + " / " + b.capa,
+      categoria3d: categoria(probables[i]),
+      titulo:
+        (categoria(probables[i]) === "Conflictos 3D" ? "Conflicto 3D" : "Requiere verificación") +
+        " · " +
+        a.capa +
+        " / " +
+        b.capa,
       detalle: [
         motivo,
         a.doc.nombre + " · " + a.h,
@@ -40,10 +47,13 @@ export function revisionGeometrica(
     };
   });
   const ahora = new Date().toISOString();
+  const conflictos = observaciones.filter((o) => o.categoria3d === "Conflictos 3D").length;
   const resumen =
     "Revisión geométrica 3D · " +
-    observaciones.length +
-    " conflictos probables para decisión. Los candidatos en planta quedan pendientes de cotas. Sin validación normativa.";
+    conflictos +
+    " conflictos 3D y " +
+    (observaciones.length - conflictos) +
+    " solapes por verificar. Los candidatos en planta quedan pendientes de cotas. Sin validación normativa.";
   return {
     id: "rev-" + crypto.randomUUID(),
     proyecto_id: proyecto,

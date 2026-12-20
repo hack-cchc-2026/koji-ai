@@ -66,6 +66,7 @@ it("lleva solo probables a la mesa y sirve el IFC de las mismas versiones con am
   const ifc = await (await pedir("revisiones/" + rev.id + "/revision.ifc")).text();
   expect(ifc.match(/=IFCSANITARYTERMINAL\(/g)).toHaveLength(1);
   for (const o of rev.observaciones) {
+    expect(o.categoria3d).toBe("Requieren verificación");
     expect(o.posicion).toHaveLength(3);
     expect(o.elementos).toHaveLength(2);
     for (const e of o.elementos!) expect(ifc).toContain(e.guid);

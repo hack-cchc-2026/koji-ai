@@ -732,7 +732,7 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
           </div>
           {elegida && (
             <aside className="absolute right-6 top-16 grid max-h-[calc(100%-6rem)] w-72 gap-2 overflow-y-auto border bg-superficie p-3" style={{ borderColor: tonoElegida }}>
-              <p className="rotulo" style={{ color: tonoElegida }}>{elementos.length >= 2 ? "Interferencia" : "Observación"} {elegida.id} · {SEVERIDAD[elegida.severidad] ?? elegida.severidad}</p>
+              <p className="rotulo" style={{ color: tonoElegida }}>{elegida.categoria3d ?? "Observación"} {elegida.id} · {SEVERIDAD[elegida.severidad] ?? elegida.severidad}</p>
               <p className="text-texto">{elegida.titulo}</p>
               {elementos.length > 0 ? (
                 <div className="grid gap-0.5">
@@ -763,7 +763,7 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
               ))}
             </div>
           )}
-          <p className="rotulo pointer-events-none absolute bottom-2 left-6">Clic en un pin o en la lista para ver la interferencia · Arrastra para girar · Clic en el modelo y rueda para acercar · Esc para salir</p>
+          <p className="rotulo pointer-events-none absolute bottom-2 left-6">Clic en un pin o en la lista para ver la observación · Arrastra para girar · Clic en el modelo y rueda para acercar · Esc para salir</p>
         </>
       )}
       {estado.fase === "cargando" && <p className="absolute inset-0 grid place-items-center text-meta text-texto-2">Cargando modelo IFC…</p>}

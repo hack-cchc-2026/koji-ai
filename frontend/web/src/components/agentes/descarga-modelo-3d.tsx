@@ -120,7 +120,7 @@ export function DescargaModelo3d({ pid, planos }: { pid: string; planos: Documen
           {cargando ? "Generando sólidos…" : "Descargar modelo 3D IFC"}
         </button>
         <p role="status">{!completos ? "Falta elegir cuatro versiones diferentes." : estado}</p>
-        <Interferencias3d key={url} url={url} bloqueado={!completos || cargando} />
+        <Interferencias3d versiones={seleccion.map(({id,label})=>({id,nombre:opciones.find(d=>d.ultima_version.id===id)?.nombre ?? label}))} key={url} url={url} bloqueado={!completos || cargando} />
       </div>
     </details>
   );
