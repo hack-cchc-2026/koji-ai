@@ -56,6 +56,7 @@ export interface Revision {
   planesV2?: number;
   /** Unidad con que se generó el IFC, si se corrigió a mano (si no, la del plano). */
   unidad_ifc?: string;
+  modelo3d?: { docs: {id:string;nombre:string;rol:string}[] };
   auditoriaCAD?: {fecha:string; hallazgo:string; informe:string; cambios?:{guid:string;nuevo:string;antes:number[];despues:number[]}[]}[];
   id: string; proyecto_id: string; version_id: string; version_ids?: string[]; plano: string;
   estado: EstadoRevision; ronda: number; max_rondas: number;

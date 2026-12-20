@@ -585,7 +585,9 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
           {!ejemplo && (vivo ? (
             <button className={boton.secundario} onClick={alDetener}>Detener</button>
           ) : (
-            <a className={boton.primario} href={enlaceIfc} download title="Modelo IFC con las observaciones, para abrir en Revit o Navisworks">Descargar IFC</a>
+            <a className={boton.primario} href={enlaceIfc} download title={rev.modelo3d ? "Modelo 3D con los cambios aplicables de esta revisión" : "Plano con observaciones y referencias CAD"}>
+              {rev.modelo3d ? "Descargar IFC 3D de la revisión" : "Descargar IFC del plano"}
+            </a>
           ))}
         </div>
       </div>
