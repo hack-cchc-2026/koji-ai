@@ -1,5 +1,8 @@
 "use client";
 
+import useSWR from "swr";
+import { useState } from "react";
+import { apiFetch } from "@/api/client";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
@@ -253,13 +256,14 @@ function ExtraccionPlano({ version, ex, vista }: { version: Version; ex: PlanoEx
       <details className="group border border-borde">
         <summary className="flex cursor-pointer items-center gap-2 px-3 py-2.5 hover:text-texto-2">
           <svg viewBox="0 0 10 10" className="size-2.5 -rotate-90 text-texto-3 transition-transform duration-(--dur-corto) group-open:rotate-0" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden><path d="m2 3.5 3 3 3-3" /></svg>
-          <span className="rotulo">Texto exacto que recibe el agente</span>
-          <span className="text-meta text-texto-3">Lo que leyó, nada más: para auditar la revisión</span>
+          <span className="rotulo">Resumen general del plano</span>
+          <span className="text-meta text-texto-3">Vista abreviada</span>
         </summary>
         <pre className="max-h-96 overflow-auto whitespace-pre-wrap border-t border-borde bg-fondo p-3 font-mono text-meta leading-relaxed text-texto">
           {ex.resumen_md}
         </pre>
       </details>
+      <MaterialPlano ruta={"/agentes/versiones/" + version.id + "/material"} titulo="Texto del plano por especialista · revisión individual" />
     </>
   );
 }
@@ -399,6 +403,7 @@ const TINTA_DISCIPLINA: Record<Disciplina, string> = {
 
 
 function DatosPlano({ ex }: { ex: PlanoExtraccion }) {
+
   const conIa = !!ex.ia?.capas.length;
   const disc = new Map(ex.ia?.capas.map((c) => [c.capa, c.disciplina]) ?? []);
   const deCapa = (c: string) => disc.get(c) ?? disciplinaPorNombre(c);
@@ -502,3 +507,21 @@ const TIPO_LEGIBLE: Record<string, string> = {
   INSERT: "Bloques insertados", DIMENSION: "Cotas", ATTRIB: "Atributos de bloque", ATTDEF: "Definiciones de atributo", CIRCLE: "Círculos",
   ARC: "Arcos", SPLINE: "Curvas", HATCH: "Sombreados", ELLIPSE: "Elipses", SHAPE: "Formas", REGION: "Regiones", POINT: "Puntos", SOLID: "Rellenos",
 };
+
+export function MaterialPlano({ruta, titulo}: {ruta:string; titulo:string}) {
+  const [abierto, setAbierto] = useState(false);
+  const material = useSWR(abierto ? ruta : null,
+    (ruta: string) => apiFetch<{rol: string; texto: string}[]>(ruta));
+
+  return (
+      <details className="border border-borde" onToggle={e => setAbierto(e.currentTarget.open)}>
+        <summary className="cursor-pointer p-3 text-meta">{titulo}</summary>
+        {material.isLoading && <p className="p-3 text-meta">Preparando lectura…</p>}
+        {material.error && <p role="alert" className="p-3 text-meta">No se pudo obtener la lectura.</p>}
+        {material.data?.map(m => <details key={m.rol} className="border-t border-borde p-3">
+          <summary className="cursor-pointer text-meta capitalize">{m.rol}</summary>
+          <pre className="max-h-96 overflow-auto whitespace-pre-wrap font-mono text-meta">{m.texto}</pre>
+        </details>)}
+      </details>
+  );
+}

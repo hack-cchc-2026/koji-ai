@@ -25,7 +25,7 @@ export interface Mensaje {
 }
 
 export interface Revision {
-  id: string; proyecto_id: string; version_id: string; plano: string;
+  id: string; proyecto_id: string; version_id: string; version_ids?: string[]; plano: string;
   estado: EstadoRevision; ronda: number; max_rondas: number;
   agentes: { rol: Rol; estado: EstadoAgente; tokens: number; llamadas: number }[];
   mensajes: Mensaje[]; observaciones: Observacion[]; resumen: string | null;

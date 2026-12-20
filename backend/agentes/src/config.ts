@@ -20,7 +20,7 @@ export const LIMITES = {
   /** Observaciones por especialista y ronda. */
   max_observaciones: 4,
   /** Recortes de lo que se manda al modelo (caracteres). */
-  max_plano_md: 9_000,
+  max_plano_md: 16_000,
   /** Tope del contexto .md. Al modelo se le pide `objetivo_contexto_md` para que no se corte. */
   max_contexto_md: 14_000,
   objetivo_contexto_md: 5_000,
@@ -60,7 +60,7 @@ export const DEF_ROL: Record<Rol, DefRol> = {
       "agua potable fría y caliente, alcantarillado, ventilaciones sanitarias, artefactos, cámaras de " +
       "inspección, pendientes, recintos húmedos y su relación con otras instalaciones",
     normas: ["agua", "potable", "alcantarillado", "sanitaria", "artefacto", "desagüe", "cámara", "RIDAA", "ventilación"],
-    capas: /san|agua|ap\b|alc|desag|ridaa|artef|aguas|plom/i,
+    capas: /san|agua|ap\b|alc|desag|ridaa|artef|aguas|plom|isom[eé]tric|tuber/i,
   },
   gas: {
     nombre: "Especialista en gas",
@@ -78,7 +78,7 @@ export const DEF_ROL: Record<Rol, DefRol> = {
       "arquitectura y OGUC: recintos, superficies mínimas, alturas, accesibilidad universal, vías de " +
       "evacuación, puertas y ventanas, iluminación y ventilación natural, y coordinación entre especialidades",
     normas: ["recinto", "superficie", "accesibilidad", "evacuación", "altura", "ventana", "puerta", "habitable", "OGUC"],
-    capas: /arq|muro|tabiq|puert|vent|recint|cota|mobil|escal|text/i,
+    capas: /arq|muro|tabiq|puert|vent|recint|cota|mobil|escal|text|nivel/i,
   },
 };
 

@@ -82,7 +82,7 @@ export function VistaDocumento({ pid, did, vistaInicial = "lienzo" }: { pid: str
       {esPlano && version && (
         <div className="flex items-end border-b border-borde" role="tablist" aria-label="Vista del plano">
           {([
-            ["lienzo", "Lienzo", "El dibujo y sus choques"],
+            ["lienzo", "Lienzo", "El dibujo y sus interferencias"],
             ["datos", "Datos", "Lo que leyó el agente"],
             ["revisiones", "Revisiones", "Lo que dijeron los agentes"],
           ] as const).map(([v, t, d]) => (

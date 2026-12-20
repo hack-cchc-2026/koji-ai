@@ -135,6 +135,7 @@ export interface LineaDiff { tipo: "+" | "-" | " "; texto: string; na: number | 
 
 // ---- Entorno del Worker ----
 export interface Env extends EnvIA {
+  CAD?: DurableObjectNamespace;
   DB: D1Database;
   BUCKET: R2Bucket;
 }

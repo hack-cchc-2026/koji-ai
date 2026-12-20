@@ -1,0 +1,12 @@
+**
+!package.json
+!bun.lock
+!src/
+!src/plano.ts
+!src/geometria.ts
+!src/texto-cad.ts
+!scripts/
+!scripts/memoria-wasm.mjs
+!container/
+!container/servidor.ts
+!container/http.ts

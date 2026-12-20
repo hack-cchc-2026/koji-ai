@@ -15,7 +15,7 @@ import { DUR, EASE, movimientoReducido } from "@/lib/movimiento";
 import { PLANO_EJEMPLO, REVISION_EJEMPLO } from "@/lib/revision-ejemplo";
 import { colorAci, LienzoCad } from "@/components/archivos/lienzo-cad";
 import { Migas } from "@/components/archivos/migas";
-import { unidadesReales } from "@/components/archivos/panel-agente";
+import { MaterialPlano, unidadesReales } from "@/components/archivos/panel-agente";
 import { boton, cx, FilasEsqueleto, MensajeError } from "@/components/ui";
 import { COLOR, PildoraRevision, SEVERIDAD } from "./estado";
 import { CapaAgentes, Hilo, LineaTiempo, Mesa, TarjetaContexto, useReproduccion } from "./mesa-revision";
@@ -228,6 +228,8 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
           alIr={(t) => { setModo("escena"); r.pausar(); r.ir(t); requestAnimationFrame(() => escena.current?.scrollIntoView({ block: "center", behavior: movimientoReducido() ? "auto" : "smooth" })); }} />
       )}
 
+      {modo === "resultado" && !ejemplo && !vivo && <MaterialPlano ruta={"/agentes/revisiones/" + rid + "/material"} titulo="Texto del plano preparado para cada especialista en esta revisión" />}
+
       {modo === "escena" && (<>
       <div className="grid border border-borde bg-superficie lg:h-160 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div ref={escena} className="lienzo relative min-h-120 overflow-hidden">
@@ -278,7 +280,7 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
           {/* El modelo IFC de la revisión, en 3D: solo terminada y con su archivo real */}
           {grande === "3d" && con3d && (
             <div className="absolute inset-0 z-20">
-              <VisorIfc url={urlIfc(rid)} className="h-full" observaciones={filtro && filtro !== "orquestador" ? rev.observaciones.filter((o) => o.rol === filtro) : rev.observaciones}
+              <VisorIfc url={urlIfc(rid)} className="h-full" plano={rev.plano} observaciones={filtro && filtro !== "orquestador" ? rev.observaciones.filter((o) => o.rol === filtro) : rev.observaciones}
                 seleccion={elegida} onSeleccion={(id) => { setElegida(id); if (id) setPestana("observaciones"); }} />
             </div>
           )}

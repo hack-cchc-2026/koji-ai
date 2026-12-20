@@ -25,7 +25,7 @@ export interface VersionPlano {
 export const leerVersion = (files: Fetcher, vid: string) => leer<VersionPlano>(files, `/versiones/${vid}`);
 export const leerExtraccion = (files: Fetcher, vid: string) => leer<PlanoExtraccion>(files, `/versiones/${vid}/extraccion`);
 export const leerProyecto = (files: Fetcher, pid: string) =>
-  leer<{ id: string; nombre: string; descripcion: string; documentos: { tipo: string; nombre: string }[] }>(files, `/proyectos/${pid}`);
+  leer<{ id: string; nombre: string; descripcion: string; documentos: { id: string; tipo: string; nombre: string; ultima_version?:VersionPlano|null }[] }>(files, `/proyectos/${pid}`);
 const buscar = (files: Fetcher, pid: string, q: string) =>
   leer<ResultadoBusqueda[]>(files, `/proyectos/${pid}/normas/buscar?q=${encodeURIComponent(q)}`);
 
@@ -39,14 +39,14 @@ const recortar = (s: string, n: number) => (s.length > n ? s.slice(0, n) + "\n�
 /** Capas que son de la disciplina: según la lectura de la IA si existe; si no, por el nombre. */
 export function capasDeRol(x: PlanoExtraccion, rol: Rol): Set<string> {
   const ia = x.ia?.capas.filter((c) => c.disciplina === rol).map((c) => c.capa) ?? [];
-  if (ia.length) return new Set(ia);
+  if (ia.length) return new Set([...ia, ...x.capas.map(c => c.nombre).filter(n => /nivel|cota/i.test(n) || (rol === "sanitario" && /isom[eé]tric|alcantar/i.test(n)))]);
   return new Set(x.capas.map((c) => c.nombre).filter((n) => DEF_ROL[rol].capas.test(n)));
 }
 
 /** Plano en Markdown para un especialista: resumen general, recintos y lo de sus capas. */
-export function planoParaRol(x: PlanoExtraccion, rol: Rol): string {
+export function planoParaRol(x: PlanoExtraccion, rol: Rol, limite: number = LIMITES.max_plano_md): string {
   const f = aMetros(x.unidades);
-  const l: string[] = [x.resumen_md.trim()];
+  const l: string[] = [recortar(x.resumen_md.trim(), 2800)];
 
   if (x.ia) {
     l.push("", "## Lectura del plano por IA (preprocesamiento)", x.ia.resumen);
@@ -62,18 +62,21 @@ export function planoParaRol(x: PlanoExtraccion, rol: Rol): string {
     }
   }
 
+  const espacioGeneral = Math.floor(limite * 0.4);
+  const general = recortar(l.join("\n"), espacioGeneral);
+  l.length = 0;
   const capas = capasDeRol(x, rol);
+  const datos = buscarTextos(x, capas);
+  if (datos.length) l.push("## Evidencia técnica y textos de la disciplina", recortar(datos.join("\n"), Math.floor(limite * 0.49)));
   l.push("", `## Capas de tu disciplina (${capas.size})`);
   if (!capas.size) {
     l.push("No se identificaron capas de tu disciplina en este plano. Revisa con lo que hay y dilo si falta información.");
   } else {
     l.push([...capas].join(", "));
-    const textos = x.textos.filter((t) => capas.has(t.capa)).slice(0, 80);
-    if (textos.length) l.push("", "Textos en esas capas:", ...textos.map((t) => `- "${t.texto}" (${t.capa}, ${t.x.toFixed(0)},${t.y.toFixed(0)})`));
     const bloques = x.bloques.filter((b) => b.ejemplos.some((e) => capas.has(e.capa))).slice(0, 30);
     if (bloques.length) l.push("", "Bloques (símbolos) en esas capas:", ...bloques.map((b) => `- ${b.nombre}: ${b.cantidad}`));
   }
-  return recortar(l.join("\n"), LIMITES.max_plano_md);
+  return recortar(l.join("\n"), limite - espacioGeneral - 40) + "\n" + general;
 }
 
 /**
@@ -103,4 +106,22 @@ export async function normasParaRol(files: Fetcher, pid: string, rol: Rol): Prom
     })
     .join("\n\n");
   return { md, fuentes: [...new Set(elegidos.map((r) => r.documento.nombre))] };
+}
+
+/** Busca también en capas genéricas. Una nota repetida no desplaza otras cotas. */
+export function buscarTextos(x: PlanoExtraccion, capas: Set<string>) {
+  const unicos = new Map<string, { prioridad: number; linea: string }>();
+  for (const t of x.textos) {
+    const s = t.texto.trim().replace(/\s+/g, " ");
+    const propia = capas.has(t.capa);
+    const prioridad = /piso.*[±+-]\s*\d|\b[il]\s*=\s*\d/i.test(s) ? 4
+      : /NPT|[±+]\s*\d+[.,]\d|[Øø]|PVC|\d+\s*mm\b/i.test(s) ? 2 : 0;
+    if (!s || (!propia && !prioridad)) continue;
+    const clave = t.capa + "|" + s;
+    if (!unicos.has(clave)) unicos.set(clave, {
+      prioridad: prioridad + Number(propia),
+      linea: '- "' + s.slice(0, 220) + '" (' + t.capa + ', ' + t.x.toFixed(2) + ',' + t.y.toFixed(2) + ')',
+    });
+  }
+  return [...unicos.values()].sort((a,b) => b.prioridad - a.prioridad).map(t => t.linea);
 }

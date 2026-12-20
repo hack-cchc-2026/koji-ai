@@ -73,7 +73,7 @@ function FilaCambio({ pid, doc }: { pid: string; doc: Documento }) {
             className="inline-flex items-center gap-1.5 border border-peligro-borde px-2 py-0.5 text-meta font-medium text-peligro hover:bg-peligro-fondo"
           >
             <span className="size-2 bg-peligro" aria-hidden />
-            {graves} {graves === 1 ? "choque grave" : "choques graves"}
+            {graves} {graves === 1 ? "interferencia grave" : "interferencias graves"}
           </Link>
         )}
         <Link

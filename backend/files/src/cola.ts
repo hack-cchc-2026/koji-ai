@@ -6,7 +6,7 @@ import { leerConIA } from "./lectura-ia";
 import { leerNorma } from "./norma";
 import { extraerPlano, firmaVersion, nombreVersionCad } from "./plano";
 import { vistaPlano } from "./svg";
-import type { Alcance, Env, ResumenVersion, TipoDocumento } from "./tipos";
+import type { Alcance, Env, PlanoExtraccion, ResumenVersion, TipoDocumento } from "./tipos";
 
 const MAX_INTENTOS = 3;
 const TOMADO_VENCE_MS = 5 * 60_000;
@@ -100,10 +100,22 @@ async function terminarConError(db: D1Database, t: FilaTrabajo, versionId: strin
   ]);
 }
 
+async function extraerCad(env: Env, bytes: Uint8Array, formato: "dwg" | "dxf"): Promise<PlanoExtraccion> {
+  // Con el binding, nunca reservar primero los 96 MiB del WASM del Worker.
+  if (!env.CAD) {
+    const base = await leerDwg(bytes, formato);
+    return extraerPlano(base, formato, nombreVersionCad(firmaVersion(bytes, formato)));
+  }
+  const lector = env.CAD.getByName("lector");
+  const r = await lector.fetch("http://cad/" + formato, { method: "POST", body: bytes });
+  if (r.status === 422) throw new ErrorDeContenido("LibreDWG no pudo interpretar el archivo. Verifica el formato y las referencias.");
+  if (!r.ok) throw new Error("Lector CAD no disponible (" + r.status + ")");
+  return r.json<PlanoExtraccion>();
+}
+
 async function procesarPlano(env: Env, carpeta: string, v: FilaVersion, bytes: Uint8Array): Promise<ResumenVersion> {
   const formato = extensionDe(v.archivo) === "dxf" ? "dxf" : "dwg";
-  const base = await leerDwg(bytes, formato);
-  const x = extraerPlano(base, formato, nombreVersionCad(firmaVersion(bytes, formato)));
+  const x = await extraerCad(env, bytes, formato);
   // La IA complementa la lectura (capas por disciplina, usos de recintos). Si falla, sigue sin ella.
   try {
     x.ia = await leerConIA(env, x);
