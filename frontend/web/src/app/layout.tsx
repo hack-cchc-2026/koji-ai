@@ -5,6 +5,7 @@ import "./globals.css";
 import { BarraSuperior } from "@/components/barra-superior";
 import { MovimientoGlobal } from "@/components/movimiento-global";
 import { ProveedorCajetin } from "@/components/cajetin";
+import { TitulosRecortados } from "@/components/titulos-recortados";
 
 // Archivo en sus tres anchos (75–125): condensada para rótulos, normal para texto, ancha para la marca.
 const archivo = Archivo({
@@ -40,6 +41,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full flex flex-col">
         <MovimientoGlobal>
           <ProveedorCajetin>
+          <TitulosRecortados />
           <BarraSuperior />
           {children}
         </ProveedorCajetin>
