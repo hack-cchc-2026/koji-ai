@@ -7,9 +7,9 @@ export const LIMITES = {
   /** Ronda 1: cada uno revisa. Ronda 2: cada uno responde a los demás. */
   max_rondas: 2,
   /** Tope de tokens de toda la revisión (entrada + salida, todos los agentes). */
-  max_tokens_revision: 150_000,
+  max_tokens_revision: 250_000,
   /** Tope por especialista en toda la revisión. */
-  max_tokens_agente: 35_000,
+  max_tokens_agente: 60_000,
   /** Llamadas al LLM por especialista y ronda (incluye el reintento si el JSON no es válido). */
   max_llamadas_ronda: 2,
   /** Tokens de salida por llamada. Alto porque los modelos razonan antes de responder. */
