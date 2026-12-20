@@ -10,23 +10,33 @@ import { Punto } from "./observaciones";
 
 /**
  * "Qué leyó cada especialista": el texto del plano que se le preparó a cada uno en esta revisión.
- * Va arriba de la lista de observaciones, porque explica de dónde salen. Cada chip abre el texto
- * en la misma columna (nunca sobre el plano).
+ * Es un desplegable discreto bajo los filtros (plegado por defecto): no filtra la lista, así que no
+ * debe verse como un filtro. Dentro se elige la especialidad y su texto ocupa la columna de la
+ * lista (nunca sobre el plano).
  */
 const ruta = (rid: string) => `/agentes/revisiones/${rid}/material`;
 
-export function ChipsLectura({ roles, abierta, alAbrir }: { roles: Rol[]; abierta: Rol | null; alAbrir: (rol: Rol, desde: HTMLElement) => void }) {
+export function ChipsLectura({ roles, abierta, alAbrir, desplegado, alDesplegar }: {
+  roles: Rol[]; abierta: Rol | null; alAbrir: (rol: Rol, desde: HTMLElement) => void;
+  desplegado: boolean; alDesplegar: (v: boolean) => void;
+}) {
   return (
-    <div id="lectura-especialistas" className="space-y-2 border-b border-borde px-4 py-3">
-      <p className="rotulo">Qué leyó cada especialista</p>
-      <div className="flex flex-wrap gap-1.5">
-        {roles.map((rol) => (
-          <button key={rol} type="button" aria-pressed={abierta === rol} onClick={(e) => alAbrir(rol, e.currentTarget)}
-            className={cx("flex items-center gap-1.5 border px-2 py-1 text-meta", abierta === rol ? "border-acento-borde bg-acento-fondo text-acento" : "border-borde-fuerte text-texto-2 hover:text-texto")}>
-            <Punto autor={rol} />{NOMBRE[rol]}
-          </button>
-        ))}
-      </div>
+    <div id="lectura-especialistas" className="border-b border-borde data-marcado:outline-2 data-marcado:-outline-offset-2 data-marcado:outline-acento">
+      <button type="button" aria-expanded={desplegado} aria-controls="lectura-especialistas-roles" onClick={() => alDesplegar(!desplegado)}
+        className="flex w-full items-center gap-2 px-4 py-2 text-left text-meta text-texto-2 hover:text-texto focus-visible:-outline-offset-2">
+        <svg viewBox="0 0 10 10" className={cx("size-2.5 shrink-0 text-texto-3 transition-transform duration-(--dur-corto) motion-reduce:transition-none", !desplegado && "-rotate-90")} fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden><path d="m2 3.5 3 3 3-3" /></svg>
+        Ver qué leyó cada especialista
+      </button>
+      {desplegado && (
+        <div id="lectura-especialistas-roles" className="flex flex-wrap gap-1.5 px-4 pb-3" role="group" aria-label="Elegir especialista">
+          {roles.map((rol) => (
+            <button key={rol} type="button" aria-pressed={abierta === rol} onClick={(e) => alAbrir(rol, e.currentTarget)}
+              className={cx("flex items-center gap-1.5 border px-2 py-0.5 text-meta", abierta === rol ? "border-acento-borde bg-acento-fondo text-acento" : "border-borde text-texto-2 hover:text-texto")}>
+              <Punto autor={rol} />{NOMBRE[rol]}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

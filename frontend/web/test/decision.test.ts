@@ -112,3 +112,39 @@ describe("decisión registrada", () => {
     expect(pieDecision(d)).toBe("Decidió el coordinador.");
   });
 });
+
+import { AVISO_MOTIVO, esRelleno, restriccionFinal } from "@/components/agentes/decision";
+
+describe("validación de motivo, «Qué queda» y restricción", () => {
+  const ok = { decision: "El tablero se traslada 60 cm hacia el muro norte", motivo: "Despeja la distancia al medidor de gas" };
+
+  test("«Porque sí» no es un motivo", () => {
+    expect(faltantes({ ...ok, motivo: "Porque sí" })).toEqual([AVISO_MOTIVO]);
+  });
+
+  test("el motivo pide 20 caracteres y 4 palabras", () => {
+    expect(faltantes({ ...ok, motivo: "Cumple la norma NCh" })).toEqual([AVISO_MOTIVO]); // 19 caracteres
+    expect(faltantes({ ...ok, motivo: "Inconstitucionalmente desproporcionado" })).toEqual([AVISO_MOTIVO]); // 2 palabras
+    expect(faltantes({ ...ok, motivo: "Cuesta menos que desviar el gas" })).toEqual([]);
+  });
+
+  test.each(["ninguna", "Ninguno", "NO", "-", "n/a", "N/A", "na", "Nada.", "  ninguna  "])("«%s» es relleno", (t) => {
+    expect(esRelleno(t)).toBe(true);
+  });
+
+  test.each(["Ninguna canalización a menos de 30 cm del gas", "no mover la matriz", "nadar"])("«%s» no es relleno", (t) => {
+    expect(esRelleno(t)).toBe(false);
+  });
+
+  test("«Qué queda» de relleno no es válido", () => {
+    expect(faltantes({ ...ok, decision: "Ninguna" })).toHaveLength(1);
+    expect(faltantes({ ...ok, decision: "n/a" })[0]).toContain("«Qué queda»");
+  });
+
+  test("una restricción de relleno se registra como sin restricción", () => {
+    expect(restriccionFinal("Ninguna")).toBeUndefined();
+    expect(restriccionFinal(" - ")).toBeUndefined();
+    expect(restriccionFinal("")).toBeUndefined();
+    expect(restriccionFinal(" Ninguna canalización a menos de 30 cm ")).toBe("Ninguna canalización a menos de 30 cm");
+  });
+});

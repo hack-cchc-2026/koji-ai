@@ -3,12 +3,12 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
-import { NOMBRE, consultarModelo, revisarPlanoCAD } from "@/api/agentes";
-import type { Autor, Observacion, Postura, Revision, Rol } from "@/api/agentes-tipos";
+import { NOMBRE, ROLES, consultarModelo, revisarPlanoCAD } from "@/api/agentes";
+import type { Autor, Observacion, Postura, Revision, Rol, Severidad } from "@/api/agentes-tipos";
 import { useBusquedaNormas } from "@/hooks/use-archivos";
 import { articuloCitado } from "@/lib/cad";
 import { numero } from "@/lib/formato";
-import { cx } from "@/components/ui";
+import { campo, cx } from "@/components/ui";
 import { movimientoReducido } from "@/lib/movimiento";
 import { CicloObs } from "./ciclo";
 import { conObs } from "./enlace-revision";
@@ -68,9 +68,12 @@ export function TarjetaObservacion({ rev, o, activa, t, linea, alElegir, pid, al
   // En la reproducción, una respuesta aparece cuando llega su mensaje.
   const respuestas = o.categoria3d ? o.respuestas : o.respuestas.filter((x) => linea.pasos.some((p) => p.m.tipo === "respuesta" && p.obs?.id === o.id && p.m.de === x.rol && p.t <= t));
   return (
-    <li ref={fila} id={`obs-${o.id}`} className={cx("border-l-2", activa ? "border-acento bg-acento-fondo" : "border-transparent hover:bg-superficie-2")}>
+    // Abierta, el menta la rodea entera (1 px, los cuatro lados). Va en un ::after que pisa la línea
+    // divisoria de arriba y la propia de abajo, así nada se corre un píxel al abrir o cerrar.
+    <li ref={fila} id={`obs-${o.id}`} className={cx("relative border-b border-borde last:border-b-0",
+      activa ? "bg-acento-fondo after:pointer-events-none after:absolute after:inset-x-0 after:-top-px after:-bottom-px after:border after:border-acento first:after:top-0 last:after:bottom-0" : "hover:bg-superficie-2")}>
       <button type="button" onClick={alElegir} aria-expanded={activa} aria-controls={`obs-detalle-${o.id}`}
-        className="block w-full space-y-1.5 px-4 pb-2 pt-3 text-left focus-visible:-outline-offset-2">
+        className={cx("block w-full space-y-1.5 px-4 text-left focus-visible:-outline-offset-2", activa ? "pb-3 pt-4" : "pb-2 pt-3")}>
         <span className="flex flex-wrap items-center gap-2">
           <Punto autor={o.rol} />
           <span className="font-mono text-meta text-texto-3">{o.id}</span>
@@ -85,8 +88,8 @@ export function TarjetaObservacion({ rev, o, activa, t, linea, alElegir, pid, al
         <span className="block text-cuerpo font-semibold text-texto">{o.titulo}</span>
       </button>
       {activa && (
-        <div id={`obs-detalle-${o.id}`} className="space-y-4 px-4 pb-1">
-          <div className="space-y-2">
+        <div id={`obs-detalle-${o.id}`} className="space-y-4 px-4 pb-2">
+          <div className="space-y-3">
             <p className="max-w-prose text-cuerpo text-texto-2">{o.detalle}</p>
             {o.norma && <p className="text-meta text-texto-2">Norma: <NormaCitada pid={pid} norma={o.norma} /></p>}
             {!o.categoria3d && o.respuestas.length === 0 && t >= linea.dur - 0.01 && <SinContraste />}
@@ -118,7 +121,7 @@ export function TarjetaObservacion({ rev, o, activa, t, linea, alElegir, pid, al
           {o.decision && <ResumenDecision rev={rev} o={o} />}
         </div>
       )}
-      <div className="flex items-center justify-between gap-3 px-4 pb-3 pt-2">
+      <div className={cx("flex items-center justify-between gap-3 px-4", activa ? "pb-4 pt-3" : "pb-3 pt-2")}>
         <CicloObs o={o} />
         <button type="button" onClick={(e) => alDecidir(e.currentTarget)} className="shrink-0 text-meta font-medium text-acento hover:underline">
           {o.decision ? "Editar decisión" : "Decidir"}
@@ -324,5 +327,95 @@ export function Traza({ rev, o, linea, t, plano, alIr, pid, compacta = false }: 
         );
       })}
     </ol>
+  );
+}
+
+// ── Filtros de la lista de observaciones ──
+
+export type EstadoFiltro = "pendientes" | "decididas" | "todas";
+export type FiltroObs = {
+  /** Texto libre: título, cuerpo, ID, recinto, norma o GUID. Sin importar mayúsculas ni tildes. */
+  texto: string;
+  /** Especialidad (la misma que se elige en la mesa); null: todas. */
+  rol: Autor | null;
+  /** Gravedades marcadas; vacío: todas. */
+  gravedad: Severidad[];
+  estado: EstadoFiltro;
+};
+export const SIN_FILTRO: FiltroObs = { texto: "", rol: null, gravedad: [], estado: "todas" };
+
+const plano = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+/** ¿Hay algún filtro puesto? */
+export const filtrando = (f: FiltroObs) => !!f.texto.trim() || !!f.rol || f.gravedad.length > 0 || f.estado !== "todas";
+
+/**
+ * Las observaciones que calzan con el filtro, en el mismo orden. La búsqueda exige todas las
+ * palabras (en cualquier campo), así "baño gas" encuentra lo del gas en el baño.
+ */
+export function filtrarObservaciones(obs: Observacion[], f: FiltroObs): Observacion[] {
+  const terminos = plano(f.texto).split(/\s+/).filter(Boolean);
+  return obs.filter((o) => {
+    if (f.rol && o.rol !== f.rol) return false;
+    if (f.gravedad.length && !f.gravedad.includes(o.severidad)) return false;
+    if (f.estado === "pendientes" && o.decision) return false;
+    if (f.estado === "decididas" && !o.decision) return false;
+    if (!terminos.length) return true;
+    const pajar = plano([o.id, o.titulo, o.detalle, o.ubicacion?.recinto, o.norma, ...(o.elementos ?? []).map((e) => e.guid)].filter(Boolean).join(" "));
+    return terminos.every((t) => pajar.includes(t));
+  });
+}
+
+const GRAVEDADES: Severidad[] = ["alta", "media", "baja"];
+const ESTADOS: [EstadoFiltro, string][] = [["pendientes", "Sin decidir"], ["decididas", "Decididas"], ["todas", "Todas"]];
+const chip = (on: boolean) => cx("flex items-center gap-1.5 border px-2 py-0.5 text-meta", on ? "border-acento-borde bg-acento-fondo text-acento" : "border-borde-fuerte text-texto-2 hover:text-texto");
+
+/**
+ * Barra compacta arriba de la lista: búsqueda, especialidad (con su color), gravedad y estado,
+ * y cuántas quedan de cuántas. Vive fuera de la zona que se desplaza: filtrar no mueve el scroll.
+ */
+export function BarraFiltros({ f, alCambiar, roles, n, total, placeholder }: {
+  f: FiltroObs; alCambiar: (f: FiltroObs) => void; roles: Rol[]; n: number; total: number; placeholder?: string;
+}) {
+  const conRoles = ROLES.filter((r) => roles.includes(r));
+  return (
+    <div className="space-y-2 border-b border-borde px-4 py-3" role="search" aria-label="Filtrar observaciones">
+      <div className="flex items-center gap-3">
+        <input type="search" value={f.texto} onChange={(e) => alCambiar({ ...f, texto: e.target.value })} aria-label="Buscar observaciones"
+          placeholder={placeholder ?? "Buscar por título, texto, ID o recinto"}
+          className={cx(campo, "min-w-0 flex-1 px-2 py-1 text-meta")} />
+        <span className="shrink-0 font-mono text-meta tabular-nums text-texto-2" aria-live="polite">
+          {n === total ? total : <><span className="text-texto">{n}</span> de {total}</>}
+        </span>
+      </div>
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Especialidad">
+        {conRoles.map((r) => (
+          <button key={r} type="button" aria-pressed={f.rol === r} onClick={() => alCambiar({ ...f, rol: f.rol === r ? null : r })} className={chip(f.rol === r)}>
+            <Punto autor={r} />{NOMBRE[r]}
+          </button>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <div className="flex gap-1.5" role="group" aria-label="Gravedad">
+          {GRAVEDADES.map((g) => {
+            const on = f.gravedad.includes(g);
+            return (
+              <button key={g} type="button" aria-pressed={on} className={cx(chip(on), "font-mono text-rotulo uppercase")}
+                onClick={() => alCambiar({ ...f, gravedad: on ? f.gravedad.filter((x) => x !== g) : [...f.gravedad, g] })}>
+                {g}
+              </button>
+            );
+          })}
+        </div>
+        <div className="flex border border-borde-fuerte" role="radiogroup" aria-label="Estado">
+          {ESTADOS.map(([e, txt]) => (
+            <button key={e} type="button" role="radio" aria-checked={f.estado === e} onClick={() => alCambiar({ ...f, estado: e })}
+              className={cx("px-2 py-0.5 text-meta", f.estado === e ? "bg-superficie-2 text-texto" : "text-texto-2 hover:text-texto")}>
+              {txt}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
   );
 }
