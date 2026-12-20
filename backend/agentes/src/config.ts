@@ -26,6 +26,19 @@ export const LIMITES = {
   objetivo_contexto_md: 5_000,
   max_fragmento: 1_000,
   max_fragmentos: 6,
+  /**
+   * "Generar v2 con IA" (planificador-v2.ts): una llamada al LLM más un reintento por plan, como
+   * máximo `max_planes_v2` planes por revisión. Peor caso: 3 × 2 llamadas de ~12 000 tokens.
+   */
+  max_planes_v2: 3,
+  max_llamadas_v2: 2,
+  /** Entidades del plano que van al modelo por decisión, y a qué distancia del pin (metros). */
+  max_entidades_v2: 40,
+  radio_v2_m: 1.5,
+  /** Desplazamiento máximo que la validación acepta (metros). */
+  max_mover_v2_m: 1,
+  /** Recorte del material que va al modelo (caracteres). */
+  max_material_v2: 12_000,
   /** Decisiones del coordinador que van a cada agente, y su recorte en caracteres. */
   max_decisiones: 15,
   max_decisiones_md: 3_000,
