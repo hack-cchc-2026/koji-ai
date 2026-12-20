@@ -237,7 +237,10 @@ export function* escribirSolidos(
   });
   conectar(plantas, listas, alto.altura);
   conectarArtefactos(plantas, listas, alto.altura);
-  const modelos = plantas.map((p, i) => ({ nombre: p.tipo ? "Planta tipo" : "Planta base", piezas: listas[i] }));
+  const modelos = plantas.map((p, i) => ({
+    nombre: p.tipo ? "Planta tipo" + (p.numero !== undefined ? " · Piso " + p.numero : "") : "Planta base",
+    piezas: listas[i],
+  }));
   const todos = modelos.flatMap((m) => m.piezas);
   if (todos.length > 5000) throw new ErrorPlanoIfc("El modelo supera 5000 sólidos. Divide por sectores.");
   for (const d of docs)

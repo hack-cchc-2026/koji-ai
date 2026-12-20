@@ -14,6 +14,20 @@ export type Tramo = { doc: Documento3d; capa: string; h: string; x: number; y: n
 import { contornos, recoger, type Planta } from "./evidencia-3d";
 const muro = /muro|wall|tabiq|partition/i;
 
+// El título puede quedar fuera de la huella. Solo aplica a una vista federada única.
+export function rangoTipo(textos: PlanoExtraccion["textos"]): number[] {
+  const titulos = textos.map((t) => t.texto.trim()).filter((t) => /^(?:planta|piso)\s+tipo\b/i.test(t));
+  if (titulos.length !== 1) return [];
+  const rango = titulos[0].match(
+    /^(?:planta|piso)\s+tipo\s+(?:pisos|niveles)\s+(\d{1,2})\s*(?:al?|hasta|[-–])\s*(\d{1,2})(?:\s*[·•\-–]?\s*esc(?:ala)?\.?\s*1\s*:\s*\d+)?$/i,
+  );
+  if (!rango) return [];
+  const desde = Number(rango[1]),
+    hasta = Number(rango[2]);
+  if (!desde || hasta <= desde || hasta - desde >= 20 || pisos(textos).size) return [];
+  return Array.from({ length: hasta - desde + 1 }, (_, i) => desde + i);
+}
+
 export function entrepiso(textos: PlanoExtraccion["textos"], manual?: number) {
   if (manual !== undefined) {
     if (!Number.isFinite(manual) || manual < 2 || manual > 6)
@@ -182,6 +196,19 @@ export async function* modelo3d(
     );
     if (comunes.size < 12 || comunes.size < ref.size * 0.35)
       throw new ErrorPlanoIfc("Sin suficientes muros comunes para apilar las plantas.");
+  }
+  if (plantas.length === 1) {
+    const numeros = rangoTipo(a.x.textos);
+    if (numeros.length) {
+      const original = plantas[0];
+      alto.criterio +=
+        " · Repetición inferida del título de arquitectura, pisos " +
+        numeros.join(", ") +
+        ". Especialidades repetidas por hipótesis.";
+      plantas.length = 0;
+      for (const numero of numeros)
+        plantas.push({ ...structuredClone(original), tipo: true, numero, numeroUnico: true });
+    }
   }
   yield* escribirSolidos(id, nombre, docs, plantas, alto, seleccion, perfiles, geometria);
 }

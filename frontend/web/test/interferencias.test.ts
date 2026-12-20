@@ -135,6 +135,20 @@ it("separa candidatos sanitarios de las interferencias con volumen y respeta cot
   expect(revisar([m, { ...d, cotaEstimada: false }])).toHaveLength(0);
   expect(revisar([m, { ...d, nivel: 1 }])).toHaveLength(0);
   expect(revisar([m, { ...d, z: 0.5, zFin: 0.5 }])).toHaveLength(1);
+  const superior = { ...m, guid: "ms", nivel: 1, base: 3 };
+  const red = { ...d, nivel: 1, base: 3 };
+  const cruces = revisar([m, superior, red]).filter((r) => r.a === red || r.b === red);
+  expect(cruces).toHaveLength(1);
+  expect(cruces[0]).toMatchObject({ estado: "Conflicto probable", posicion: [1, 0, 2.65] });
+  expect(cruces[0].motivo).toContain("estimada");
+  const copia = { ...muro, guid: "arq", ancho: 0.1 };
+  const avisos = (y: number) =>
+    revisar([m, { ...copia, y, v: y }, red]).filter(
+      (r) => r.estado === "Conflicto probable" && (r.a === red || r.b === red),
+    );
+  expect(avisos(0)).toHaveLength(1);
+  expect(avisos(0.3)).toHaveLength(2);
+  expect(revisar([m, { ...superior, h: "otro" }, red]).some((r) => r.soloPlanta)).toBe(true);
 });
 it("mantiene a la vista los pasos por tabique sin equipararlos a un muro estructural", () => {
   const t = tramo("t", 2, -1, 2, 1);
