@@ -309,7 +309,13 @@ export function conectar(plantas: Planta[], listas: Pieza[][], altura: number) {
                   : es.some((e) => e.p.ancho !== diam)
                     ? "TRANSITION"
                     : null;
-      const radio = tipo ? Math.min(diam * 0.8, ...es.map((e) => e.p.alto * 0.28)) : 0;
+      // Un tramo corto limita el recorte de su boca, no el diámetro de toda la pieza.
+      const sanitario = p.color === "saneamiento" && !!tipo && tipo !== "ISOLATING";
+      const nominal = tipo ? Math.min(diam * 0.8, ...es.map((e) => e.p.alto * 0.28)) : 0;
+      const radio = sanitario ? Math.max(diam / 2, nominal) : nominal;
+      // Incluso con un accesorio en cada extremo se conserva el 10 % del tramo.
+      const recorte = (longitud: number) => (sanitario ? Math.min(radio, longitud * 0.45) : radio);
+      const corto = sanitario && es.some((e) => recorte(e.p.alto) < radio);
       const acc: Pieza | undefined = tipo
         ? {
             ...p,
@@ -324,15 +330,20 @@ export function conectar(plantas: Planta[], listas: Pieza[][], altura: number) {
             tipo,
             h: marca?.h ?? p.h,
             capa: marca?.capa ?? p.capa,
-            criterio: (marca ? "Símbolo CAD" : "Unión inferida de extremos") + " con envolvente estimada.",
+            criterio:
+              (marca ? "Símbolo CAD" : "Unión inferida de extremos") +
+              " con envolvente estimada." +
+              (sanitario && radio > nominal ? " Diámetro mínimo según el mayor tubo conectado." : "") +
+              (corto ? " Boca interior por tramo corto. Verificar longitud de montaje." : ""),
             puertos: [],
           }
         : undefined;
       if (acc) listas[nivel].push(acc);
       for (const e of es) {
-        const x = n.x + radio * e.dir[0],
-          y = n.y + radio * e.dir[1],
-          z = n.z + radio * e.dir[2];
+        const corte = recorte(e.p.alto);
+        const x = n.x + corte * e.dir[0],
+          y = n.y + corte * e.dir[1],
+          z = n.z + corte * e.dir[2];
         if (e.fin) {
           e.p.u = x;
           e.p.v = y;

@@ -76,3 +76,28 @@ it("una bajante exige correspondencia única en ambas plantas", () => {
   niveles[1].marcas.push({ ...niveles[1].marcas[0], x: 1.03 });
   expect(generar()).toHaveLength(0);
 });
+
+it("un ramal sanitario corto no reduce el diámetro ni invierte los tramos", () => {
+  const red = (x: number, y: number, u: number, v: number, d = 0.11) => ({
+    ...tubo(x, y, u, v, "saneamiento"),
+    ancho: d,
+    z: -0.2,
+  });
+  const original = [red(0, 1, 2, 1), red(1, 1, 1, 1.08, 0.05), red(1, 1.08, 1.6, 1.08, 0.05)];
+  for (const orden of [original, original.slice().reverse()]) {
+    const listas: Pieza[][] = [structuredClone(orden)];
+    conectar([planta()], listas, 3);
+    const [lista] = listas;
+    const junta = lista.find((p) => p.tipo === "JUNCTION")!;
+    expect(junta.ancho).toBeGreaterThanOrEqual(0.11);
+    expect(junta.criterio).toContain("tramo corto");
+    expect(junta.puertos).toHaveLength(3);
+    const tubos = lista.filter((p) => p.clase === "IFCPIPESEGMENT");
+    for (const p of tubos) expect(p.alto).toBeGreaterThan(0);
+    for (const q of junta.puertos!)
+      expect(tubos.filter((t) => t.puertos?.some((v) => v.every((n, i) => n === q[i])))).toHaveLength(1);
+    const ramal = tubos.find((p) => p.x === 1 && p.u === 1)!;
+    expect(ramal.v).toBeGreaterThan(ramal.y);
+    expect(ramal.alto).toBeGreaterThanOrEqual(0.008 - 1e-9);
+  }
+});

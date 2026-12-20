@@ -1,3 +1,4 @@
+import { cortesLosa } from "./cortes-3d";
 import type { Planta } from "./evidencia-3d";
 import type { Documento3d } from "./modelo-3d";
 import type { PlanoExtraccion } from "./tipos";
@@ -72,6 +73,21 @@ export function recogerLosas(
   const dentro = (q: XY) => q.x >= 0 && q.y >= 0 && q.x <= p.ancho && q.y <= p.fondo;
   const datos = (cara: Cara) => ((p.losas ??= {})[cara] ??= { espesores: [], reservas: [] } as DatosLosa);
   const origen = doc.nombre + " (" + doc.id + ") ";
+  const registrar = (cara: Cara, numero: string, unidad: string | undefined, fuente: string) => {
+    const n = Number(numero.replace(",", "."));
+    const supuesta = !unidad && n >= 10 && n <= 50;
+    const valor = metros(numero, unidad || (supuesta ? "cm" : ""));
+    datos(cara).espesores.push({
+      valor: (unidad || supuesta) && valor >= 0.04 && valor <= 1 ? Math.round(valor * 1e6) / 1e6 : undefined,
+      supuesta,
+      fuente: fuente + (supuesta ? " → " + numero + " cm. Unidad supuesta, confirmar en plano." : ""),
+    });
+  };
+  for (const nota of cortesLosa(p, x.textos, origen)) {
+    const m = nota.texto.match(/(\d+(?:[.,]\d+)?)\s*(mm|cm|m)?$/);
+    if (!m) datos(nota.cara).espesores.push({ fuente: nota.fuente });
+    else registrar(nota.cara, m[1], m[2], nota.fuente);
+  }
   const titulos = new Set(
     x.textos
       .filter((t) => dentro(mapa(t.x, t.y)))
@@ -91,7 +107,6 @@ export function recogerLosas(
     const fundacion = m[1] === "fundacion" || /\bfundaci(?:on|ones)\b/.test(normal(t.capa));
     const supuesta = !m[4] && (fundacion ? n >= 20 && n <= 100 : n >= 10 && n <= 50);
     const unidad = m[4] || (supuesta ? "cm" : "");
-    const valor = metros(m[3], unidad);
     const fuente = origen + cita(t) + (supuesta ? " → " + m[3] + " cm. Unidad supuesta, confirmar en plano." : "");
     const local = dentro(mapa(t.x, t.y)) && !/detalle|corte|secci[oó]n/i.test(t.capa);
     const capa = normal(t.capa).match(/^(?:est )?losa (piso|cielo)$/)?.[1];
@@ -110,11 +125,7 @@ export function recogerLosas(
       if (!p.numeroUnico || !m[2] || m[2] === "tipo" || Number(m[2]) !== p.numero) continue;
     } else if (!local) continue;
     if (m[2] && (m[2] === "tipo" ? !p.tipo : p.numero !== Number(m[2]))) continue;
-    datos(cara as Cara).espesores.push({
-      valor: unidad && valor >= 0.04 && valor <= 1 ? Math.round(valor * 1e6) / 1e6 : undefined,
-      supuesta,
-      fuente,
-    });
+    registrar(cara as Cara, m[3], m[4], origen + cita(t));
   }
   for (const e of x.entidades) {
     const c = normal(e.c);

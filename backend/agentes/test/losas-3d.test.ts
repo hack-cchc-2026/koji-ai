@@ -102,3 +102,43 @@ it("distingue los intervalos inclusivos y avisa sin trasladar fundaciones al pis
   expect(resolverLosa(p.losas?.piso).espesor).toBe(0.2);
   expect(resolverLosa(leer("Losa piso e=50 mm").piso).espesor).toBe(0.05);
 });
+
+function corte(textos: ReturnType<typeof nota>[], unico = true) {
+  const p: Planta = {
+    x: 0,
+    y: 0,
+    ancho: 8,
+    fondo: 5,
+    tipo: false,
+    numero: 3,
+    numeroUnico: unico,
+    tramos: [],
+    marcas: [],
+    rotulos: [],
+  };
+  recogerLosas(p, { ...plano, textos }, doc, () => ({ x: 100, y: 200 }), 1);
+  return resolverLosa(p.losas?.cielo);
+}
+it("resta caras estructurales del mismo corte y conserva ambas procedencias", () => {
+  const a = nota("CORTE B-B: LOSA CIELO PISO 3 NSL = -0,25 m");
+  const b = { ...nota("Losa cielo 3 cara inferior -430 mm"), capa: "Corte B-B" };
+  const l = corte([a, b]);
+  expect(l.espesor).toBe(0.18);
+  expect(l.criterio).toContain(a.texto);
+  expect(l.criterio).toContain(b.texto);
+  expect(corte([a, b], false).documentado).toBe(false);
+  expect(corte([a, { ...b, capa: "Corte C-C" }]).documentado).toBe(false);
+  expect(corte([a, { ...b, texto: "Losa cielo 3 NPT -430 mm" }]).documentado).toBe(false);
+  expect(corte([a, b, { ...b, texto: "Losa cielo 3 NIL -420 mm" }]).documentado).toBe(false);
+});
+it("admite notas de corte con unidades explícitas o supuestas sin mezclar fundación ni plantas", () => {
+  const l = corte([
+    nota("Sección 8 losa cielo piso 3 e=20"),
+    nota("Sección 8 losa cielo piso 4 e=24 cm"),
+    nota("Corte 2 losa de fundación e=50"),
+  ]);
+  expect(l.espesor).toBe(0.2);
+  expect(l.documentado).toBe(false);
+  expect(l.criterio).toContain("Unidad supuesta");
+  expect(corte([nota("Corte 4 losa cielo piso 3 NSL=3.00 m; NIL=278 cm")]).espesor).toBe(0.22);
+});
