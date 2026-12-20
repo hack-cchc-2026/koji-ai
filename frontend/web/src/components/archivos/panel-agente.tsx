@@ -23,7 +23,7 @@ export function PanelAgente({ version, pid, vista = "lienzo" }: { version: Versi
   if (version.estado === "en_cola" || version.estado === "procesando") {
     return (
       <EstadoVacio titulo={version.estado === "en_cola" ? "En cola para procesar" : "Procesando…"}>
-        Cuando termine verás aquí lo que el agente leerá de este archivo. La página se actualiza sola.
+        Cuando termine verás aquí lo que Muzubi leyó de este archivo. La página se actualiza sola.
       </EstadoVacio>
     );
   }
@@ -50,7 +50,7 @@ export function PanelAgente({ version, pid, vista = "lienzo" }: { version: Versi
 function Avisos({ avisos }: { avisos: string[] }) {
   return (
     <details className="group border border-borde bg-fondo">
-      <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-meta text-texto-2 hover:text-texto">
+      <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-meta text-texto-2 hover:text-texto">
         <span className="size-2 shrink-0 bg-aviso" aria-hidden />
         <span className="flex-1 truncate">
           <span className="font-medium text-texto">
@@ -62,7 +62,7 @@ function Avisos({ avisos }: { avisos: string[] }) {
           Ver <span className="inline-block transition-transform group-open:rotate-180" aria-hidden>▾</span>
         </span>
       </summary>
-      <ul className="list-disc space-y-1 border-t border-borde py-2 pl-8 pr-3 text-meta text-texto-2">
+      <ul className="list-disc space-y-1 border-t border-borde py-3 pl-8 pr-4 text-meta text-texto-2">
         {avisos.map((a, i) => (
           <li key={i}>{a}</li>
         ))}
@@ -123,7 +123,7 @@ export function Cifras({ items }: { items: [string, ReactNode][] }) {
   return (
     <dl className="grid grid-cols-3 gap-2 sm:grid-cols-6">
       {items.map(([k, v]) => (
-        <div key={k} className="border border-borde px-3 py-2">
+        <div key={k} className="border border-borde px-4 py-3">
           <dt className="text-rotulo text-texto-2">{k}</dt>
           <dd className="font-mono text-titulo-s font-medium text-texto">{v}</dd>
         </div>
@@ -186,11 +186,11 @@ function ExtraccionPlano({ version, ex, vista }: { version: Version; ex: PlanoEx
       {ex.ia && <LecturaConIA ia={ex.ia} />}
 
       <details className="group border border-borde">
-        <summary className="rotulo flex cursor-pointer items-center gap-2 px-3 py-2.5 hover:text-texto-2">
+        <summary className="rotulo flex cursor-pointer items-center gap-2 px-4 py-3 hover:text-texto-2">
           <svg viewBox="0 0 10 10" className="size-2.5 -rotate-90 transition-transform duration-(--dur-corto) group-open:rotate-0" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden><path d="m2 3.5 3 3 3-3" /></svg>
           Tablas completas · capas, recintos, textos y bloques
         </summary>
-        <div className="border-t border-borde p-3">
+        <div className="border-t border-borde p-4">
 
       <div className="grid gap-5 xl:grid-cols-2">
         <Seccion titulo="Capas" extra={ex.capas.length}>
@@ -249,12 +249,12 @@ function ExtraccionPlano({ version, ex, vista }: { version: Version; ex: PlanoEx
       </details>
 
       <details className="group border border-borde">
-        <summary className="flex cursor-pointer items-center gap-2 px-3 py-2.5 hover:text-texto-2">
+        <summary className="flex cursor-pointer items-center gap-2 px-4 py-3 hover:text-texto-2">
           <svg viewBox="0 0 10 10" className="size-2.5 -rotate-90 text-texto-3 transition-transform duration-(--dur-corto) group-open:rotate-0" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden><path d="m2 3.5 3 3 3-3" /></svg>
           <span className="rotulo">Resumen general del plano</span>
           <span className="text-meta text-texto-3">Vista abreviada</span>
         </summary>
-        <pre className="max-h-96 overflow-auto whitespace-pre-wrap border-t border-borde bg-fondo p-3 font-mono text-meta leading-relaxed text-texto">
+        <pre className="max-h-96 overflow-auto whitespace-pre-wrap border-t border-borde bg-fondo p-4 font-mono text-meta leading-relaxed text-texto">
           {ex.resumen_md}
         </pre>
       </details>
@@ -279,7 +279,7 @@ function LecturaConIA({ ia }: { ia: LecturaIA }) {
     .filter(([, capas]) => capas.length);
   return (
     <Seccion titulo="Lectura con IA" extra={ia.modelo}>
-      <div className="space-y-3 border border-borde bg-superficie p-3 text-cuerpo">
+      <div className="space-y-3 border border-borde bg-superficie p-4 text-cuerpo">
         <p className="max-w-prose text-texto">{ia.resumen}</p>
         {porDisciplina.length > 0 && (
           <dl className="space-y-1.5">
@@ -335,13 +335,13 @@ function ExtraccionNorma({ version, pid, ex }: { version: Version; pid: string; 
         <span className="font-mono">{ex.metodo}</span> · <span className="font-mono">{numero(ex.fragmentos.length)}</span> {plural(ex.fragmentos.length, "fragmento")}
       </p>
       {comp?.tipo === "norma" && cambios.size > 0 && (
-        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 border border-borde bg-fondo px-3 py-2 text-meta">
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 border border-borde bg-fondo px-4 py-3 text-meta">
           <span className="size-2 bg-diff-modificado" aria-hidden />
           <span className="text-texto">
             <span className="font-mono font-semibold">{cambios.size}</span> {cambios.size === 1 ? "artículo cambió" : "artículos cambiaron"} respecto de{" "}
             <span className="font-mono">v{anterior}</span>
           </span>
-          <Link href={href} className="font-medium text-acento hover:underline">
+          <Link href={href} className="enlace font-medium">
             Comparar v{anterior} → v{version.numero}
           </Link>
         </p>
@@ -356,7 +356,7 @@ function ExtraccionNorma({ version, pid, ex }: { version: Version; pid: string; 
               return (
                 <li key={f.orden} className={cx(c && "bg-superficie-2 shadow-[inset_3px_0_0_var(--color-diff-modificado)]")}>
                   <details className="group">
-                    <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-cuerpo hover:bg-fondo">
+                    <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-cuerpo hover:bg-fondo">
                       <span className="font-mono text-meta text-texto-3 transition-transform group-open:rotate-90" aria-hidden>▸</span>
                       <span className="font-mono text-meta text-texto-3">#{f.orden}</span>
                       <span className="flex-1 truncate font-medium text-texto">{f.titulo ?? f.texto.slice(0, 80)}</span>
@@ -373,7 +373,7 @@ function ExtraccionNorma({ version, pid, ex }: { version: Version; pid: string; 
                         {c.despues && <span className="block truncate bg-diff-agregado-fondo px-1 text-diff-agregado">{c.despues}</span>}
                       </p>
                     )}
-                    <p className="whitespace-pre-wrap px-3 pb-3 pl-9 text-cuerpo leading-relaxed text-texto">{f.texto}</p>
+                    <p className="whitespace-pre-wrap px-4 pb-4 pl-10 text-cuerpo leading-relaxed text-texto">{f.texto}</p>
                   </details>
                 </li>
               );
@@ -429,7 +429,7 @@ function DatosPlano({ ex }: { ex: PlanoExtraccion }) {
   return (
     <div className="grid gap-5 xl:grid-cols-2">
       <Seccion titulo="Qué hay en el plano, por especialidad" extra={conIa ? "según la lectura con IA" : "estimado por nombre de capa"}>
-        <div className="space-y-3 border border-borde bg-superficie p-3">
+        <div className="space-y-3 border border-borde bg-superficie p-4">
           {/* Una barra apilada: de un vistazo, cuánto es estructura, arquitectura, instalaciones */}
           <div className="flex h-3 w-full overflow-hidden bg-fondo" role="img" aria-label="Entidades por especialidad">
             {discOrden.map(([d, n]) => (
@@ -452,7 +452,7 @@ function DatosPlano({ ex }: { ex: PlanoExtraccion }) {
       </Seccion>
 
       <Seccion titulo="Capas con más elementos" extra={`${top.length} de ${ex.capas.length}`}>
-        <ul className="space-y-1 border border-borde bg-superficie p-3">
+        <ul className="space-y-1 border border-borde bg-superficie p-4">
           {top.map((c) => (
             <li key={c.nombre} className="grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)_4rem] items-center gap-3">
               <span className="flex min-w-0 items-center gap-2">
@@ -467,7 +467,7 @@ function DatosPlano({ ex }: { ex: PlanoExtraccion }) {
       </Seccion>
 
       <Seccion titulo="De qué está hecho" extra={`${tiposOrden.length} tipos`}>
-        <ul className="space-y-1 border border-borde bg-superficie p-3">
+        <ul className="space-y-1 border border-borde bg-superficie p-4">
           {tiposOrden.slice(0, 8).map(([t, n]) => (
             <li key={t} className="grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)_4rem] items-center gap-3">
               <span className="truncate text-meta text-texto" title={t}>{TIPO_LEGIBLE[t] ?? t}</span>
@@ -480,9 +480,9 @@ function DatosPlano({ ex }: { ex: PlanoExtraccion }) {
 
       <Seccion titulo="Recintos por superficie" extra={recintosReales.length !== ex.recintos.length ? `${recintosReales.length} de ${ex.recintos.length} · sin etiquetas de fierros` : ex.recintos.length}>
         {recintos.length === 0 ? (
-          <p className="border border-borde bg-superficie p-3 text-cuerpo text-texto-2">No se detectaron recintos cerrados: sin recintos, los agentes ubican sus observaciones solo por coordenadas.</p>
+          <p className="border border-borde bg-superficie p-4 text-cuerpo text-texto-2">No se detectaron recintos cerrados: sin recintos, los agentes ubican sus observaciones solo por coordenadas.</p>
         ) : (
-          <ul className="space-y-1 border border-borde bg-superficie p-3">
+          <ul className="space-y-1 border border-borde bg-superficie p-4">
             {recintos.map((r, i) => (
               <li key={i} className="grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)_5rem] items-center gap-3">
                 <span className="truncate text-meta text-texto">{r.etiqueta ?? <span className="text-texto-3">Sin etiqueta</span>}</span>
@@ -510,10 +510,10 @@ export function MaterialPlano({ruta, titulo}: {ruta:string; titulo:string}) {
 
   return (
       <details className="border border-borde" onToggle={e => setAbierto(e.currentTarget.open)}>
-        <summary className="cursor-pointer p-3 text-meta">{titulo}</summary>
-        {material.isLoading && <p className="p-3 text-meta">Preparando lectura…</p>}
-        {material.error && <p role="alert" className="p-3 text-meta">No se pudo obtener la lectura.</p>}
-        {material.data?.map(m => <details key={m.rol} className="border-t border-borde p-3">
+        <summary className="cursor-pointer px-4 py-3 text-meta">{titulo}</summary>
+        {material.isLoading && <p className="px-4 pb-4 text-meta">Preparando lectura…</p>}
+        {material.error && <p role="alert" className="px-4 pb-4 text-meta text-peligro">No se pudo obtener la lectura.</p>}
+        {material.data?.map(m => <details key={m.rol} className="border-t border-borde px-4 py-3">
           <summary className="cursor-pointer text-meta capitalize">{m.rol}</summary>
           <pre className="max-h-96 overflow-auto whitespace-pre-wrap font-mono text-meta">{m.texto}</pre>
         </details>)}

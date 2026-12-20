@@ -12,6 +12,8 @@ export interface Celda {
   rotulo?: string;
   texto: string;
   href?: string;
+  /** Ícono que dice qué es: un plano (dibujo), una norma o una revisión (hallazgos). */
+  icono?: "plano" | "norma" | "revision";
 }
 
 const Ctx = createContext<{ celdas: Celda[]; poner: (c: Celda[]) => void } | null>(null);

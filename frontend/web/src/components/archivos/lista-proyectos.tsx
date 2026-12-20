@@ -58,7 +58,7 @@ export function ListaProyectos() {
                 >
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-medium text-texto group-hover:text-acento">{p.nombre}</p>
-                    <p className="truncate text-cuerpo text-texto-2">{p.descripcion || "Sin descripción"}</p>
+                    {p.descripcion && <p className="truncate text-cuerpo text-texto-2">{p.descripcion}</p>}
                   </div>
                   <dl className="flex gap-5 text-cuerpo">
                     <div className="text-right">

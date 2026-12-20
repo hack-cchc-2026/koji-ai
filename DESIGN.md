@@ -59,7 +59,7 @@ tema claro, `#F1F3F5`):
 | Texto secundario | `text-texto-2` | `#AAA69D` | `#474B51` (7,9:1) |
 | Rótulos y texto tenue | `text-texto-3` | `#8F8B83` | `#5D6168` (5,6:1) |
 | Texto sobre `bg-texto` o `bg-acento` | `text-sobre-claro` | `#0B0D10` | `#FBFCFD` |
-| Único acento: selección, foco, en vivo | `acento`, `acento-fondo`, `acento-borde` | `#8FE3C8` | `#0A6C57` (5,7:1; 6,4:1 sobre blanco) |
+| Único acento: selección, foco, en vivo, enlaces | `acento`, `acento-fondo`, `acento-borde` | `#8FE3C8` | `#0A6C57` (5,7:1; 6,4:1 sobre blanco) |
 | Listo | `ok`, `ok-fondo`, `ok-borde` | menta | menta oscura |
 | Error, choque grave | `peligro`, `peligro-fondo`, `peligro-borde` | `#F2777A` | `#B3261E` (5,9:1) |
 | Conflicto | `aviso`, `aviso-fondo`, `aviso-borde` | `#E69F00` | `#8C5A00` (5,3:1) |
@@ -225,10 +225,31 @@ prueba avisa si las dos copias se separan.
 
 - Radio 0. Líneas de 1 px. Sin sombras salvo menús flotantes. Sin gradientes, brillos ni vidrio.
 - Una sola acción principal por pantalla (`bg-texto` con `text-sobre-claro`: papel sobre carbón en oscuro, al revés en claro).
-- El menta solo marca selección, foco y "en vivo". Nunca decora.
+- El menta solo marca selección, foco, "en vivo" y acciones de texto (enlaces). Nunca decora.
+- **Enlaces y acciones de texto en menta**, con la clase `enlace` (`globals.css`): `text-acento`,
+  subrayado solo al pasar el cursor. Nunca gris subrayado: se pierde que es clicable. La acción
+  principal sigue siendo el botón papel (`bg-texto`); el enlace es para ir a otra parte o para
+  acciones secundarias dentro de una línea de texto. Las celdas de la barra superior y los títulos
+  de una lista (nombre de un plano o una norma) son navegación, no enlaces de texto.
 - Texto principal con contraste de 7:1 o más; nada bajo 11 px.
 - Movimiento según "Movimiento": productivo hasta 240 ms, expresivo hasta 700 ms, planta a 3D hasta 800 ms.
 - Errores y conflictos se dicen con palabras: qué pasó y qué hacer.
+
+## Espaciado
+
+Escala de 4 px: **4 · 8 · 12 · 16 · 24 · 32 · 48** (en Tailwind: `1 · 2 · 3 · 4 · 6 · 8 · 12`).
+Nada fuera de la escala salvo medio paso (2 px) en insignias y chips.
+
+- **Relleno de un contenedor con borde o fondo:** mínimo 12 px (`p-3`), preferido 16 px
+  (`p-4`, `px-4 py-3` en filas y encabezados). Nada pegado al borde. Excepción: insignias, chips
+  y celdas de tabla, que son piezas de una línea.
+- **Proximidad:** entre grupos, más espacio que dentro de un grupo. Dentro de un grupo 4–8 px
+  (rótulo y su valor, título y su línea de datos); entre bloques de una tarjeta 16–24 px; entre
+  tarjetas o secciones de una página 24–32 px.
+- **Rótulo y contenido:** el rótulo de cajetín va a 4–8 px de lo que nombra, nunca más lejos que
+  del bloque anterior.
+- Si dos cosas se ven igual de separadas de todo, la lectura no sabe a cuál pertenece cada una:
+  agrupa antes de agregar líneas.
 
 ## Gobierno del sistema
 
@@ -265,3 +286,5 @@ pantallas.
 | 19·12·2026 | Tokens en tres capas (primitivos → marca → semánticos); tema claro opcional con botón en la barra; el lienzo del plano sigue oscuro en ambos temas; páginas de inicio de sesión con los mismos tokens | Nicolás |
 | 19·12·2026 | Colores `agente-*` (Okabe-Ito) para la granja de agentes. **Por confirmar** | Andrés (propuesto) |
 | 19·12·2026 | Especificación de movimiento: registros productivo y expresivo, tokens `--dur-*` y `ease-*` (Material 3 y Carbon), coreografía y recetas. Reemplaza "bajo 300 ms" | Nicolás (por revisar) |
+| 20·12·2026 | Enlaces y acciones de texto en menta con subrayado al pasar el cursor (clase `enlace`); la regla del menta se amplía a "…y acciones de texto". Nunca gris subrayado | Nicolás |
+| 20·12·2026 | Sección "Espaciado": escala de 4 px, relleno mínimo 12 px (16 preferido) en contenedores con borde o fondo, más aire entre grupos que dentro | Nicolás |
