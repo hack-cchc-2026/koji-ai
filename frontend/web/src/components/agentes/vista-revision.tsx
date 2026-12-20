@@ -98,7 +98,12 @@ const posGuardada = (crudo: string | null): LugarMesa | null => {
 // three y web-ifc solo se descargan al abrir una revisión terminada.
 const VisorIfc = dynamic(() => import("./visor-ifc").then((m) => m.VisorIfc), {
   ssr: false,
-  loading: () => <div className="lienzo h-120" />,
+  // Mientras llega el código del visor (three + web-ifc), el panel dice qué pasa.
+  loading: () => (
+    <div role="status" className="lienzo grid h-120 place-items-center">
+      <p className="rotulo text-texto-2">Cargando visor 3D…</p>
+    </div>
+  ),
 });
 
 /**
