@@ -9,8 +9,10 @@ import type { Observacion, Revision, Rol } from "@/api/agentes-tipos";
 import { disciplina } from "@/components/estudios/comun";
 import { claveDecisiones, useDecisiones } from "@/hooks/use-agentes";
 import { DUR, EASE, movimientoReducido } from "@/lib/movimiento";
+import { IndicadorScroll } from "@/components/indicador-scroll";
 import { boton, campo, cx, MensajeError } from "@/components/ui";
 import { SEVERIDAD } from "./estado";
+import { ORDEN_GRAVEDAD } from "./reproduccion";
 
 /** Disciplinas que acepta el backend en `cede` (koji-ai-agentes, POST /revisiones/:rid/decisiones). */
 const DISCIPLINAS = ["arquitectura", "electrica", "sanitaria", "gas", "estructura", "clima"] as const;
@@ -314,10 +316,12 @@ const ENFOCABLE = 'a[href], button:not([disabled]), input:not([disabled]), texta
  * No es modal: el plano sigue usable. Esc cierra (pide confirmar si hay algo escrito), Tab no sale
  * del panel, ⌘↵ o Ctrl+↵ registra. Quien lo abre devuelve el foco al cerrarse (`alCerrar`).
  */
-export function HojaDecision({ rev, o, ejemplo, alDecidir, alCerrar, alVerMomento }: {
+export function HojaDecision({ rev, o, ejemplo, alDecidir, alCerrar, alVerMomento, alSiguiente }: {
   rev: Revision; o: Observacion; ejemplo: boolean; alDecidir: (r: Revision) => void; alCerrar: () => void;
   /** Lleva la reproducción al momento en que se levantó la observación. */
   alVerMomento?: () => void;
+  /** Abre el panel de otra observación (la siguiente sin decidir). Sin esto, el panel se cierra al registrar. */
+  alSiguiente?: (id: string) => void;
 }) {
   const involucradas = [...new Set([o.rol, ...o.respuestas.map((r) => r.rol)])].map((r) => DE_ROL[r]);
   const previa = useDatosDecision(rev, o);
@@ -330,6 +334,11 @@ export function HojaDecision({ rev, o, ejemplo, alDecidir, alCerrar, alVerMoment
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [confirmar, setConfirmar] = useState(false);
+  /** Registrada: cuántas quedan sin decidir y cuál sigue (gravedad alta primero, como la lista). */
+  const [hecho, setHecho] = useState<{ quedan: number; sig?: string } | null>(null);
+  const siguienteRef = useRef<HTMLButtonElement>(null);
+  const cierre = useRef(0);
+  useEffect(() => () => clearTimeout(cierre.current), []);
   const panel = useRef<HTMLElement>(null);
   const titulo = useRef<HTMLHeadingElement>(null);
   const forma = useRef<HTMLFormElement>(null);
@@ -347,6 +356,7 @@ export function HojaDecision({ rev, o, ejemplo, alDecidir, alCerrar, alVerMoment
 
   const intentarCerrar = () => {
     if (enviando) return;
+    if (hecho) return alCerrar();
     if (confirmar) return setConfirmar(false);
     if (escrito) return setConfirmar(true);
     alCerrar();
@@ -390,6 +400,16 @@ export function HojaDecision({ rev, o, ejemplo, alDecidir, alCerrar, alVerMoment
     }
   };
 
+  /** Tras registrar: sin `alSiguiente`, cierra; con él, ofrece la siguiente sin decidir (o avisa que no quedan y cierra). */
+  const terminar = (nueva: Revision) => {
+    if (!alSiguiente) return alCerrar();
+    const pendientes = nueva.observaciones.filter((x) => !x.decision && x.id !== o.id)
+      .sort((a, b) => ORDEN_GRAVEDAD[a.severidad] - ORDEN_GRAVEDAD[b.severidad]);
+    setHecho({ quedan: pendientes.length, sig: pendientes[0]?.id });
+    setConfirmar(false);
+    if (pendientes.length === 0) cierre.current = window.setTimeout(alCerrar, 1600);
+    else requestAnimationFrame(() => siguienteRef.current?.focus({ preventScroll: true }));
+  };
   const enviar = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!listo || enviando) return;
@@ -406,12 +426,13 @@ export function HojaDecision({ rev, o, ejemplo, alDecidir, alCerrar, alVerMoment
         const n = rev.mensajes.length + 1;
         const t = new Date().toISOString();
         registrosEjemplo.set(id, { decision: cuerpo.decision, decidido_por: "local", decidido_en: t, cede: cuerpo.cede, motivo: cuerpo.motivo, restriccion: cuerpo.restriccion });
-        alDecidir({
+        const nuevaRev: Revision = {
           ...rev,
           observaciones: rev.observaciones.map((x) => (x.id === o.id ? { ...x, decision: id } : x)),
           mensajes: [...rev.mensajes, { n, t, de: "orquestador", para: "todos", tipo: "nota", texto: `Decisión ${id} sobre ${o.id}: ${cuerpo.decision}`, ref: o.id }],
-        });
-        alCerrar();
+        };
+        alDecidir(nuevaRev);
+        terminar(nuevaRev);
         return;
       }
       const r = await decidir(rev.id, cuerpo);
@@ -423,7 +444,7 @@ export function HojaDecision({ rev, o, ejemplo, alDecidir, alCerrar, alVerMoment
       // Se muestra al tiro y se revalida contra el servidor.
       void mutate<DecisionRegistrada[]>(claveDecisiones(rev.id), (prev = []) => [...prev.filter((x) => x.observacion !== o.id), nueva]);
       alDecidir(r.revision);
-      alCerrar();
+      terminar(r.revision);
     } catch (err) {
       setError(err);
     } finally {
@@ -551,11 +572,25 @@ export function HojaDecision({ rev, o, ejemplo, alDecidir, alCerrar, alVerMoment
               </MensajeError>
             )}
           </div>
+          <IndicadorScroll />
         </div>
 
         {/* Barra fija al pie: los botones no bajan cuando crece el motivo. */}
         <footer className="space-y-2 border-t border-borde bg-superficie p-4">
-          {confirmar ? (
+          {hecho ? (
+            <div className="space-y-3" role="status">
+              <p className="text-cuerpo text-texto">
+                <span className={cx("rotulo mr-2 border px-1.5 py-px", RESUELTO.sello)}>Registrada</span>
+                {hecho.quedan === 0 ? "Todas decididas." : `Quedan ${hecho.quedan} sin decidir.`}
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                {hecho.sig && alSiguiente && (
+                  <button ref={siguienteRef} type="button" className={boton.primario} onClick={() => alSiguiente(hecho.sig!)}>Siguiente sin decidir →</button>
+                )}
+                <button type="button" className={boton.secundario} onClick={alCerrar}>Cerrar</button>
+              </div>
+            </div>
+          ) : confirmar ? (
             <div className="space-y-3" role="alertdialog" aria-label="Descartar lo escrito">
               <p className="text-cuerpo text-texto">¿Cerrar sin registrar? Se pierde lo que escribiste.</p>
               <div className="flex flex-wrap items-center gap-2">
