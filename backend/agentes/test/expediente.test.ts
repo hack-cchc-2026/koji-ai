@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { capasDeRol, planoParaRol } from "../src/expediente";
+import { LIMITES } from "../src/config";
+import { capasDeRol, planoDeRevision, planoParaRol } from "../src/expediente";
 import { plano } from "./fixtures";
 
 describe("capasDeRol", () => {
@@ -22,4 +23,12 @@ describe("planoParaRol", () => {
     expect(md).toContain("ENCHUFE_DOBLE: 3");
     expect(planoParaRol(plano, "gas")).not.toContain("E1 16A");
   });
+});
+
+it("planoDeRevision: la evidencia larga achica los resúmenes y el total no pasa de max_plano_md", () => {
+  const p = { nombre: "A.dxf", x: plano };
+  const corta = planoDeRevision([p, p], "C1 · a × b en 1.0000, 1.0000 · X × Y · SIN PASADA a menos de 1 m", "sanitario");
+  const larga = planoDeRevision([p, p], "x".repeat(LIMITES.max_evidencia), "sanitario");
+  expect(larga.length).toBeLessThanOrEqual(LIMITES.max_plano_md + 300);
+  expect(corta.length).toBeLessThanOrEqual(2 * LIMITES.max_resumen_plano + 400);
 });

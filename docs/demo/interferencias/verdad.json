@@ -1,0 +1,13 @@
+{
+ "id": "demo",
+ "conjunto": "desarrollo",
+ "ejes": {"alineacion": "identica", "capas": "estandar", "tamano": "pequeno", "red": "alcantarillado"},
+ "principal": "ARQUITECTURA.dxf",
+ "segundo": "ALCANTARILLADO.dxf",
+ "unidades": "m",
+ "items": [
+  {"id": "V1", "tipo": "choque", "punto": [9.2, 8.0], "elemento": "muro_ha", "pasada": "ninguna", "geometria": "polilinea", "diametro": 110, "esperado": {"clasificacion": "choque_sin_pasada", "severidad": "alta"}, "descripcion": "PVC Ø110 del WC × muro HA eje D, sin pasada"},
+  {"id": "V2", "tipo": "senuelo", "punto": [10.0, 1.6], "elemento": "muro_ha", "pasada": "dibujada", "geometria": "linea", "diametro": 50, "esperado": {"clasificacion": "pasada_prevista_verificar", "severidad": "baja"}, "descripcion": "PVC Ø50 lavaplatos × muro HA eje 4, con PASADA Ø160 dibujada"},
+  {"id": "V3", "tipo": "control", "punto": [10.0, 3.95], "elemento": "muro_ha", "pasada": "ninguna", "geometria": "polilinea", "diametro": 50, "esperado": {"clasificacion": null, "severidad": null}, "descripcion": "PVC Ø50 lavadero por el vano de la puerta de la logia"}
+ ]
+}
