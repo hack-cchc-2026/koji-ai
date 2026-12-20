@@ -4,8 +4,8 @@
  * viene después lo esquiva. Se llama en cada fotograma, así que no mide el DOM: los anchos se
  * estiman por largo de texto.
  *
- * Orden: pines (nunca se ocultan) → etiqueta de postura viva → rótulos de agentes por prioridad
- * (activo, inactivos, entregados).
+ * Orden: pines (nunca se ocultan) → rótulo del agente que habla → etiqueta de postura viva →
+ * demás rótulos (inactivos, entregados). Nada tapa un pin: lo que no cabe se achica o se oculta.
  */
 
 export type Punto = readonly [number, number];
@@ -15,8 +15,12 @@ export type Medida = { w: number; h: number };
 export type Pieza =
   /** Pin numerado: su caja preferida. Si toca otro pin, baja de a `BAJA_PIN` px. */
   | { id: string; tipo: "pin"; caja: Caja }
-  /** Etiqueta de postura: va sobre la línea de a → b, en el medio si cabe. */
-  | { id: string; tipo: "postura"; a: Punto; b: Punto; w: number; h: number }
+  /**
+   * Etiqueta de postura: va sobre la línea de a → b (en el medio si cabe), si no a un lado de la
+   * línea; si tampoco, en su forma corta (`corta`: solo la palabra, sin caja). Nunca tapa pines ni
+   * rótulos ya puestos: si no cabe de ninguna forma, se oculta (la línea y el registro la dicen).
+   */
+  | { id: string; tipo: "postura"; a: Punto; b: Punto; w: number; h: number; corta?: Medida }
   /**
    * Rótulo de un agente junto a su cruz. `variantes` va de la más larga a la más corta (nombre →
    * abreviatura → cuadrado); `prioridad` menor se coloca antes.
@@ -42,8 +46,29 @@ export const GUIA = 12;
 export const BAJA_PIN = 24;
 /** Aire mínimo entre dos cajas. */
 const AIRE = 2;
-/** Fracciones de la línea que prueba la etiqueta de postura. */
-const TRAMOS = [0.5, 0.35, 0.65];
+/** Fracciones de la línea que prueba la etiqueta de postura, del medio hacia los extremos. */
+const TRAMOS = [0.5, 0.35, 0.65, 0.2, 0.8];
+/** Separación entre la línea y la etiqueta cuando va a un lado. */
+const LADO = 6;
+
+/**
+ * Lugares para una etiqueta de medida w×h sobre la línea a → b: primero centrada en la línea
+ * (cada tramo), después a cada lado de ella (perpendicular, cerca y luego al doble), en los mismos tramos.
+ */
+export function sobreLinea(a: Punto, b: Punto, { w, h }: Medida): Caja[] {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const largo = Math.hypot(dx, dy) || 1;
+  // Normal unitaria; cuánto hay que correrse para que la caja no toque la línea.
+  const [nx, ny] = [-dy / largo, dx / largo];
+  const d = Math.abs(nx) * (w / 2) + Math.abs(ny) * (h / 2) + LADO;
+  const en = (f: number, k: number): Caja => {
+    const mx = a[0] + dx * f + nx * d * k;
+    const my = a[1] + dy * f + ny * d * k;
+    return { x: mx - w / 2, y: my - h / 2, w, h };
+  };
+  return [0, 1, -1, 2, -2].flatMap((k) => TRAMOS.map((f) => en(f, k)));
+}
 
 export const chocan = (a: Caja, b: Caja, aire = AIRE) =>
   a.x < b.x + b.w + aire && b.x < a.x + a.w + aire && a.y < b.y + b.h + aire && b.y < a.y + a.h + aire;
@@ -91,26 +116,14 @@ export function colocar(items: Pieza[], ocupados: Caja[], limite?: Caja): Map<st
   }
   tomadas.push(...pines);
 
-  // 2. Etiqueta de postura viva: se desliza por la línea; si no cabe en ninguna parte, al medio.
-  for (const it of items) {
-    if (it.tipo !== "postura") continue;
-    const en = (f: number): Caja => {
-      const mx = it.a[0] + (it.b[0] - it.a[0]) * f;
-      const my = it.a[1] + (it.b[1] - it.a[1]) * f;
-      return { x: mx - it.w / 2, y: my - it.h / 2, w: it.w, h: it.h };
-    };
-    const c = TRAMOS.map(en).find(libre) ?? en(0.5);
-    res.set(it.id, { caja: c, variante: 0, guia: null });
-    tomadas.push(c);
-  }
-
-  // 3. Rótulos por prioridad: primera ancla libre; si no, la variante más corta; si no, anclas
-  //    lejanas (con línea guía); si no, se oculta y queda solo la cruz.
+  // 2. Rótulos por prioridad: primera ancla libre; si no, la variante más corta; si no, anclas
+  //    lejanas (con línea guía); si no, se oculta y queda solo la cruz. El de prioridad 0 (el que
+  //    habla) va antes de la postura; los demás, después, y la esquivan.
   const rotulos = items
     .map((it, i) => ({ it, i }))
     .filter((x): x is { it: Extract<Pieza, { tipo: "rotulo" }>; i: number } => x.it.tipo === "rotulo")
     .sort((a, b) => a.it.prioridad - b.it.prioridad || a.i - b.i);
-  for (const { it } of rotulos) {
+  const ponerRotulo = (it: Extract<Pieza, { tipo: "rotulo" }>) => {
     let puesto: Colocado | null = null;
     for (let v = 0; v < it.variantes.length && !puesto; v++) {
       const c = anclas(it.cruz, it.variantes[v]).find(libre);
@@ -123,6 +136,23 @@ export function colocar(items: Pieza[], ocupados: Caja[], limite?: Caja): Map<st
     }
     if (puesto?.caja) tomadas.push(puesto.caja);
     res.set(it.id, puesto ?? { caja: null, variante: ult, guia: null });
+  };
+  for (const { it } of rotulos) if (it.prioridad <= 0) ponerRotulo(it);
+
+  // 3. Etiqueta de postura viva: a lo largo de su línea, a un lado, o corta; nunca encima de un
+  //    pin o de un rótulo ya puesto. Si no cabe de ninguna forma, se oculta.
+  for (const it of items) {
+    if (it.tipo !== "postura") continue;
+    const formas = it.corta ? [{ w: it.w, h: it.h }, it.corta] : [{ w: it.w, h: it.h }];
+    let puesto: Colocado = { caja: null, variante: 0, guia: null };
+    for (let v = 0; v < formas.length && !puesto.caja; v++) {
+      const c = sobreLinea(it.a, it.b, formas[v]).find(libre);
+      if (c) puesto = { caja: c, variante: v, guia: null };
+    }
+    if (puesto.caja) tomadas.push(puesto.caja);
+    res.set(it.id, puesto);
   }
+
+  for (const { it } of rotulos) if (it.prioridad > 0) ponerRotulo(it);
   return res;
 }
