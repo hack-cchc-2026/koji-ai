@@ -173,14 +173,39 @@ export function SelloDecision({ rev, o, apilado = false }: { rev: Revision; o: O
   );
 }
 
+/**
+ * Cuenta cada vez que la observación pasa de sin decidir a decidida mientras se mira (no al cargar
+ * la página). Vale el número durante un instante y luego 0: sirve de `key` para que el sello y el
+ * destello de la tarjeta se animen una vez por decisión. Es estado derivado del render anterior,
+ * sin efectos que lo fijen; el efecto solo lo apaga cuando ya terminó la animación.
+ */
+export function useRecienDecidida(decidida: boolean): number {
+  const [previa, setPrevia] = useState(decidida);
+  const [n, setN] = useState(0);
+  const [vivo, setVivo] = useState(false);
+  if (decidida !== previa) {
+    setPrevia(decidida);
+    if (decidida) {
+      setN(n + 1);
+      setVivo(true);
+    }
+  }
+  useEffect(() => {
+    if (!vivo) return;
+    const id = setTimeout(() => setVivo(false), DUR.largo * 1000 + 200);
+    return () => clearTimeout(id);
+  }, [vivo, n]);
+  return vivo ? n : 0;
+}
+
 /** La decisión registrada, completa: qué queda y, debajo, quién, cuándo, qué disciplina cede y el motivo. */
-export function ResumenDecision({ rev, o }: { rev: Revision; o: Observacion }) {
+export function ResumenDecision({ rev, o, recien = 0 }: { rev: Revision; o: Observacion; /** De `useRecienDecidida`: anima el sello al registrarla. */ recien?: number }) {
   const d = useDatosDecision(rev, o);
   if (!d) return <SelloDecision rev={rev} o={o} />;
   return (
     <div className="min-w-0 space-y-0.5">
       <p className="flex items-baseline gap-1.5 text-cuerpo text-texto">
-        <span className={cx("rotulo shrink-0 border px-1.5 py-px", RESUELTO.sello)}>Decidida</span>
+        <span key={recien} className={cx("rotulo shrink-0 border px-1.5 py-px", RESUELTO.sello, recien > 0 && "aparece-sello")}>Decidida</span>
         {d.texto && <span className="min-w-0">{d.texto}</span>}
       </p>
       <p className="text-meta text-texto-3">{pieDecision(d)}</p>
