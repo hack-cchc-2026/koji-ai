@@ -27,6 +27,11 @@ export interface Aplicacion {
   roles: { rol: Rol; criterios: number }[];
   aprobado_por: string;
   aprobado_en: string;
+  /**
+   * Claves que esta aplicación retiró respecto de la anterior del mismo proyecto. No es columna: se
+   * calcula al listar (cada fila es el conjunto completo aprobado en ese momento, como un commit).
+   */
+  retirados?: string[];
 }
 
 export class ErrorAplicacion extends Error {}
@@ -124,8 +129,12 @@ export function seccionMd(
 
 /** El markdown con el bloque del estudio puesto (reemplaza el anterior del mismo estudio, si había). */
 export function conSeccion(markdown: string, eid: string, bloque: string): string {
-  const sin = markdown.replace(new RegExp(`\\n*${inicio(eid)}[\\s\\S]*?${fin(eid).replace(/\//g, "\\/")}`, "g"), "").trimEnd();
-  return `${sin}\n\n${bloque}\n`;
+  return `${sinSeccion(markdown, eid).trimEnd()}\n\n${bloque}\n`;
+}
+
+/** El markdown sin el bloque del estudio (al retirar todos sus criterios de un rol). */
+export function sinSeccion(markdown: string, eid: string): string {
+  return `${markdown.replace(new RegExp(`\\n*${inicio(eid)}[\\s\\S]*?${fin(eid).replace(/\//g, "\\/")}`, "g"), "").trimEnd()}\n`;
 }
 
 /** Los bloques de estudios aplicados que tiene un contexto (para conservarlos al regenerarlo). */
@@ -143,6 +152,10 @@ export interface Plan {
 /**
  * Qué queda en el contexto de cada rol si se aprueban esas claves. No escribe nada. Falla si el
  * estudio no terminó, si una clave no existe o si un contexto quedaría sobre el tope.
+ *
+ * Las claves son el conjunto completo que queda aprobado: lo que estaba y no viene, se retira. Un rol
+ * que tenía el bloque del estudio y ya no recibe ningún criterio queda sin el bloque (criterios: 0).
+ * Sin claves solo vale si hay algo que retirar.
  */
 export function planAplicacion(
   e: EstudioDetalle,
@@ -156,12 +169,19 @@ export function planAplicacion(
   const desconocidas = claves.filter((k) => !todos.some((c) => c.clave === k));
   if (desconocidas.length) throw new ErrorAplicacion(`El estudio no tiene esos criterios: ${desconocidas.join(", ")}`);
   const criterios = todos.filter((c) => claves.includes(c.clave));
-  if (!criterios.length) throw new ErrorAplicacion("Elige al menos un criterio.");
+  const conBloque = (r: Rol) => !!previos[r]?.markdown.includes(inicio(e.id));
+  if (!criterios.length && !ROLES.some(conBloque)) throw new ErrorAplicacion("Elige al menos un criterio.");
 
   const porRol = new Map<Rol, CriterioAplicable[]>();
   for (const c of criterios) for (const r of rolesDe(c, e.casos)) porRol.set(r, [...(porRol.get(r) ?? []), c]);
 
-  const roles = ROLES.filter((r) => porRol.has(r)).map((rol) => {
+  const llegan = ROLES.filter((r) => porRol.has(r));
+  if (criterios.length && !llegan.length) throw new ErrorAplicacion("Ninguno de esos criterios llega a un agente revisor (eléctrico, sanitario, gas o arquitecto).");
+  const retiros = ROLES.filter((r) => !porRol.has(r) && conBloque(r)).map((rol) => {
+    const previo = previos[rol]!;
+    return { rol, criterios: 0, markdown: sinSeccion(previo.markdown, e.id), fuentes: previo.fuentes.filter((f) => f !== `estudio: ${e.id}`) };
+  });
+  const roles = llegan.map((rol) => {
     const cs = porRol.get(rol)!;
     const previo = previos[rol] ?? null;
     const base = previo?.markdown ?? `# ${DEF_ROL[rol].nombre}\n`;
@@ -176,8 +196,7 @@ export function planAplicacion(
     return { rol, criterios: cs.length, markdown, fuentes };
   });
   const sin_agente = criterios.filter((c) => !rolesDe(c, e.casos).length).map((c) => c.clave);
-  if (!roles.length) throw new ErrorAplicacion("Ninguno de esos criterios llega a un agente revisor (eléctrico, sanitario, gas o arquitecto).");
-  return { criterios, roles, sin_agente };
+  return { criterios, roles: ROLES.flatMap((r) => [...roles, ...retiros].filter((x) => x.rol === r)), sin_agente };
 }
 
 interface FilaAplicacion extends Omit<Aplicacion, "criterios" | "roles"> {
@@ -187,12 +206,29 @@ interface FilaAplicacion extends Omit<Aplicacion, "criterios" | "roles"> {
 
 const aAplicacion = (f: FilaAplicacion): Aplicacion => ({ ...f, criterios: JSON.parse(f.criterios), roles: JSON.parse(f.roles) });
 
+/**
+ * Pone en cada aplicación lo que retiró: las claves que la anterior del mismo proyecto tenía y esta
+ * no. Recibe y devuelve la más nueva primero.
+ */
+export function conRetirados(aplicaciones: Aplicacion[]): Aplicacion[] {
+  const orden = [...aplicaciones].reverse();
+  const previa = new Map<string, Set<string>>();
+  const retirados = new Map<string, string[]>();
+  for (const a of orden) {
+    const antes = previa.get(a.proyecto_id) ?? new Set<string>();
+    const ahora = new Set(a.criterios.map((c) => c.clave));
+    retirados.set(a.id, [...antes].filter((k) => !ahora.has(k)));
+    previa.set(a.proyecto_id, ahora);
+  }
+  return aplicaciones.map((a) => ({ ...a, retirados: retirados.get(a.id) ?? [] }));
+}
+
 export async function listarAplicaciones(db: D1Database, eid: string): Promise<Aplicacion[]> {
   const { results } = await db
-    .prepare(`SELECT * FROM aplicaciones_estudio WHERE estudio_id = ? ORDER BY aprobado_en DESC`)
+    .prepare(`SELECT * FROM aplicaciones_estudio WHERE estudio_id = ? ORDER BY aprobado_en DESC, rowid DESC`)
     .bind(eid)
     .all<FilaAplicacion>();
-  return results.map(aAplicacion);
+  return conRetirados(results.map(aAplicacion));
 }
 
 /** Escribe el plan: los contextos de cada rol y el registro de la aplicación, en un solo batch. */
@@ -204,7 +240,7 @@ export async function guardarAplicacion(db: D1Database, eid: string, pid: string
     criterios: plan.criterios.map((c) => ({
       clave: c.clave, disciplina: c.disciplina, enunciado: c.enunciado, confianza: c.confianza, soporte_casos: c.soporte_casos, proyectos: c.proyectos,
     })),
-    roles: plan.roles.map((r) => ({ rol: r.rol, criterios: r.criterios })),
+    roles: plan.roles.map((r) => ({ rol: r.rol, criterios: r.criterios })), // criterios 0: se le retiró el bloque
     aprobado_por: aprobadoPor,
     aprobado_en: aprobadoEn,
   };

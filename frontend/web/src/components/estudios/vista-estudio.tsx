@@ -9,7 +9,7 @@ import { useEstudio } from "@/hooks/use-estudios";
 import { fecha, numero } from "@/lib/formato";
 import { Migas } from "@/components/archivos/migas";
 import { cx, EstadoVacio, FilasEsqueleto, MensajeError, Tarjeta } from "@/components/ui";
-import { AplicarAgentes, aprobadosPorProyecto, marcadosIniciales } from "./aplicar-agentes";
+import { AplicarAgentes, aprobadosPorProyecto, marcadosIniciales, ordenPorConfianza } from "./aplicar-agentes";
 import { TextoRecortable } from "@/components/texto-recortable";
 import { Carpeta, disciplina, duracion, FASES, Persona, PildoraEstudio, plural, TextoConfianza } from "./comun";
 
@@ -19,14 +19,22 @@ export function VistaEstudio({ eid }: { eid: string }) {
   const [pestana, setPestana] = useState<"conclusiones" | "evidencia" | "bitacora">("conclusiones");
   // Criterios marcados para aprobar; se inicializan cuando llega el resultado.
   const [marcados, setMarcados] = useState<Set<string> | null>(null);
-  // Proyecto donde se aprueban: sin él no se marca nada, para que la casilla siempre hable de un proyecto.
-  const [elegido, setProyecto] = useState("");
+  // Proyectos donde se aprueban (null: el actual). Las casillas hablan del primero: sin él no se marca nada.
+  const [elegidos, setElegidos] = useState<string[] | null>(null);
+  // Criterios ya aprobados en el primer proyecto que se desmarcaron: quedan "por retirar".
+  const [retirar, setRetirar] = useState<Set<string>>(new Set());
   const proyectos = useProyectos();
   // Sin elección, parte en el proyecto de la última aprobación (o el primero): así las casillas se pueden
   // usar de inmediato y siempre dicen para qué proyecto son. La barra de abajo permite cambiarlo.
   const ids = proyectos.data?.map((p) => p.id) ?? [];
   const ultima = [...(e?.aplicaciones ?? [])].sort((x, y) => y.aprobado_en.localeCompare(x.aprobado_en))[0]?.proyecto_id;
-  const proyecto = elegido || (ultima && ids.includes(ultima) ? ultima : ids[0] ?? "");
+  const actual = ultima && ids.includes(ultima) ? ultima : ids[0] ?? "";
+  const seleccion = elegidos ?? (actual ? [actual] : []);
+  const proyecto = seleccion[0] ?? "";
+  const setProyectos = (pids: string[]) => {
+    if (pids[0] !== proyecto) setRetirar(new Set());
+    setElegidos(pids);
+  };
   const nombreProyecto = (pid: string) => proyectos.data?.find((p) => p.id === pid)?.nombre ?? pid;
 
   if (error) {
@@ -47,13 +55,17 @@ export function VistaEstudio({ eid }: { eid: string }) {
   const porProyecto = aprobadosPorProyecto(e);
   const aprobadosAqui = (proyecto && porProyecto.get(proyecto)) || new Set<string>();
   const nuevos = [...sel].filter((k) => !aprobadosAqui.has(k));
+  const retirados = [...retirar].filter((k) => aprobadosAqui.has(k));
   // Criterios distintos aprobados en algún proyecto: el último paso del embudo.
   const aprobadosTotal = new Set([...porProyecto.values()].flatMap((cs) => [...cs])).size;
   const alternar = (clave: string) => {
-    const n = new Set(sel);
+    // Lo ya aprobado se desmarca para retirarlo; lo demás se marca para aprobarlo.
+    const aprobado = aprobadosAqui.has(clave);
+    const n = new Set(aprobado ? retirar : sel);
     if (n.has(clave)) n.delete(clave);
     else n.add(clave);
-    setMarcados(n);
+    if (aprobado) setRetirar(n);
+    else setMarcados(n);
   };
 
   return (
@@ -115,13 +127,15 @@ export function VistaEstudio({ eid }: { eid: string }) {
         <>
           {aplicable && proyecto && (
             <p className="text-cuerpo text-texto-2">
-              Marca los criterios que quieres que usen los especialistas en <span className="font-medium text-texto">{nombreProyecto(proyecto)}</span> y apruébalos en la barra de abajo.
+              Marca los criterios que quieres que usen los especialistas en <span className="font-medium text-texto">{nombreProyecto(proyecto)}</span>
+              {seleccion.length > 1 && <> (y {seleccion.length - 1 === 1 ? "otro proyecto" : `otros ${seleccion.length - 1} proyectos`})</>} y apruébalos en la barra de abajo.
+              Desmarca uno ya aprobado para retirarlo.
             </p>
           )}
-          <ResultadoEstudio e={e} aprobacion={aplicable ? { marcados: sel, alternar, proyecto, porProyecto, nombreProyecto } : null} />
+          <ResultadoEstudio e={e} aprobacion={aplicable ? { marcados: sel, retirar, alternar, proyecto, porProyecto, nombreProyecto } : null} />
           {aplicable && (
-            <AplicarAgentes e={e} proyecto={proyecto} setProyecto={setProyecto} nuevos={nuevos} aprobadosAqui={aprobadosAqui}
-              nombreProyecto={nombreProyecto} alAplicar={() => mutate()} />
+            <AplicarAgentes e={e} proyectos={seleccion} setProyectos={setProyectos} nuevos={nuevos} retirados={retirados} porProyecto={porProyecto}
+              nombreProyecto={nombreProyecto} alAplicar={() => { setRetirar(new Set()); void mutate(); }} />
           )}
         </>
       ) : (
@@ -257,6 +271,8 @@ const NIVEL = {
 /** Lo que necesita cada casilla para decir de qué proyecto habla. */
 interface Aprobacion {
   marcados: Set<string>;
+  /** Ya aprobados en `proyecto` que se desmarcaron para retirarlos. */
+  retirar: Set<string>;
   alternar: (clave: string) => void;
   proyecto: string;
   porProyecto: Map<string, Set<string>>;
@@ -316,9 +332,10 @@ const TIPO: Record<Criterio["tipo"], string> = {
 };
 
 /**
- * Un perfil y sus criterios. Con `aprobacion`, cada criterio lleva su casilla, que siempre habla del
- * proyecto elegido abajo: sin proyecto está deshabilitada; lo ya aprobado para él sale marcado y fijo;
- * lo aprobado en otro proyecto solo se menciona.
+ * Un perfil y sus criterios, primero los de confianza alta, luego media y baja. Con `aprobacion`,
+ * cada criterio lleva su casilla, que siempre habla del primer proyecto elegido abajo: sin proyecto
+ * está deshabilitada; lo ya aprobado sale marcado y, al desmarcarlo, queda "por retirar"; lo aprobado
+ * en otro proyecto solo se menciona.
  */
 function Perfil({ titulo, resumen, criterios, prefijo, aprobacion }: {
   titulo: string; resumen: string; criterios: Criterio[]; prefijo: string; aprobacion: Aprobacion | null;
@@ -328,7 +345,7 @@ function Perfil({ titulo, resumen, criterios, prefijo, aprobacion }: {
       <TextoRecortable className="px-5 pt-4 pb-2 text-cuerpo text-texto box-content">{resumen}</TextoRecortable>
       {criterios.length ? (
         <ul className="divide-y divide-borde">
-          {criterios.map((c, i) => {
+          {ordenPorConfianza(criterios).map(({ c, i }) => {
             const clave = `${prefijo}/${i}`;
             const soporte = [
               c.proyectos > 0 && plural(c.proyectos, "proyecto", "proyectos"),
@@ -338,14 +355,15 @@ function Perfil({ titulo, resumen, criterios, prefijo, aprobacion }: {
             const fuentes = [...c.evidencia, ...c.fuentes];
             const a = aprobacion;
             const aqui = !!a?.proyecto && !!a.porProyecto.get(a.proyecto)?.has(clave);
+            const porRetirar = aqui && !!a?.retirar.has(clave);
             const otros = a ? [...a.porProyecto].filter(([pid, cs]) => pid !== a.proyecto && cs.has(clave)).map(([pid]) => a.nombreProyecto(pid)) : [];
             return (
-            <li key={i} className="flex items-start gap-3 px-5 py-4">
+            <li key={clave} className="flex items-start gap-3 px-5 py-4">
               {a && (
                 <input type="checkbox" className="mt-0.5 accent-acento disabled:cursor-not-allowed disabled:opacity-40"
-                  checked={aqui || (!!a.proyecto && a.marcados.has(clave))} disabled={!a.proyecto || aqui}
+                  checked={aqui ? !porRetirar : !!a.proyecto && a.marcados.has(clave)} disabled={!a.proyecto}
                   onChange={() => a.alternar(clave)}
-                  aria-label={aqui ? `Ya aprobado para ${a.nombreProyecto(a.proyecto)}: ${c.enunciado}` : `Aprobar: ${c.enunciado}`}
+                  aria-label={aqui ? `${porRetirar ? "Por retirar" : "Aprobado"} en ${a.nombreProyecto(a.proyecto)} (desmarca para retirarlo): ${c.enunciado}` : `Aprobar: ${c.enunciado}`}
                   title={a.proyecto ? undefined : "Elige primero el proyecto, abajo"} />
               )}
               <div className="min-w-0 flex-1 space-y-1.5">
@@ -356,7 +374,9 @@ function Perfil({ titulo, resumen, criterios, prefijo, aprobacion }: {
                 <p className="text-cuerpo text-texto">{c.enunciado}</p>
                 {a && (aqui || otros.length > 0) && (
                   <p className="text-meta">
-                    {aqui && <span className="font-medium text-acento">✓ Ya aprobado para {a.nombreProyecto(a.proyecto)}</span>}
+                    {aqui && (porRetirar
+                      ? <span className="font-medium text-aviso">Por retirar de {a.nombreProyecto(a.proyecto)}</span>
+                      : <span className="font-medium text-acento">✓ Ya aprobado para {a.nombreProyecto(a.proyecto)}</span>)}
                     {aqui && otros.length > 0 && <span className="text-texto-3"> · </span>}
                     {otros.length > 0 && <span className="text-texto-3">Aprobado en {otros.join(", ")}</span>}
                   </p>

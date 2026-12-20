@@ -15,7 +15,7 @@ import { CorreccionPropuesta } from "./correccion";
 import { describirId, NOMBRE_ESPECIALIDAD } from "./disciplinas";
 import { conObs } from "./enlace-revision";
 import { IconoEspecialidad } from "./icono-especialidad";
-import { RESUELTO, ResumenDecision, textoDecision, useDatosDecision } from "./decision";
+import { AccionesDecision, RESUELTO, ResumenDecision, textoDecision, useDatosDecision } from "./decision";
 import { COLOR, SEVERIDAD } from "./estado";
 import { POSTURA } from "./mesa-revision";
 import type { Linea, Ubicada } from "./reproduccion";
@@ -131,9 +131,7 @@ export function TarjetaObservacion({ rev, o, activa, t, linea, alElegir, pid, al
       )}
       <div className={cx("flex items-center justify-between gap-3 px-4", activa ? "pb-4 pt-3" : "pb-3 pt-2")}>
         <CicloObs o={o} />
-        <button type="button" onClick={(e) => alDecidir(e.currentTarget)} className="shrink-0 text-meta font-medium text-acento hover:underline">
-          {o.decision ? "Editar decisión" : "Decidir"}
-        </button>
+        <AccionesDecision rev={rev} o={o} alDecidir={alDecidir} alActualizar={alConsultar} />
       </div>
     </li>
   );

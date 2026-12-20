@@ -21,7 +21,7 @@ import { Agent, getAgentByName } from "agents";
 import { z } from "zod";
 import { DEF_ROL, LIMITES, nombreEspecialista, ROLES } from "../config";
 import { generarContexto, leerContexto } from "../contextos";
-import { aplicarSugerencias, decisionesMd, RegistroDecisiones, SUGERENCIA, type Decision } from "../decisiones";
+import { aplicarSugerencias, decisionesMd, esReabierta, RegistroDecisiones, SUGERENCIA, type Decision } from "../decisiones";
 import { candidatos, compararPlanos } from "../coordinacion";
 import { aMetros, capasDeRol, leerExtraccion, leerVersion, normasParaRol, planoDeRevision } from "../expediente";
 import { fusionar } from "../fusion";
@@ -199,9 +199,22 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
   async marcarDecision(observacion: string, decision: string, texto: string): Promise<Revision> {
     this.setState({
       ...this.state,
-      observaciones: this.state.observaciones.map((o) => (o.id === observacion ? { ...o, decision } : o)),
+      observaciones: this.state.observaciones.map((o) => (o.id === observacion ? { ...o, decision, reabierta: null } : o)),
     });
     this.agregarMensajes([{ de: "orquestador", para: "todos", tipo: "nota", texto: `Decisión ${decision} sobre ${observacion}: ${texto}`, ref: observacion }]);
+    return this.state;
+  }
+
+  /**
+   * El coordinador reabrió la observación: vuelve a estar sin decidir. La decisión anterior y la fila
+   * de reapertura (`reabierta`) quedan en la tabla decisiones; aquí solo se desmarca.
+   */
+  async reabrirDecision(observacion: string, anterior: string, reabierta: string): Promise<Revision> {
+    this.setState({
+      ...this.state,
+      observaciones: this.state.observaciones.map((o) => (o.id === observacion ? { ...o, decision: null, reabierta } : o)),
+    });
+    this.agregarMensajes([{ de: "orquestador", para: "todos", tipo: "nota", texto: `Se reabrió ${observacion}: la decisión ${anterior} deja de estar vigente.`, ref: observacion }]);
     return this.state;
   }
 
@@ -470,7 +483,8 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
   /** Decisiones vigentes del proyecto. Si no se pueden leer, la revisión sigue sin ellas. */
   private async decisiones(): Promise<Decision[]> {
     try {
-      return (await new RegistroDecisiones(this.env.DB).listar({ proyecto: this.state.proyecto_id })) as unknown as Decision[];
+      const vigentes = (await new RegistroDecisiones(this.env.DB).listar({ proyecto: this.state.proyecto_id })) as unknown as Decision[];
+      return vigentes.filter((d) => !esReabierta(d));
     } catch (e) {
       this.decir("todos", "error", `No pude leer las decisiones del coordinador (${mensajeDe(e)}); sigo sin ellas.`);
       return [];

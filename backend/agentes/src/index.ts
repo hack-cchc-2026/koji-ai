@@ -13,6 +13,8 @@
 //      el coordinador decide sobre una observación: queda en la tabla decisiones y marcada en la revisión
 // GET  /api/agentes/revisiones/:rid/decisiones             decisión vigente de cada observación decidida:
 //      [{observacion, id, decision, motivo, cede?, restriccion?, decidido_por, decidido_en}]
+// DELETE /api/agentes/revisiones/:rid/decisiones/:obs       {motivo?} reabre la observación: no borra nada,
+//      agrega a la tabla decisiones una fila de reapertura que reemplaza a la vigente; queda sin decidir
 // GET  /api/agentes/estudios                               estudios de proyectos de empresa (los escribe el MCP)
 // GET  /api/agentes/estudios/:eid                          un estudio: bitácora, casos, métricas, resultado y aplicaciones
 // POST /api/agentes/estudios/:eid/aplicaciones             {proyecto, criterios: ["sanitaria/0", ...]} una persona
@@ -23,7 +25,7 @@ import { transformar } from "./coordinacion";
 import { LIMITES, ROLES } from "./config";
 import { ErrorAplicacion, guardarAplicacion, listarAplicaciones, planAplicacion } from "./aplicaciones";
 import { generarContexto, guardarContexto, leerContexto, listarContextos } from "./contextos";
-import { DISCIPLINA_DE_ROL, decisionDesdeObservacion, decisionesDeRevision, type DecisionLeida, ErrorDecision, RegistroDecisiones, type CuerpoDecision } from "./decisiones";
+import { DISCIPLINA_DE_ROL, REABIERTA, vigenteDeObservacion, decisionDesdeObservacion, decisionesDeRevision, type DecisionLeida, ErrorDecision, RegistroDecisiones, type CuerpoDecision } from "./decisiones";
 import { RegistroEstudios } from "../../mcp/src/estudios";
 import { controlInterno } from "../../../frontend/web/src/lib/control-3d";
 import { leerControlCAD, leerExtraccion, leerProyecto, leerVersion, planoParaRol } from "./expediente";
@@ -265,8 +267,9 @@ async function manejar(req: Request, env: Env): Promise<Response> {
       const o = rev.observaciones.find((x) => x.id === observacion);
       if (!o) throw new ErrorHttp(404, `La revisión no tiene la observación "${observacion}"`);
       const plano = await leerVersion(env.FILES, rev.version_id);
+      // Si se reabrió, la nueva decisión continúa la cadena desde la fila de reapertura.
       const nueva = decisionDesdeObservacion(rev, o, {
-        observacion, decision, motivo, cede, restriccion: texto(c.restriccion), reemplaza: texto(c.reemplaza),
+        observacion, decision, motivo, cede, restriccion: texto(c.restriccion), reemplaza: texto(c.reemplaza) ?? (o.decision ? undefined : o.reabierta ?? undefined),
       }, plano);
       let registrada: Record<string, unknown>;
       try {
@@ -277,6 +280,35 @@ async function manejar(req: Request, env: Env): Promise<Response> {
       }
       const revision = await orq.marcarDecision(observacion, registrada.id as string, decision);
       return json({ decision: registrada, revision }, 201);
+    }
+    if (m === "DELETE" && b === "decisiones" && c) {
+      const observacion = c;
+      const rev = await orq.ver();
+      const o = rev.observaciones.find((x) => x.id === observacion);
+      if (!o) throw new ErrorHttp(404, `La revisión no tiene la observación "${observacion}"`);
+      if (!o.decision) throw new ErrorHttp(409, "La observación no está decidida: no hay nada que reabrir.");
+      const registro = new RegistroDecisiones(env.DB);
+      const todas = await registro.listar({ proyecto: rev.proyecto_id, incluir_reemplazadas: true });
+      const vigente = vigenteDeObservacion(o, todas as unknown as DecisionLeida[]);
+      if (!vigente) {
+        // La marca no está en el registro (p. ej. una cesión antigua): solo se desmarca.
+        return json({ reabierta: null, revision: await orq.reabrirDecision(observacion, o.decision, "") });
+      }
+      const p = await cuerpo<{ motivo?: unknown }>(req).catch(() => ({}) as { motivo?: unknown });
+      const motivo = typeof p.motivo === "string" && p.motivo.trim() ? p.motivo.trim() : "El coordinador la reabrió: vuelve a quedar sin decidir.";
+      const plano = await leerVersion(env.FILES, rev.version_id);
+      let registrada: Record<string, unknown>;
+      try {
+        registrada = await registro.registrar(
+          decisionDesdeObservacion(rev, o, { observacion, decision: REABIERTA, motivo, reemplaza: vigente.id }, plano),
+          usuario ?? "local",
+        );
+      } catch (e) {
+        if (e instanceof ErrorDecision) throw new ErrorHttp(400, e.message);
+        throw e;
+      }
+      const revision = await orq.reabrirDecision(observacion, vigente.id, registrada.id as string);
+      return json({ reabierta: registrada, revision });
     }
     if(!c && ((m==="POST" && (b==="proponer-desvio"||b==="aprobar-desvio"))||(m==="GET" && b==="desvio.ifc"))){
       if(!usuario)throw new ErrorHttp(401,"Inicia sesión para gestionar el desvío.")

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Caso, Criterio, EstudioDetalle } from "../../mcp/src/estudios";
-import { conSeccion, criteriosDelEstudio, disciplinaCanonica, planAplicacion, rolesDe, seccionesDeEstudio } from "../src/aplicaciones";
+import { type Aplicacion, conRetirados, conSeccion, criteriosDelEstudio, disciplinaCanonica, planAplicacion, rolesDe, seccionesDeEstudio } from "../src/aplicaciones";
 import { LIMITES } from "../src/config";
 import type { Contexto } from "../src/tipos";
 
@@ -107,5 +107,37 @@ describe("planAplicacion", () => {
     expect(() => planAplicacion(estudio(), [], {}, "a", "t")).toThrow("al menos un criterio");
     expect(() => planAplicacion(estudio(), ["estructura/0"], {}, "a", "t")).toThrow("Ninguno");
     expect(() => planAplicacion(estudio(), ["sanitaria/0"], { sanitario: ctx("x".repeat(LIMITES.max_contexto_md)) }, "a", "t")).toThrow("tope");
+  });
+});
+
+describe("retirar criterios aprobados", () => {
+  const previos = () => {
+    const plan = planAplicacion(estudio(), ["sanitaria/0", "gas/0"], {}, "ana", "t");
+    return Object.fromEntries(plan.roles.map((r) => [r.rol, { ...ctx(r.markdown, r.fuentes), rol: r.rol }]));
+  };
+
+  it("un rol que se queda sin criterios pierde el bloque del estudio y su fuente, sin tocar lo demás", () => {
+    const plan = planAplicacion(estudio(), ["sanitaria/0"], previos(), "ana", "t2");
+    expect(plan.roles.map((r) => [r.rol, r.criterios])).toEqual([["electrico", 1], ["sanitario", 1], ["gas", 0]]);
+    const gas = plan.roles.find((r) => r.rol === "gas")!;
+    expect(gas.markdown).toBe("# Especialista en gas\n");
+    expect(gas.fuentes).not.toContain("estudio: est-1");
+  });
+
+  it("retirar todos deja los contextos sin el bloque; sin nada aprobado antes, sigue pidiendo un criterio", () => {
+    const plan = planAplicacion(estudio(), [], previos(), "ana", "t2");
+    expect(plan.criterios).toEqual([]);
+    expect(plan.roles.map((r) => [r.rol, r.criterios])).toEqual([["electrico", 0], ["sanitario", 0], ["gas", 0]]);
+    expect(plan.roles.every((r) => !r.markdown.includes("estudio:est-1"))).toBe(true);
+    expect(() => planAplicacion(estudio(), [], {}, "a", "t")).toThrow("al menos un criterio");
+  });
+
+  it("cada aplicación dice qué retiró respecto de la anterior del mismo proyecto", () => {
+    const apl = (id: string, proyecto_id: string, claves: string[], aprobado_en: string): Aplicacion => ({
+      id, estudio_id: "est-1", proyecto_id, aprobado_por: "ana", aprobado_en, roles: [],
+      criterios: claves.map((clave) => ({ clave, disciplina: "x", enunciado: "e", confianza: "alta", soporte_casos: 0, proyectos: 0 })),
+    });
+    const r = conRetirados([apl("a3", "p1", ["gas/0"], "3"), apl("a2", "p2", ["coordinador/0"], "2"), apl("a1", "p1", ["gas/0", "sanitaria/0"], "1")]);
+    expect(r.map((a) => [a.id, a.retirados])).toEqual([["a3", ["sanitaria/0"]], ["a2", []], ["a1", []]]);
   });
 });
