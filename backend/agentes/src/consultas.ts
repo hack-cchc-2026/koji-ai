@@ -31,10 +31,21 @@ export function consultar(x: PlanoExtraccion, q: z.infer<typeof consulta>): stri
   if (q.herramienta === "detect_choques") {
     if (entidades.length > 300 || entidades.some((e) => (e.partes?.length ?? 0) > 100))
       return "Zona demasiado amplia. No se evaluaron choques.";
-    return JSON.stringify(detectarChoques(entidades.map((e) => ({ ...e, b: e.b ?? null, g: e.g ?? "" })))).slice(
-      0,
-      3000,
-    );
+    const r = detectarChoques(entidades.map((e) => ({ ...e, b: e.b ?? null, g: e.g ?? "" })));
+    // Compacto: los grupos primero, para que el recorte a 3000 caracteres no los esconda.
+    const redondear = (n: number) => Math.round(n * 100) / 100;
+    return JSON.stringify({
+      revisados: { cuerpos: r.cuerpos, fierros: r.fierros, tuberias: r.tuberias, muros: r.muros },
+      grupos: r.grupos.map((g) => ({
+        nivel: g.nivel,
+        regla: g.regla,
+        capas: [g.a.capa, g.b.capa],
+        handles: [...g.a.handles, ...g.b.handles].slice(0, 6),
+        punto: g.punto.map(redondear),
+        ...(g.pasada && { pasada: g.pasada }),
+      })),
+      advertencias: r.advertencias,
+    }).slice(0, 3000);
   }
   return JSON.stringify({
     total: entidades.length,

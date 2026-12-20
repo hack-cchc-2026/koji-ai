@@ -234,7 +234,7 @@ describe("detect_choques", () => {
   test("revisa la última versión procesada y devuelve choques, no geometría", async () => {
     const { datos, texto } = await llamar("detect_choques", { documento: "d-plano" });
     expect(datos.version).toBe(2);
-    expect(datos.revisados).toEqual({ cuerpos: 0, fierros: 0, tuberias: 0 });
+    expect(datos.revisados).toEqual({ cuerpos: 0, fierros: 0, tuberias: 0, muros: 200 });
     expect(datos.choques).toBe(0);
     expect(datos.resumen).toEqual({ grave: 0, medio: 0, agudo: 0 });
     expect(datos.grupos).toEqual({ total: 0, truncado: false, items: [] });

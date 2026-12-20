@@ -96,7 +96,7 @@ export function validarJson<T>(texto: string, esquema: z.ZodType<T>): { ok: true
   return { ok: false, error: r.error.issues.slice(0, 5).map((i) => `${i.path.join(".") || "(raíz)"}: ${i.message}`).join("; ") };
 }
 
-function instruccionJson(esquema: z.ZodType): string {
+export function instruccionJson(esquema: z.ZodType): string {
   return (
     `Responde SOLO con un objeto JSON válido, sin texto antes ni después, que cumpla este JSON Schema: ` +
     `${JSON.stringify(z.toJSONSchema(esquema, { unrepresentable: "any" }))}. Si un dato no aparece, usa null. No inventes.`
