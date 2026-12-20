@@ -4,10 +4,13 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
 import { NOMBRE, consultarModelo, revisarPlanoCAD } from "@/api/agentes";
-import type { Autor, Observacion, Postura, Revision } from "@/api/agentes-tipos";
+import type { Autor, Observacion, Postura, Revision, Rol } from "@/api/agentes-tipos";
 import { useBusquedaNormas } from "@/hooks/use-archivos";
 import { articuloCitado } from "@/lib/cad";
+import { numero } from "@/lib/formato";
 import { cx } from "@/components/ui";
+import { movimientoReducido } from "@/lib/movimiento";
+import { CicloObs } from "./ciclo";
 import { ResumenDecision, textoDecision } from "./decision";
 import { COLOR, SEVERIDAD } from "./estado";
 import { POSTURA } from "./mesa-revision";
@@ -19,13 +22,20 @@ export function Punto({ autor, className }: { autor: Autor; className?: string }
   return <span className={cx("inline-block size-2 shrink-0", COLOR[autor], className)} aria-hidden />;
 }
 
-export function TarjetaObservacion({ rev, o, activa, t, linea, alElegir, pid, alDecidir, alVerDecision, alConsultar }: {
+/**
+ * Una observación en la lista junto al plano, que es la lista principal. Plegada: quién, gravedad,
+ * título y su paso del ciclo. Elegida (una a la vez, la misma que el pin del plano): se abre con el
+ * detalle, la norma, la discusión y su traza.
+ */
+export function TarjetaObservacion({ rev, o, activa, t, linea, alElegir, pid, alDecidir, alConsultar, plano, alIr }: {
   rev: Revision; o: Observacion; activa: boolean; t: number; linea: Linea; alElegir: () => void; pid: string;
-  /** Abre el formulario de decisión de esta observación y lo lleva a la vista. */
-  alDecidir: () => void;
-  /** Lleva a la traza de la observación, con su decisión. */
-  alVerDecision: () => void;
+  /** Abre el panel de decisión de esta observación; recibe el botón que lo abrió (vuelve ahí el foco). */
+  alDecidir: (desde: HTMLElement) => void;
   alConsultar?: (r:Revision)=>void;
+  /** Plano y versión revisados, para la traza. */
+  plano: string;
+  /** Lleva la reproducción a un instante (pasos de la traza). */
+  alIr: (t: number) => void;
 }) {
   const [consultando,setConsultando]=useState(false);
   const [aviso,setAviso]=useState("");
@@ -42,61 +52,69 @@ export function TarjetaObservacion({ rev, o, activa, t, linea, alElegir, pid, al
   }
   const fila = useRef<HTMLLIElement>(null);
   useEffect(() => {
-    // Desplaza solo la lista que la contiene, nunca la página: si la observación se eligió desde el
-    // visor 3D, el modelo debe quedar a la vista.
+    // Al abrirse, la lista (nunca la página) se desplaza para dejar su cabecera arriba si no se ve
+    // entera. Si la observación se eligió desde el visor 3D, el modelo debe quedar a la vista.
     const li = fila.current;
     if (!activa || !li) return;
     let caja = li.parentElement;
     while (caja && !/(auto|scroll)/.test(getComputedStyle(caja).overflowY)) caja = caja.parentElement;
     if (!caja || caja === document.documentElement || caja === document.body) return;
     const r = li.getBoundingClientRect(), c = caja.getBoundingClientRect();
-    if (r.top < c.top) caja.scrollBy({ top: r.top - c.top, behavior: "smooth" });
-    else if (r.bottom > c.bottom) caja.scrollBy({ top: r.bottom - c.bottom, behavior: "smooth" });
+    if (r.top < c.top || r.bottom > c.bottom) caja.scrollBy({ top: r.top - c.top, behavior: movimientoReducido() ? "auto" : "smooth" });
   }, [activa]);
   // En la reproducción, una respuesta aparece cuando llega su mensaje.
   const respuestas = o.categoria3d ? o.respuestas : o.respuestas.filter((x) => linea.pasos.some((p) => p.m.tipo === "respuesta" && p.obs?.id === o.id && p.m.de === x.rol && p.t <= t));
   return (
-    <li ref={fila} className={cx("space-y-1.5 border-l-2 px-4 py-3", activa ? "border-acento bg-acento-fondo" : "border-transparent hover:bg-superficie-2")}>
-      <button type="button" onClick={alElegir} aria-pressed={activa} className="block w-full space-y-1.5 text-left focus-visible:outline-1 focus-visible:outline-acento">
+    <li ref={fila} id={`obs-${o.id}`} className={cx("border-l-2", activa ? "border-acento bg-acento-fondo" : "border-transparent hover:bg-superficie-2")}>
+      <button type="button" onClick={alElegir} aria-expanded={activa} aria-controls={`obs-detalle-${o.id}`}
+        className="block w-full space-y-1.5 px-4 pb-2 pt-3 text-left focus-visible:-outline-offset-2">
         <span className="flex flex-wrap items-center gap-2">
           <Punto autor={o.rol} />
           <span className="font-mono text-meta text-texto-3">{o.id}</span>
           <span className={cx("px-1.5 py-0.5 font-mono text-rotulo font-medium uppercase ring-1 ring-inset", SEVERIDAD[o.severidad])}>{o.severidad}</span>
           {o.ubicacion?.recinto && <span className="text-meta text-texto-2">{o.ubicacion.recinto}</span>}
+          <svg viewBox="0 0 10 10" className={cx("ml-auto size-2.5 shrink-0 text-texto-3 transition-transform duration-(--dur-corto) motion-reduce:transition-none", !activa && "-rotate-90")} fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden><path d="m2 3.5 3 3 3-3" /></svg>
         </span>
         <span className="block text-cuerpo font-semibold text-texto">{o.titulo}</span>
       </button>
-      <p className="max-w-prose text-cuerpo text-texto-2">{o.detalle}</p>
-      {o.norma && <p className="text-meta text-texto-2">Norma: <NormaCitada pid={pid} norma={o.norma} /></p>}
-      {!o.categoria3d && o.respuestas.length === 0 && t >= linea.dur - 0.01 && <SinContraste />}
-      {o.categoria3d && activa && !o.decision && alConsultar && <div className="space-y-1 text-meta">
-        <button type="button" className="block font-medium text-acento hover:underline" disabled={consultando} onClick={()=>consultar(true)}>Revisar CAD y recalcular</button>
-        {o.respuestas.length<2 && <button type="button" className="font-medium text-acento hover:underline" disabled={consultando} onClick={()=>consultar()}>
-          {consultando?"Consultando…":"Consultar a arquitectura y sanitaria"}
-        </button>}
-        <p>La revisión CAD se hace sin consumir tokens. Solo la consulta a especialistas usa el presupuesto de agentes.</p>
-        {aviso && <p role="status">{aviso}</p>}
-      </div>}
-      {respuestas.length > 0 && (
-        <ul className="mt-1 space-y-1 border-l border-borde-fuerte pl-3">
-          {respuestas.map((r, i) => (
-            <li key={i} className="text-meta text-texto-2">
-              <Punto autor={r.rol} className="mr-1.5" />
-              <span className="font-medium text-texto">{NOMBRE[r.rol]}</span>{" "}
-              <span className={cx("font-medium", r.postura === "objeta" ? "text-peligro" : r.postura === "interferencia" ? "text-aviso" : "text-ok")}>
-                {POSTURA[r.postura]}
-              </span>
-              : {r.texto}
-            </li>
-          ))}
-        </ul>
+      {activa && (
+        <div id={`obs-detalle-${o.id}`} className="space-y-4 px-4 pb-1">
+          <div className="space-y-2">
+            <p className="max-w-prose text-cuerpo text-texto-2">{o.detalle}</p>
+            {o.norma && <p className="text-meta text-texto-2">Norma: <NormaCitada pid={pid} norma={o.norma} /></p>}
+            {!o.categoria3d && o.respuestas.length === 0 && t >= linea.dur - 0.01 && <SinContraste />}
+          </div>
+          {o.categoria3d && !o.decision && alConsultar && <div className="space-y-1 text-meta">
+            <button type="button" className="block font-medium text-acento hover:underline" disabled={consultando} onClick={()=>consultar(true)}>Revisar CAD y recalcular</button>
+            {o.respuestas.length<2 && <button type="button" className="font-medium text-acento hover:underline" disabled={consultando} onClick={()=>consultar()}>
+              {consultando?"Consultando…":"Consultar a arquitectura y sanitaria"}
+            </button>}
+            <p>La revisión CAD se hace sin consumir tokens. Solo la consulta a especialistas usa el presupuesto de agentes.</p>
+            {aviso && <p role="status">{aviso}</p>}
+          </div>}
+          {respuestas.length > 0 && (
+            <ul className="space-y-1.5 border-l border-borde-fuerte pl-3">
+              {respuestas.map((r, i) => (
+                <li key={i} className="text-meta text-texto-2">
+                  <Punto autor={r.rol} className="mr-1.5" />
+                  <span className="font-medium text-texto">{NOMBRE[r.rol]}</span>{" "}
+                  <span className={cx("font-medium", r.postura === "objeta" ? "text-peligro" : r.postura === "interferencia" ? "text-aviso" : "text-ok")}>
+                    {POSTURA[r.postura]}
+                  </span>
+                  : {r.texto}
+                </li>
+              ))}
+            </ul>
+          )}
+          <Traza rev={rev} o={o} linea={linea} t={t} plano={plano} alIr={alIr} pid={pid} compacta />
+          {o.decision && <ResumenDecision rev={rev} o={o} />}
+        </div>
       )}
-      <div className="flex items-start justify-between gap-3 pt-1">
-        <ResumenDecision rev={rev} o={o} />
-        <span className="flex shrink-0 items-center gap-3 text-meta">
-          {o.decision && <button type="button" onClick={alVerDecision} className="text-texto-2 hover:text-texto hover:underline">Ver traza</button>}
-          <button type="button" onClick={alDecidir} className="font-medium text-acento hover:underline">{o.decision ? "Editar" : "Decidir"}</button>
-        </span>
+      <div className="flex items-center justify-between gap-3 px-4 pb-3 pt-2">
+        <CicloObs o={o} />
+        <button type="button" onClick={(e) => alDecidir(e.currentTarget)} className="shrink-0 text-meta font-medium text-acento hover:underline">
+          {o.decision ? "Editar decisión" : "Decidir"}
+        </button>
       </div>
     </li>
   );
@@ -160,5 +178,75 @@ export function NormaCitada({ pid, norma }: { pid: string; norma: string }) {
         </span>
       )}
     </span>
+  );
+}
+
+/**
+ * La cadena de una observación, para que quien coordina compruebe que quedó bien hecha:
+ * qué se leyó, contra qué norma, quién la levantó, quién respondió, qué decidió el coordinador
+ * y qué decidió una persona. Cada paso lleva a su momento en la reproducción.
+ */
+export function Traza({ rev, o, linea, t, plano, alIr, pid, compacta = false }: {
+  rev: Revision; o: Observacion; linea: Linea; t: number; plano: string; alIr: (t: number) => void; pid: string;
+  /** En la lista lateral (columna angosta): dos columnas en vez de seis. */
+  compacta?: boolean;
+}) {
+  const pasoObs = linea.pasos.find((p) => p.m.tipo === "observacion" && p.obs?.id === o.id);
+  const pasosResp = linea.pasos.filter((p) => p.m.tipo === "respuesta" && p.obs?.id === o.id);
+  const pasoResumen = linea.pasos.find((p) => p.m.tipo === "resumen");
+  const enResumen = !!pasoResumen && (pasoResumen.m.texto.includes(o.id) || pasoResumen.m.texto.toLowerCase().includes(o.titulo.toLowerCase().split(" ").slice(0, 3).join(" ")));
+  const xy = o.ubicacion && o.ubicacion.x != null && o.ubicacion.y != null ? `x ${numero(o.ubicacion.x, 2)} · y ${numero(o.ubicacion.y, 2)}` : null;
+
+  const pasos: { rotulo: string; texto: React.ReactNode; detalle?: React.ReactNode; t?: number; estado: "ok" | "pendiente" | "falta" }[] = [
+    { rotulo: "1 · Leyó", texto: plano, detalle: [o.ubicacion?.recinto, xy].filter(Boolean).join(" · ") || "sin ubicación en el plano", estado: o.ubicacion ? "ok" : "falta" },
+    { rotulo: "2 · Norma", texto: o.norma ? <NormaCitada pid={pid} norma={o.norma} /> : "Sin norma citada", detalle: o.norma ? "clic para ver el párrafo exacto" : "conviene pedir la fuente", estado: o.norma ? "ok" : "falta" },
+    { rotulo: "3 · Observó", texto: NOMBRE[o.rol], detalle: pasoObs ? `ronda ${pasoObs.ronda}` : undefined, t: pasoObs?.t, estado: pasoObs && pasoObs.t <= t ? "ok" : "pendiente" },
+    {
+      rotulo: "4 · Respondieron",
+      texto: pasosResp.length === 0 ? "Nadie" : `${pasosResp.length} ${pasosResp.length === 1 ? "especialista" : "especialistas"}`,
+      detalle: pasosResp.length === 0 ? "sin contraste de otra especialidad" : (
+        <span className="flex flex-wrap gap-x-2">
+          {pasosResp.map((p, i) => (
+            <span key={i} className="flex items-center gap-1"><span className={cx("size-2", p.postura && TINTA_POSTURA[p.postura])} />{NOMBRE[p.m.de as Rol]}</span>
+          ))}
+        </span>
+      ),
+      t: pasosResp[0]?.t,
+      estado: pasosResp.length === 0 ? "falta" : pasosResp.every((p) => p.t <= t) ? "ok" : "pendiente",
+    },
+    {
+      rotulo: "5 · Orquestador",
+      texto: enResumen ? "La incluyó en la conclusión" : "Consolidó",
+      t: pasoResumen?.t,
+      estado: pasoResumen && pasoResumen.t <= t ? "ok" : "pendiente",
+    },
+    { rotulo: "6 · Coordinador", texto: o.decision ? "Decidió" : "Sin decisión", detalle: o.decision ? textoDecision(rev, o) ?? o.decision : "falta tu decisión", estado: o.decision ? "ok" : "pendiente" },
+  ];
+
+  return (
+    <ol className={cx("grid gap-px border border-borde bg-borde", compacta ? "grid-cols-2" : "sm:grid-cols-3 xl:grid-cols-6")} aria-label={`Traza de ${o.id}`}>
+      {pasos.map((p) => {
+        const contenido = (
+          <>
+            <span className="flex items-center justify-between gap-2">
+              <span className="rotulo">{p.rotulo}</span>
+              <span className={cx("size-1.5", p.estado === "ok" ? "bg-ok" : p.estado === "falta" ? "bg-aviso" : "bg-texto-3")} title={p.estado === "ok" ? "Hecho" : p.estado === "falta" ? "Falta o es débil" : "Aún no ocurre en la reproducción"} aria-hidden />
+            </span>
+            <span className={cx("min-w-0 break-words text-texto", compacta ? "text-meta font-medium" : "text-cuerpo")}>{p.texto}</span>
+            {p.detalle && <span className="min-w-0 break-words text-meta text-texto-2">{p.detalle}</span>}
+            {p.t != null && <span className="mt-auto pt-1 text-meta text-acento group-hover:underline">Ver ese momento</span>}
+          </>
+        );
+        return (
+          <li key={p.rotulo} className="flex bg-superficie">
+            {p.t != null ? (
+              <button type="button" onClick={() => alIr(p.t! + 0.3)} className="group flex w-full flex-col items-start gap-1 p-3 text-left hover:bg-acento-fondo">{contenido}</button>
+            ) : (
+              <div className="flex w-full flex-col gap-1 p-3">{contenido}</div>
+            )}
+          </li>
+        );
+      })}
+    </ol>
   );
 }
