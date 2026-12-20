@@ -1,19 +1,31 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import { useProyectos } from "@/hooks/use-archivos";
 import { hace } from "@/lib/formato";
-import { boton, EstadoVacio, FilasEsqueleto, MensajeError, Tarjeta } from "@/components/ui";
+import { filtrarProyectos, type OrdenProyectos } from "@/lib/proyectos";
+import { boton, campo, cx, EstadoVacio, FilasEsqueleto, MensajeError, Tarjeta } from "@/components/ui";
 import { ConfirmarBorrado, FormularioProyecto, MenuProyecto } from "./formularios-proyecto";
 import { Migas } from "./migas";
+
+const PRIMEROS = 24;
+const MIN_BUSCADOR = 6;
 
 export function ListaProyectos() {
   const { data, error, isLoading } = useProyectos();
   const [creando, setCreando] = useState(false);
   const [editando, setEditando] = useState<string | null>(null);
   const [borrando, setBorrando] = useState<string | null>(null);
+  const [texto, setTexto] = useState("");
+  const [orden, setOrden] = useState<OrdenProyectos>("recientes");
+  const [todos, setTodos] = useState(false);
+
+  // El buscador solo aparece con más de 6 proyectos; con menos, se ven todos de un vistazo.
+  const conBuscador = (data?.length ?? 0) > MIN_BUSCADOR;
+  const filtrados = useMemo(() => filtrarProyectos(data ?? [], conBuscador ? texto : "", orden), [data, texto, orden, conBuscador]);
+  const visibles = todos ? filtrados : filtrados.slice(0, PRIMEROS);
 
   return (
     <div className="space-y-6">
@@ -34,6 +46,26 @@ export function ListaProyectos() {
 
       {creando && <FormularioProyecto alCerrar={() => setCreando(false)} />}
 
+      {data && data.length > 1 && (
+        <div className="flex flex-wrap items-center gap-3" role="search" aria-label="Buscar y ordenar proyectos">
+          {conBuscador && (
+            <input type="search" value={texto} onChange={(e) => setTexto(e.target.value)} aria-label="Buscar proyectos"
+              placeholder="Buscar por nombre o descripción" className={cx(campo, "min-w-0 max-w-sm flex-1")} />
+          )}
+          <div className="ml-auto flex items-center gap-2">
+            <span className="rotulo" id="orden-proyectos">Orden</span>
+            <div className="flex border border-borde-fuerte" role="radiogroup" aria-labelledby="orden-proyectos">
+              {(["recientes", "nombre"] as const).map((o) => (
+                <button key={o} type="button" role="radio" aria-checked={orden === o} onClick={() => setOrden(o)}
+                  className={cx("px-3 py-1.5 text-meta", orden === o ? "bg-superficie-2 text-texto" : "text-texto-2 hover:text-texto")}>
+                  {o === "recientes" ? "Recientes" : "Nombre"}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
       <Tarjeta>
         {isLoading && <FilasEsqueleto filas={3} />}
         {error && <MensajeError error={error} className="m-4" />}
@@ -42,9 +74,14 @@ export function ListaProyectos() {
             Crea el primero con “Nuevo proyecto” y luego arrastra ahí tus planos y normas.
           </EstadoVacio>
         )}
-        {data && data.length > 0 && (
+        {data && data.length > 0 && filtrados.length === 0 && (
+          <p className="px-4 py-8 text-center text-cuerpo text-texto-2" role="status">
+            No hay proyectos que coincidan con «{texto.trim()}».
+          </p>
+        )}
+        {data && filtrados.length > 0 && (
           <ul className="divide-y divide-borde">
-            {data.map((p) => (
+            {visibles.map((p) => (
               <li key={p.id} className="relative">
                 {editando === p.id ? (
                   <FormularioProyecto proyecto={p} alCerrar={() => setEditando(null)} enLinea />
@@ -81,6 +118,13 @@ export function ListaProyectos() {
               </li>
             ))}
           </ul>
+        )}
+        {!todos && filtrados.length > PRIMEROS && (
+          <div className="border-t border-borde px-4 py-3">
+            <button type="button" className={boton.secundario} onClick={() => setTodos(true)}>
+              Mostrar todos ({filtrados.length})
+            </button>
+          </div>
         )}
       </Tarjeta>
     </div>
