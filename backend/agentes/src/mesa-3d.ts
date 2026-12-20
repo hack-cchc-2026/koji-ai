@@ -1,3 +1,4 @@
+import { comprobarPaso } from "./paso-muro";
 import { categoria, paraMesa, prioritario, type controlInterno } from "../../../frontend/web/src/lib/control-3d";
 import type { Observacion, Revision } from "./tipos";
 import type { Resultado } from "../../../frontend/web/src/lib/clasificar-3d";
@@ -41,7 +42,8 @@ export function revisionGeometrica(
       detalle: [
         abiertos[i].soloPlanta
           ? "Solo proyección en planta."
-          : "Solape del modelo de " + abiertos[i].mm.toFixed(1) + " mm.",
+          : "Profundidad de separación de los sólidos de " + abiertos[i].mm.toFixed(1) + " mm.",
+        comprobarPaso(a,b),
         motivo,
         a.doc.rol + " · " + a.h + " · nivel " + (a.nivel + 1) + ". " + a.criterio,
         b.doc.rol + " · " + b.h + " · nivel " + (b.nivel + 1) + ". " + b.criterio,

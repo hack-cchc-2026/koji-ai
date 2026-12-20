@@ -11,6 +11,8 @@
 // GET  /api/agentes/revisiones/:rid/revision.ifc           resultado en IFC4
 // POST /api/agentes/revisiones/:rid/decisiones             {observacion, decision, motivo, cede?, restriccion?, reemplaza?}
 //      el coordinador decide sobre una observación: queda en la tabla decisiones y marcada en la revisión
+// GET  /api/agentes/revisiones/:rid/decisiones             decisión vigente de cada observación decidida:
+//      [{observacion, id, decision, motivo, cede?, restriccion?, decidido_por, decidido_en}]
 // GET  /api/agentes/estudios                               estudios de proyectos de empresa (los escribe el MCP)
 // GET  /api/agentes/estudios/:eid                          un estudio: bitácora, casos, métricas, resultado y aplicaciones
 // POST /api/agentes/estudios/:eid/aplicaciones             {proyecto, criterios: ["sanitaria/0", ...]} una persona
@@ -21,12 +23,13 @@ import { transformar } from "./coordinacion";
 import { LIMITES, ROLES } from "./config";
 import { ErrorAplicacion, guardarAplicacion, listarAplicaciones, planAplicacion } from "./aplicaciones";
 import { generarContexto, guardarContexto, leerContexto, listarContextos } from "./contextos";
-import { DISCIPLINA_DE_ROL, decisionDesdeObservacion, ErrorDecision, RegistroDecisiones, type CuerpoDecision } from "./decisiones";
+import { DISCIPLINA_DE_ROL, decisionDesdeObservacion, decisionesDeRevision, type DecisionLeida, ErrorDecision, RegistroDecisiones, type CuerpoDecision } from "./decisiones";
 import { RegistroEstudios } from "../../mcp/src/estudios";
 import { controlInterno } from "../../../frontend/web/src/lib/control-3d";
 import { leerControlCAD, leerExtraccion, leerProyecto, leerVersion, planoParaRol } from "./expediente";
 import { proyectoIfc } from "./proyecto-ifc";
 import { analizarSolidos, revisarPatrones } from "./patrones-3d";
+import { generar,proponer } from "./desvio";
 import { lecturaModelo } from "./relectura-cad";
 import { revisionGeometrica } from "./mesa-3d";
 import { disciplinas, modelo3d, type Documento3d } from "./modelo-3d";
@@ -124,7 +127,7 @@ async function manejar(req: Request, env: Env): Promise<Response> {
         return {id,nombre,datos:datos && Array.isArray(datos.grupos)?datos:undefined};
       }));
       const control=controlInterno(piezas,resultados,fuentes);
-      const rev = revisionGeometrica(id, usuario, { docs: seleccion, altura: altura ? Number(altura) : undefined, anclas: Object.fromEntries(anclas) }, unidad, resultados, control);
+      const rev = revisionGeometrica(id, usuario, { contornosEstructurales: true, docs: seleccion, altura: altura ? Number(altura) : undefined, anclas: Object.fromEntries(anclas) }, unidad, resultados, control);
       await (await orquestador(env, rev.id)).registrarModelo(rev);
       await env.DB.prepare("INSERT INTO revisiones (id, proyecto_id, version_id, plano, estado, creado_por, creado_en, terminado_en, n_observaciones, tokens) VALUES (?, ?, ?, ?, 'terminada', ?, ?, ?, ?, 0)")
         .bind(rev.id, id, rev.version_id, rev.plano, usuario, rev.iniciado_en, rev.terminado_en, rev.observaciones.length).run();
@@ -243,6 +246,12 @@ async function manejar(req: Request, env: Env): Promise<Response> {
       if(typeof resultado==="string") throw new ErrorHttp(409,resultado);
       return json(resultado);
     }
+    if (m === "GET" && b === "decisiones" && !c) {
+      const rev = await orq.ver();
+      if (!rev.observaciones.some((o) => o.decision)) return json([]);
+      const todas = await new RegistroDecisiones(env.DB).listar({ proyecto: rev.proyecto_id, incluir_reemplazadas: true });
+      return json(decisionesDeRevision(rev.observaciones, todas as unknown as DecisionLeida[]));
+    }
     if (m === "POST" && b === "decisiones") {
       const c = await cuerpo<Partial<CuerpoDecision>>(req);
       const texto = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
@@ -269,12 +278,30 @@ async function manejar(req: Request, env: Env): Promise<Response> {
       const revision = await orq.marcarDecision(observacion, registrada.id as string, decision);
       return json({ decision: registrada, revision }, 201);
     }
+    if(!c && ((m==="POST" && (b==="proponer-desvio"||b==="aprobar-desvio"))||(m==="GET" && b==="desvio.ifc"))){
+      if(!usuario)throw new ErrorHttp(401,"Inicia sesión para gestionar el desvío.")
+      const rev=await orq.ver()
+      const datos=m==="POST"?await cuerpo<{observacion?:string;id?:string;permitirReubicacion?:boolean;confirmarExtremos?:boolean}>(req):rev.desvio
+      if(!datos || typeof datos.observacion!=="string")throw new ErrorHttp(409,"Falta el hallazgo o la aprobación.")
+      const cache=new Map<string,ReturnType<typeof leerExtraccion>>()
+      const leer=(vid:string)=>{if(!cache.has(vid))cache.set(vid,leerExtraccion(env.FILES,vid));return cache.get(vid)!}
+      const propuesta=await proponer(rev,datos.observacion,leer,m==="GET"?!!rev.desvio?.reubicado:("permitirReubicacion" in datos && datos.permitirReubicacion===true))
+      if(b==="proponer-desvio")return json(propuesta)
+      if(datos.id!==propuesta.id)throw new ErrorHttp(409,"La geometría cambió. Solicita otra propuesta.")
+      if(b==="aprobar-desvio"){
+        if(propuesta.libres && !("confirmarExtremos" in datos && datos.confirmarExtremos===true))throw new ErrorHttp(409,"Confirma la función de los extremos antes de aprobar.")
+        const resultado=await orq.aprobarDesvio(propuesta,usuario,JSON.stringify(rev))
+        if(typeof resultado==="string")throw new ErrorHttp(409,resultado)
+        return json(resultado)
+      }
+      return respuestaIfc(generar(rev,leer,false,propuesta.ruta),"Muzubi-desvio-"+rev.id+".ifc",false)
+    }
     if (m === "GET" && b === "revision.ifc") {
       const rev = await orq.ver();
       if (rev.modelo3d) {
         const { docs, altura, anclas } = rev.modelo3d;
         const proyecto = await leerProyecto(env.FILES, rev.proyecto_id);
-        const partes = modelo3d(rev.proyecto_id, proyecto.nombre, docs, lecturaModelo(vid=>leerExtraccion(env.FILES,vid),rev.modelo3d),rev.unidad_ifc,altura,new Map(Object.entries(anclas)));
+        const partes = modelo3d(rev.proyecto_id, proyecto.nombre, docs, lecturaModelo(vid=>leerExtraccion(env.FILES,vid),rev.modelo3d),rev.unidad_ifc,altura,new Map(Object.entries(anclas)),false,rev.modelo3d.contornosEstructurales === true);
         return respuestaIfc(partes, "koji-"+rev.id+".ifc", false);
       }
       const [x, proyecto] = await Promise.all([leerExtraccion(env.FILES, rev.version_id), leerProyecto(env.FILES, rev.proyecto_id)]);

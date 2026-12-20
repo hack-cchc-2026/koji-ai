@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aplicarSugerencias, decisionDesdeObservacion, decisionesMd, type Decision } from "../src/decisiones";
+import { aplicarSugerencias, decisionDesdeObservacion, decisionesDeRevision, decisionesMd, type Decision, type DecisionLeida } from "../src/decisiones";
 import { obs } from "./fixtures";
 
 const dec = (d: Partial<Decision> & Pick<Decision, "id">): Decision => ({
@@ -69,5 +69,33 @@ describe("aplicarSugerencias", () => {
 
   it("una disciplina inventada queda como null", () => {
     expect(aplicarSugerencias([obs({ id: "ele-1", rol: "electrico" })], [sug("ele-1", "plomería")])[0].sugerencia?.cede).toBeNull();
+  });
+});
+
+describe("decisionesDeRevision", () => {
+  const leida = (id: string, extra: Partial<DecisionLeida> = {}): DecisionLeida => ({
+    id, decision: `Queda ${id}`, motivo: "Porque sí", decidido_por: "ana.perez@obra.cl", decidido_en: "2026-12-19T10:00:00Z", ...extra,
+  });
+
+  it("devuelve la decisión marcada en cada observación, con autor, fecha, motivo y quién cede", () => {
+    const r = decisionesDeRevision(
+      [{ id: "san-1", decision: "dec-1" }, { id: "ele-1", decision: null }],
+      [leida("dec-1", { cede: "electrica" }), leida("dec-9")],
+    );
+    expect(r).toEqual([{
+      observacion: "san-1", id: "dec-1", decision: "Queda dec-1", motivo: "Porque sí",
+      decidido_por: "ana.perez@obra.cl", decidido_en: "2026-12-19T10:00:00Z", cede: "electrica",
+    }]);
+  });
+
+  it("si la reemplazaron, vale la última de la cadena", () => {
+    const r = decisionesDeRevision([{ id: "san-1", decision: "dec-1" }], [
+      leida("dec-1", { reemplazada_por: "dec-2" }), leida("dec-2", { reemplazada_por: "dec-3" }), leida("dec-3", { motivo: "Cambió" }),
+    ]);
+    expect(r.map((d) => [d.id, d.motivo])).toEqual([["dec-3", "Cambió"]]);
+  });
+
+  it("omite observaciones cuya decisión no está en el registro", () => {
+    expect(decisionesDeRevision([{ id: "san-1", decision: "cesion-electrico-gas" }], [])).toEqual([]);
   });
 });

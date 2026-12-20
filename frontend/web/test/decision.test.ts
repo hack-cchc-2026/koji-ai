@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { Mensaje, Observacion, Revision } from "@/api/agentes-tipos";
-import { textoDecision } from "@/components/agentes/decision";
+import { datosDecision, nombreDecisor, pieDecision, textoDecision } from "@/components/agentes/decision";
 
 const nota = (texto: string, n: number): Mensaje => ({ n, t: "2026-12-19T10:00:00Z", de: "orquestador", para: "todos", tipo: "nota", texto, ref: null });
 const obs = (decision: string | null): Observacion => ({
@@ -84,5 +84,31 @@ describe("asistencia", () => {
   test("hay discrepancia si alguien objeta o marca interferencia", () => {
     expect(hayDiscrepancia(base)).toBe(false);
     expect(hayDiscrepancia({ ...base, respuestas: [{ rol: "gas", postura: "objeta", texto: "No" }] })).toBe(true);
+  });
+});
+
+describe("decisión registrada", () => {
+  test("el nombre sale del correo sin mostrarlo", () => {
+    expect(nombreDecisor("ana.perez@obra.cl")).toBe("Ana Perez");
+    expect(nombreDecisor("jgomez2@obra.cl")).toBe("Jgomez");
+    expect(nombreDecisor("local")).toBe("el coordinador");
+    expect(nombreDecisor(undefined)).toBe("el coordinador");
+  });
+
+  test("con el registro del servidor: texto, autor, fecha, quién cede y motivo", () => {
+    const d = datosDecision(rev([]), obs("dec-1"), { decision: "Se mueve el tablero", decidido_por: "ana.perez@obra.cl", decidido_en: "2026-12-19T13:00:00Z", cede: "electrica", motivo: "No topa" })!;
+    expect(d.texto).toBe("Se mueve el tablero");
+    expect(d.motivo).toBe("No topa");
+    const pie = pieDecision(d);
+    expect(pie).toStartWith("Decidió Ana Perez, ");
+    expect(pie).toContain("2026");
+    expect(pie).toEndWith("Cede Eléctrica.");
+    expect(pie).not.toContain("@");
+  });
+
+  test("sin registro ni nota, nunca muestra el id crudo", () => {
+    const d = datosDecision(rev([]), obs("cesion-electrico-gas"))!;
+    expect(d.texto).toBeNull();
+    expect(pieDecision(d)).toBe("Decidió el coordinador.");
   });
 });

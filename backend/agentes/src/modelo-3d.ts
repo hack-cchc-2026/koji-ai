@@ -1,3 +1,4 @@
+import { ejeRectangular } from "./paso-muro";
 import { redAgua, redDesague, capaArtefactos } from "./capas-sanitarias";
 import { alturaNpt, pisos } from "./losas-3d";
 import { leerArtefactos, registrarContorno } from "./terminales-3d";
@@ -10,7 +11,16 @@ import type { PlanoExtraccion } from "./tipos";
 export const disciplinas = ["arquitectura", "estructura", "agua", "alcantarillado"] as const;
 export type Disciplina = (typeof disciplinas)[number];
 export type Documento3d = { id: string; nombre: string; rol: Disciplina };
-export type Tramo = { doc: Documento3d; capa: string; h: string; x: number; y: number; u: number; v: number };
+export type Tramo = {
+  anchoCAD?: number;
+  doc: Documento3d;
+  capa: string;
+  h: string;
+  x: number;
+  y: number;
+  u: number;
+  v: number;
+};
 import { contornos, recoger, type Planta } from "./evidencia-3d";
 const muro = /muro|wall|tabiq|partition/i;
 
@@ -57,6 +67,8 @@ export async function* modelo3d(
   altura?: number,
   anclas = new Map<string, number[]>(),
   geometria = false,
+  contornosEstructurales = true,
+  ruta?: import("./ruta-agua").Ruta,
 ) {
   if (
     docs.length !== 4 ||
@@ -88,7 +100,8 @@ export async function* modelo3d(
       }
       if (!ajustes.length || ajustes.length > 12)
         throw new ErrorPlanoIfc("Sin ajuste inequívoco para " + doc.nombre + ". Revisa los puntos comunes.");
-      const tipos = new Map(b.x.entidades.map((e) => [e.h, e.t]));
+      const originales = new Map(b.x.entidades.map((e) => [e.h, e]));
+
       for (const r of ajustes) {
         const par = federar({ unidad_ifc: seleccion.unidad, puntos }, a, b, r ? [r] : undefined);
         const elementos = par.x.entidades.filter((e) => {
@@ -144,14 +157,32 @@ export async function* modelo3d(
           if (
             (d.rol === "agua" || d.rol === "alcantarillado") &&
             g.cerrada &&
-            /^(LWPOLYLINE|POLYLINE(?:2D|3D)?)$/.test(tipos.get(e.h) ?? "")
+            /^(LWPOLYLINE|POLYLINE(?:2D|3D)?)$/.test(originales.get(e.h)?.t ?? "")
           )
             registrarContorno(planta, d, fuente.capa, e.h, g.p, f);
           if (!admite(d.rol, fuente.capa)) continue;
           // Los símbolos de válvulas, cotas y accesorios no son ejes de tubería.
-          if (!base && !/^(LINE|LWPOLYLINE|POLYLINE(?:2D|3D)?)$/.test(tipos.get(e.h) ?? "")) continue;
+          if (!base && !/^(LINE|LWPOLYLINE|POLYLINE(?:2D|3D)?)$/.test(originales.get(e.h)?.t ?? "")) continue;
           const tubo = d.rol === "agua" || d.rol === "alcantarillado";
           if (tubo && g.cerrada) continue;
+          const original = originales.get(e.h)?.geo;
+          if (
+            contornosEstructurales &&
+            d.rol === "estructura" &&
+            muro.test(fuente.capa) &&
+            !/beam|viga/i.test(fuente.capa) &&
+            g.cerrada &&
+            original?.k === "p" &&
+            original.cerrada
+          ) {
+            const eje = ejeRectangular(g.p.map((q, i) => (q - (i % 2 ? planta.y : planta.x)) * f));
+            if (eje) {
+              if (++total > 10000)
+                throw new ErrorPlanoIfc("Demasiados segmentos para el modelo 3D. Divide por sectores.");
+              planta.tramos.push({ ...eje, doc: d, capa: fuente.capa, h: e.h });
+              continue;
+            }
+          }
           for (let j = 2; j < g.p.length + (g.cerrada ? 2 : 0); j += 2) {
             const k = j % g.p.length;
             const t = {
@@ -210,5 +241,5 @@ export async function* modelo3d(
         plantas.push({ ...structuredClone(original), tipo: true, numero, numeroUnico: true });
     }
   }
-  yield* escribirSolidos(id, nombre, docs, plantas, alto, seleccion, perfiles, geometria);
+  yield* escribirSolidos(id, nombre, docs, plantas, alto, seleccion, perfiles, geometria, ruta);
 }

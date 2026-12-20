@@ -76,6 +76,48 @@ export function decisionesMd(decisiones: Decision[], rol?: Rol): string {
   return recortar(l.join("\n"));
 }
 
+/** Una fila de RegistroDecisiones.listar con lo que muestra la revisión (decidido_por es un correo, o "local"). */
+export interface DecisionLeida {
+  id: string;
+  decision: string;
+  motivo: string;
+  decidido_por: string;
+  decidido_en: string;
+  cede?: string;
+  restriccion?: string;
+  reemplazada_por?: string;
+}
+
+/** La decisión vigente de una observación de la revisión. */
+export interface DecisionDeObservacion {
+  observacion: string;
+  id: string;
+  decision: string;
+  motivo: string;
+  decidido_por: string;
+  decidido_en: string;
+  cede?: string;
+  restriccion?: string;
+}
+
+/**
+ * Las decisiones vigentes de las observaciones de una revisión. Cada observación guarda el id de la
+ * decisión que se marcó en ella; si después otra la reemplazó, vale la última de la cadena.
+ * `todas` son las del proyecto, con las reemplazadas (listar con incluir_reemplazadas).
+ */
+export function decisionesDeRevision(obs: Pick<Observacion, "id" | "decision">[], todas: DecisionLeida[]): DecisionDeObservacion[] {
+  const por = new Map(todas.map((d) => [d.id, d]));
+  const salida: DecisionDeObservacion[] = [];
+  for (const o of obs) {
+    let d = o.decision ? por.get(o.decision) : undefined;
+    for (let i = 0; d?.reemplazada_por && i < todas.length; i++) d = por.get(d.reemplazada_por) ?? d;
+    if (!d) continue;
+    const { id, decision, motivo, decidido_por, decidido_en, cede, restriccion } = d;
+    salida.push({ observacion: o.id, id, decision, motivo, decidido_por, decidido_en, ...(cede ? { cede } : {}), ...(restriccion ? { restriccion } : {}) });
+  }
+  return salida;
+}
+
 /** Lo que manda el coordinador al decidir sobre una observación. */
 export interface CuerpoDecision {
   observacion: string;
