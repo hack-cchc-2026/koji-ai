@@ -568,12 +568,12 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
         {/* La tabla reemplaza al plano y la lista en el mismo marco. El plano solo se esconde (no se
             desmonta): la reproducción, la mesa y el encuadre siguen donde estaban al volver. */}
         <div className={cx("space-y-3", vista === "tabla" && "hidden")}>
-      <div className="grid border border-borde bg-superficie lg:h-[max(520px,calc(100vh-300px))] lg:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="grid w-full min-w-0 max-w-full grid-cols-1 border border-borde bg-superficie lg:h-[max(520px,calc(100vh-300px))] lg:grid-cols-[minmax(0,1fr)_360px]">
         {/* La escena y, pegado bajo ella, el reproductor: se ven juntos. Si el panel es más alto que la
             ventana, el reproductor queda fijo al borde inferior mientras la escena está a la vista. */}
-        <div className="flex min-h-0 min-w-0 flex-col">
+        <div className="flex min-h-0 w-full min-w-0 max-w-full flex-col">
         {/* isolate: lo que flota sobre la escena nunca pasa por encima de la barra de navegación */}
-        <div ref={escena} className="lienzo relative isolate min-h-120 flex-1 overflow-hidden data-marcado:outline-2 data-marcado:-outline-offset-2 data-marcado:outline-acento lg:min-h-0">
+        <div ref={escena} className="lienzo relative isolate h-[60vh] min-h-105 w-full min-w-0 flex-1 overflow-hidden data-marcado:outline-2 data-marcado:-outline-offset-2 data-marcado:outline-acento lg:h-auto lg:min-h-0">
           {con3d && grande === "modelo" && (
             <div className="absolute inset-0">
               <VisorIfc key={enlaceIfc} url={enlaceIfc} plano={rev.plano} alto="h-full"
@@ -671,7 +671,7 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
         </div>
         </div>
 
-        <aside ref={lateral} className="flex min-h-0 flex-col border-t border-borde data-marcado:outline-2 data-marcado:-outline-offset-2 data-marcado:outline-acento lg:border-l lg:border-t-0" aria-label="Registro y observaciones">
+        <aside ref={lateral} className="flex min-h-0 min-w-0 flex-col border-t border-borde data-marcado:outline-2 data-marcado:-outline-offset-2 data-marcado:outline-acento lg:border-l lg:border-t-0" aria-label="Registro y observaciones">
           <div className="flex border-b border-borde" role="tablist">
             {(["hilo", "observaciones"] as const).map((v) => (
               <button key={v} type="button" role="tab" aria-selected={pestana === v} onClick={() => setPestana(v)}
