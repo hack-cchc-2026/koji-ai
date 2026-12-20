@@ -94,3 +94,21 @@ it("infiere el entrepiso, admite un valor manual y no toma cotas contradictorias
   textos[1].texto = "3º PISO NPT +6.00";
   expect(entrepiso(textos).altura).toBe(2.6);
 });
+
+it("agrupa con las mismas versiones y conserva los GUID de sólidos", async () => {
+  const q = parametros + manual;
+  const r = await descargar(q, "patrones-3d.json");
+  expect(r.respuesta.status).toBe(200);
+  const { resumen, pares, elementos } = JSON.parse(r.body);
+  const piezas = JSON.parse((await descargar(q, "solidos-3d.json")).body);
+  const ids = piezas.map((p: { guid: string }) => p.guid);
+  expect(elementos).toBe(ids.length);
+  expect(resumen.pares).toBe(pares.length);
+  for (const par of pares) {
+    expect(ids).toContain(par.a);
+    expect(ids).toContain(par.b);
+  }
+  const invalido = await descargar(q.replace("agua=c", "agua=externo"), "patrones-3d.json");
+  expect(invalido.respuesta.status).toBe(422);
+  expect(invalido.lecturas).toEqual([]);
+});

@@ -25,6 +25,7 @@ import { DISCIPLINA_DE_ROL, decisionDesdeObservacion, ErrorDecision, RegistroDec
 import { RegistroEstudios } from "../../mcp/src/estudios";
 import { leerExtraccion, leerProyecto, leerVersion, planoParaRol } from "./expediente";
 import { proyectoIfc } from "./proyecto-ifc";
+import { revisarPatrones } from "./patrones-3d";
 import { disciplinas, modelo3d, type Documento3d } from "./modelo-3d";
 import { ErrorPlanoIfc, generarIfc } from "./ifc";
 import type { Env, RevisionFila, Rol } from "./tipos";
@@ -74,9 +75,9 @@ async function manejar(req: Request, env: Env): Promise<Response> {
     return json(ROLES.map(rol => ({ rol, texto: planoParaRol(x, rol) })));
   }
 
-  if (a === "proyectos" && id && (b === "proyecto.ifc" || b === "modelo-3d.ifc" || b === "solidos-3d.json") && !c && m === "GET") {
+  if (a === "proyectos" && id && (b === "proyecto.ifc" || b === "modelo-3d.ifc" || b === "solidos-3d.json" || b === "patrones-3d.json") && !c && m === "GET") {
     const proyecto = await leerProyecto(env.FILES, id);
-    const geometria = b === "solidos-3d.json";
+    const geometria = b === "solidos-3d.json" || b === "patrones-3d.json";
     const es3d = b === "modelo-3d.ifc" || geometria;
     const principal = url.searchParams.get(es3d ? "arquitectura" : "principal");
     const unidad = url.searchParams.get("unidad") || undefined;
@@ -111,6 +112,7 @@ async function manejar(req: Request, env: Env): Promise<Response> {
     const partesIfc = es3d
       ? modelo3d(id, proyecto.nombre, seleccion, leer, unidad, altura ? Number(altura) : undefined, anclas, geometria)
       : proyectoIfc(id, proyecto.nombre, docs, leer, unidad, anclas);
+    if (b === "patrones-3d.json") return json({ proyecto: id, versiones: seleccion, ...await revisarPatrones(partesIfc) });
     const encoder = new TextEncoder();
     const primero = await partesIfc.next();
     return new Response(new ReadableStream<Uint8Array>({

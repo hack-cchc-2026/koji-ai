@@ -52,3 +52,11 @@ El detector lee solo la extracción estructural con la escala del registro de pl
 La nota estructural local con unidad tiene prioridad. Una medición repetida prevalece sobre las unidades supuestas. Solo se aplica a entrepisos y al cielo de la planta tipo cuando representa pisos consecutivos. No se propaga a la base ni a una cubierta aislada. El IFC registra EspesorMedidoEnCorte y el criterio conserva documento, capa, identificadores y coordenadas de las caras. Requiere vistas ortogonales a escala de modelo y capas identificables. Secciones giradas, detalles ampliados o varias zonas deben verificarse.
 
 Prueba local de cuatro DWG. Se midieron 140 mm en las dos losas de entrepiso. La base sigue en 150 mm estimados. El rótulo de fundación se mantiene separado. Se reabrió el IFC y se verificaron profundidades, 1.334 elementos y 1.031 conexiones. Se mantienen 35 conflictos probables, 180 falsos positivos probables y 465 pendientes. En los 102 solapes sensibles al espesor del entrepiso, el mínimo pasó de 25 a 15 mm.
+
+## Agrupación de interferencias por nivel
+
+GET /api/agentes/proyectos/:pid/patrones-3d.json acepta los mismos parámetros que solidos-3d.json. Reutiliza las funciones geométricas de frontend/web, por lo que deben instalarse también sus dependencias (make install). El límite de entrada es de 12 millones de caracteres de sólidos serializados.
+
+La respuesta incluye resumen, patrones y pares con GUID, handles y niveles desde cero. Solo agrupa cruces abiertos con igual regla, estado, solape y geometría local de ambas piezas en versiones coincidentes, redondeando al milímetro. Excluye cruces entre niveles y firmas ambiguas repetidas dentro de una planta. El identificador del patrón depende de la firma, incluidas las versiones. Cada par conserva su estado.
+
+Prueba local con arquitectura, estructura, agua y alcantarillado. De 913 pares, 500 abiertos dieron 38 grupos de dos y 424 individuales, para 462 casos de revisión. La interfaz sigue sin consumir esta ruta.
