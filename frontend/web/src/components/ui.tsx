@@ -7,7 +7,7 @@ export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Bool
 
 export const boton = {
   primario:
-    "inline-flex items-center justify-center gap-1.5 bg-texto px-3 py-1.5 text-cuerpo font-semibold text-sobre-claro hover:bg-texto-2 disabled:cursor-not-allowed disabled:opacity-50",
+    "inline-flex items-center justify-center gap-1.5 bg-texto px-3 py-1.5 text-cuerpo font-semibold text-sobre-claro hover:bg-texto-2 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100 transition-[scale,background-color] duration-(--dur-micro) ease-estandar",
   secundario:
     "inline-flex items-center justify-center gap-1.5 border border-borde-fuerte bg-transparent px-3 py-1.5 text-cuerpo font-medium text-texto hover:border-texto-3 hover:bg-superficie-2 disabled:cursor-not-allowed disabled:opacity-50",
   fantasma:
