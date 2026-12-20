@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import type { Observacion, Revision } from "@/api/agentes-tipos";
 import type { PlanoExtraccion } from "@/api/archivos-tipos";
 import { enCurso } from "@/api/agentes";
 import { numero } from "@/lib/formato";
 import { cx } from "@/components/ui";
+import { PrototipoV2 } from "./prototipo-v2";
 
 /**
  * El ciclo de una revisión de coordinación, como pasos de obra: Leyó → Midió → Discutieron →
@@ -34,6 +35,11 @@ export interface PasoCiclo {
   extra?: React.ReactNode;
   /** Solo en el paso 5: la versión del plano con la que Muzubi verificará las decisiones. */
   version?: { numero: number; subida: boolean };
+  /**
+   * Solo en el paso 5, con la revisión terminada: los datos del prototipo "Ver cómo será" (la v2 con
+   * los pines reales y las decisiones). Si está, la franja dibuja el prototipo y no usa `extra`.
+   */
+  prototipo?: { rev: Revision; ex: PlanoExtraccion | undefined };
 }
 
 const plural = (n: number, uno: string, varios: string) => `${numero(n)} ${n === 1 ? uno : varios}`;
@@ -105,6 +111,7 @@ export function pasosCiclo({ rev, ex, v2, siguiente }: {
       ayuda: "Cuando subas la siguiente versión del plano, Muzubi revisará si las decisiones se aplicaron.",
       estado: todoDecidido ? "siguiente" : "pendiente",
       version: { numero: v2?.numero ?? siguiente, subida: !!v2 },
+      prototipo: vivo || rev.estado === "preparando" ? undefined : { rev, ex },
     },
   ];
   return { pasos, pendientes: total - decididas, vivo, total, todoDecidido };
@@ -159,12 +166,66 @@ function Paso({ p, i, linea }: { p: PasoCiclo; i: number; linea: boolean }) {
 }
 
 /**
+ * Respaldo de "Leyó" mientras la vista no pase `alLeer`: si el paso no abrió la lectura de los
+ * especialistas (no existe en el ejemplo ni con la revisión en curso), deja el plano mostrando lo que
+ * se leyó: el panel de capas y los recintos que leyó el agente, encendidos. Usa los botones del
+ * lienzo (por su aria-label) para no tocar su estado desde fuera.
+ */
+function encenderLectura() {
+  const lienzo = document.querySelector("main .lienzo");
+  for (const nombre of ["Panel lateral", "Recintos que leyó el agente"]) {
+    lienzo?.querySelector<HTMLButtonElement>(`button[aria-label="${nombre}"][aria-pressed="false"]`)?.click();
+  }
+}
+
+const despues = (fn: () => void) => requestAnimationFrame(() => requestAnimationFrame(fn));
+
+/**
+ * Leyó y Midió llevan a evidencias distintas: Leyó a lo que se leyó del plano (la lectura de cada
+ * especialista o, si no hay, las capas y recintos leídos); Midió a la primera interferencia, elegida
+ * y con su pin a la vista. `alLeer` / `alMedir` (opcionales) reemplazan lo que traiga el paso.
+ */
+function conEvidencia(pasos: PasoCiclo[], alLeer?: () => void, alMedir?: () => void): PasoCiclo[] {
+  return pasos.map((p) => {
+    if (p.verbo === "Leyó") {
+      if (alLeer) return { ...p, ir: alLeer, href: undefined };
+      const ir = p.ir;
+      if (ir) return { ...p, ir: () => { ir(); despues(() => { if (!document.getElementById("lectura-especialistas")) encenderLectura(); }); } };
+    }
+    if (p.verbo === "Midió" && alMedir) return { ...p, ir: alMedir, href: undefined };
+    return p;
+  });
+}
+
+/** Abre y cierra el prototipo de la v2 (se dibuja bajo la franja, a todo el ancho). */
+function BotonV2({ abierta, alAlternar, controla, version }: { abierta: boolean; alAlternar: () => void; controla: string; version: number }) {
+  return (
+    <button type="button" onClick={alAlternar} aria-expanded={abierta} aria-controls={controla}
+      className="flex items-center gap-2 whitespace-nowrap text-meta font-medium text-acento hover:underline">
+      Ver cómo será la v{version}
+      <svg viewBox="0 0 10 10" className={cx("size-2.5 shrink-0 transition-transform duration-(--dur-corto) motion-reduce:transition-none", !abierta && "-rotate-90")} fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden>
+        <path d="m2 3.5 3 3 3-3" />
+      </svg>
+    </button>
+  );
+}
+
+/**
  * La franja completa (en el flujo de la página) y, cuando sale de la vista, su versión de una
  * línea fija bajo la barra superior. La fija no ocupa lugar en el flujo: nada salta al aparecer.
  */
-export function FranjaCiclo({ pasos, llamado }: { pasos: PasoCiclo[]; llamado: React.ReactNode }) {
+export function FranjaCiclo({ pasos: crudos, llamado, alLeer, alMedir }: {
+  pasos: PasoCiclo[]; llamado: React.ReactNode;
+  /** Lleva a lo que leyó el plano (p. ej. abre "Qué leyó cada especialista" o la lectura del plano). */
+  alLeer?: () => void;
+  /** Elige la primera interferencia y lleva su pin a la vista. */
+  alMedir?: () => void;
+}) {
+  const pasos = conEvidencia(crudos, alLeer, alMedir);
   const franja = useRef<HTMLDivElement>(null);
   const [fija, setFija] = useState(false);
+  const [verV2, setVerV2] = useState(false);
+  const idV2 = useId();
   useEffect(() => {
     const el = franja.current;
     if (!el) return;
@@ -176,6 +237,12 @@ export function FranjaCiclo({ pasos, llamado }: { pasos: PasoCiclo[]; llamado: R
 
   // Con todo decidido, el llamado se reemplaza por qué pasó y qué sigue, con la vista de la v2 a mano.
   const siguiente = pasos.find((p) => p.estado === "siguiente");
+  const quinto = pasos.at(-1);
+  const prototipo = quinto?.prototipo;
+  const numeroV2 = quinto?.version?.numero ?? 2;
+  const botonV2 = prototipo && <BotonV2 abierta={verV2} alAlternar={() => setVerV2((v) => !v)} controla={idV2} version={numeroV2} />;
+  /** Lo que va junto al paso 5: el botón del prototipo si hay datos; si no, lo que traiga el paso. */
+  const extraDe = (p: PasoCiclo) => (p.prototipo ? <div className="px-4 pb-3">{botonV2}</div> : p.extra);
   const decididas = pasos.find((p) => p.verbo === "Decidiste")?.cifra;
   const cierre = siguiente && (
     <div role="status" className="flex flex-wrap items-baseline gap-x-4 gap-y-1 border border-borde border-l-2 border-l-ok bg-superficie px-4 py-3">
@@ -188,7 +255,7 @@ export function FranjaCiclo({ pasos, llamado }: { pasos: PasoCiclo[]; llamado: R
         </span>
       </p>
       <div className="flex items-baseline gap-4 [&>div]:p-0">
-        {siguiente.extra}
+        {siguiente.prototipo ? botonV2 : siguiente.extra}
         {siguiente.href && (
           <Link href={siguiente.href} className="text-meta font-medium text-texto-2 hover:text-texto hover:underline">
             {siguiente.version?.subida ? `Abrir la v${siguiente.version.numero}` : `Subir la v${siguiente.version?.numero ?? 2}`} →
@@ -204,14 +271,15 @@ export function FranjaCiclo({ pasos, llamado }: { pasos: PasoCiclo[]; llamado: R
         <nav aria-label="Ciclo de la revisión">
           <ol className="grid grid-cols-5 divide-x divide-borde border border-borde bg-superficie">
             {pasos.map((p, i) => (
-              <li key={p.verbo} className={cx("flex min-w-0", p.extra && !cierre ? "flex-col [&>:first-child]:flex-1" : "[&>*]:flex-1")}>
+              <li key={p.verbo} className={cx("flex min-w-0", (p.extra || p.prototipo) && !cierre ? "flex-col [&>:first-child]:flex-1" : "[&>*]:flex-1")}>
                 <Paso p={p} i={i} linea={false} />
-                {!cierre && p.extra}
+                {!cierre && extraDe(p)}
               </li>
             ))}
           </ol>
         </nav>
         {cierre || llamado}
+        {prototipo && verV2 && <PrototipoV2 id={idV2} rev={prototipo.rev} ex={prototipo.ex} version={numeroV2} alCerrar={() => setVerV2(false)} />}
       </div>
       <div aria-hidden={!fija} inert={!fija}
         className={cx("fixed inset-x-0 top-12 z-20 border-b border-borde bg-superficie transition-[opacity,visibility] duration-(--dur-corto) motion-reduce:transition-none",
