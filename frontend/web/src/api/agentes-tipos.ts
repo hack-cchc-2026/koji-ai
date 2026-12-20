@@ -30,6 +30,7 @@ export interface Mensaje {
 }
 
 export interface Revision {
+  auditoriaCAD?: {fecha:string; hallazgo:string; informe:string; cambios?:{guid:string;nuevo:string;antes:number[];despues:number[]}[]}[];
   id: string; proyecto_id: string; version_id: string; version_ids?: string[]; plano: string;
   estado: EstadoRevision; ronda: number; max_rondas: number;
   agentes: { rol: Rol; estado: EstadoAgente; tokens: number; llamadas: number }[];
