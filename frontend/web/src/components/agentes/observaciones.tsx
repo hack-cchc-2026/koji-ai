@@ -24,7 +24,16 @@ export function TarjetaObservacion({ rev, o, activa, t, linea, alElegir, pid, al
 }) {
   const fila = useRef<HTMLLIElement>(null);
   useEffect(() => {
-    if (activa) fila.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    // Desplaza solo la lista que la contiene, nunca la página: si la observación se eligió desde el
+    // visor 3D, el modelo debe quedar a la vista.
+    const li = fila.current;
+    if (!activa || !li) return;
+    let caja = li.parentElement;
+    while (caja && !/(auto|scroll)/.test(getComputedStyle(caja).overflowY)) caja = caja.parentElement;
+    if (!caja || caja === document.documentElement || caja === document.body) return;
+    const r = li.getBoundingClientRect(), c = caja.getBoundingClientRect();
+    if (r.top < c.top) caja.scrollBy({ top: r.top - c.top, behavior: "smooth" });
+    else if (r.bottom > c.bottom) caja.scrollBy({ top: r.bottom - c.bottom, behavior: "smooth" });
   }, [activa]);
   // En la reproducción, una respuesta aparece cuando llega su mensaje.
   const respuestas = o.respuestas.filter((x) => linea.pasos.some((p) => p.m.tipo === "respuesta" && p.obs?.id === o.id && p.m.de === x.rol && p.t <= t));
@@ -87,9 +96,9 @@ export const TINTA_POSTURA: Record<Postura, string> = { de_acuerdo: "bg-ok", obj
 /** Una observación que ningún otro especialista revisó se ve distinta de una contrastada. */
 export function SinContraste() {
   return (
-    <p className="mt-1 inline-flex items-center gap-1.5 border border-aviso-borde px-1.5 py-0.5 text-meta text-aviso" title="Ningún otro especialista respondió a esta observación: revísala tú antes de aceptarla">
+    <p className="mt-1 inline-flex items-center gap-1.5 text-meta text-aviso" title="Ningún otro especialista respondió a esta observación: revísala tú antes de aceptarla">
       <svg viewBox="0 0 12 12" className="size-3" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden><path d="M6 1.5 11 10.5H1z" /><path d="M6 5v2.5M6 9v.01" /></svg>
-      Sin validación cruzada
+      Sin confirmar por otra especialidad
     </p>
   );
 }

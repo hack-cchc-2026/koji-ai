@@ -6,6 +6,30 @@ import type { PlanoExtraccion } from "./tipos";
 
 type Documento = { id: string; nombre: string };
 type Plano = Documento & { x: PlanoExtraccion };
+
+// La retícula fija escalas relativas. Para estimar la unidad física exigimos
+// varias puertas independientes y consenso entre sus radios de apertura.
+export function unidadProyecto(x: PlanoExtraccion, manual?: string) {
+  if (manual) return { unidad: manual, motivo: "Selección manual" };
+  const radios = new Map<string, number>();
+  for (const e of x.entidades) {
+    if (!/puerta|door/i.test(e.c)) continue;
+    for (const g of e.partes?.length ? e.partes : e.geo ? [e.geo] : []) {
+      if (g.k !== "a" || !(g.r > 0)) continue;
+      const giro = (g.a1 - g.a0 + 2 * Math.PI) % (2 * Math.PI);
+      if (Math.abs(giro - Math.PI / 2) <= Math.PI / 6) radios.set(g.c.join(","), g.r);
+    }
+  }
+  if (radios.size >= 6 && ["mm", "cm", "m"].includes(x.unidades)) {
+    for (const unidad of ["mm", "cm", "m"]) {
+      const f = aMetros(unidad)!;
+      const votos = [...radios.values()].filter(r => r * f >= 0.55 && r * f <= 1.35).length;
+      if (votos >= radios.size * 0.9)
+        return { unidad, motivo: `Estimación por radios de puertas (${votos}/${radios.size})` };
+    }
+  }
+  return { unidad: x.unidades, motivo: "Unidad declarada sin evidencia suficiente para corregirla" };
+}
 function* trazos(x: PlanoExtraccion) {
   for (const e of x.entidades) {
     for (const g of e.partes?.length ? e.partes : e.geo ? [e.geo] : []) {
@@ -26,6 +50,7 @@ function firma(r: Registro) {
   return lineas;
 }
 function destino(r: Registro) {
+  if(r.red)return "reticula-"+r.red.j;
   return r.directo ? "directo" : [r.xmin * r.escala + r.tx, r.ymin * r.escala + r.ty].map(Math.round).join(",");
 }
 type Patron = { lineas: Set<string>; x: number; y: number; destino: string };
@@ -42,6 +67,26 @@ function porPatron(r: Registro, patrones: Patron[]) {
   const p = candidatos[0];
   return { ...r, tx: p.x - r.xmin * r.escala, ty: p.y - r.ymin * r.escala };
 }
+// Ambos exportadores usan los mismos destinos. Un resultado pendiente se
+// reevalúa después de registrar las demás vistas, sin retener sus DWG.
+export class BasesProyecto {
+  private patrones: Patron[] = [];
+  resolver(a: Plano, b: Plano, segunda = false) {
+    const bases = [...registros(a, b)];
+    if (segunda)
+      return bases.map(r => porPatron(r, this.patrones)).filter((r): r is Registro => !!r);
+    if (new Set(bases.map(destino)).size !== bases.length) return;
+    for (const r of bases)
+      if (!r.directo && !r.red)
+        this.patrones.push({
+          lineas: firma(r),
+          x: r.xmin * r.escala + r.tx,
+          y: r.ymin * r.escala + r.ty,
+          destino: destino(r),
+        });
+    return bases;
+  }
+}
 // Se escribe por lotes para no retener el STEP ni todas las extracciones en el Worker.
 export async function* proyectoIfc(
   id: string,
@@ -54,7 +99,8 @@ export async function* proyectoIfc(
   if (!docs.length || new Set(docs.map((d) => d.id)).size !== docs.length)
     throw new ErrorPlanoIfc("Se requieren versiones distintas.");
   const a = { ...docs[0], x: await leer(docs[0].id) };
-  const f = aMetros(unidad || a.x.unidades) ?? 0;
+  const seleccion = unidadProyecto(a.x, unidad);
+  const f = aMetros(seleccion.unidad) ?? 0;
   if (!f) throw new ErrorPlanoIfc("Indica la unidad del plano principal.");
   const { w, g, contexto, piso, lPiso, colocar, pset, textoLargo } = estructura(
     { id, plano: "Referencias CAD 2D" },
@@ -157,7 +203,8 @@ export async function* proyectoIfc(
     yield vaciar();
   }
   const grupos = docs.map((d) => add("IFCGROUP(" + g("doc-" + d.id) + ",$," + texto(d.nombre) + ",$,$)"));
-  const patrones: Patron[] = [],
+  const decisiones: string[] = docs.map((_, i) => i ? "Referencia independiente por evidencia insuficiente o ambigua" : "Base del proyecto");
+  const registro = new BasesProyecto(),
     pendientes: number[] = [];
   const dibujadas = new Set<string>();
   let origen: number[] | undefined;
@@ -165,11 +212,16 @@ export async function* proyectoIfc(
     if (!bases.length && !anclas.has(b.id)) return;
     let par;
     try {
-      par = federar({ unidad_ifc: unidad, puntos: anclas.get(b.id) }, a, b, anclas.has(b.id) ? undefined : bases);
+      par = federar({ unidad_ifc: seleccion.unidad, puntos: anclas.get(b.id) }, a, b, anclas.has(b.id) ? undefined : bases);
     } catch (e) {
       if (e instanceof ErrorPlanoIfc && !anclas.has(b.id)) return;
       throw e;
     }
+    decisiones[i] = anclas.has(b.id) ? "Dos puntos manuales" : bases.map(r => {
+      const metodo = r.red ? `Retícula con ${r.red.nx + r.red.ny} ejes y ${r.red.muros} muros`
+        : `${r.directo ? r.bloque.h : "Bloque"} con ${r.puntos.size} puntos`;
+      return `${metodo}, escala relativa ${Number(r.escala.toPrecision(10))}`;
+    }).join(" / ");
     origen ??= par.x.limites!;
     const [ox, oy] = origen;
     for (const n of [0, i]) {
@@ -228,26 +280,24 @@ export async function* proyectoIfc(
       yield* superponer(i, b, []);
       continue;
     }
-    const bases = [...registros(a, b)];
-    if (new Set(bases.map(destino)).size !== bases.length) {
+    const bases = registro.resolver(a, b);
+    if (!bases) {
       pendientes.push(i);
       continue;
     }
-    for (const r of bases)
-      if (!r.directo)
-        patrones.push({
-          lineas: firma(r),
-          x: r.xmin * r.escala + r.tx,
-          y: r.ymin * r.escala + r.ty,
-          destino: destino(r),
-        });
     yield* superponer(i, b, bases);
   }
   // Segunda pasada solo para los planos ambiguos, independiente del orden de subida.
   for (const i of pendientes) {
     const b = { ...docs[i], x: await leer(docs[i].id) };
-    const bases = [...registros(a, b)].map((r) => porPatron(r, patrones)).filter((r): r is Registro => !!r);
+    const bases = registro.resolver(a, b, true) ?? [];
     yield* superponer(i, b, bases);
   }
-  yield "ENDSEC;\nEND-ISO-10303-21;\n";
+  grupos.forEach((grupo, i) => pset("decision-" + i, "Muzubi_Coordinacion", [grupo], [
+    ["AlineacionXY", textoLargo(decisiones[i])],
+    ["UnidadBaseDeclarada", textoLargo(a.x.unidades)],
+    ["UnidadBaseAplicada", textoLargo(seleccion.unidad)],
+    ["CriterioUnidad", textoLargo(seleccion.motivo)],
+  ]));
+  yield vaciar() + "ENDSEC;\nEND-ISO-10303-21;\n";
 }

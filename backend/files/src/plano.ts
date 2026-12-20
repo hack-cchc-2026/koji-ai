@@ -376,6 +376,7 @@ export function extraerPlano(base: BaseDwg, formato: "dwg" | "dxf", versionCad: 
     const ent: EntidadPlano = { h: e.handle, t: e.type, c: capa, g: huellaEntidad(e), b: dibujo.b };
     if (dibujo.geo) ent.geo = dibujo.geo;
     if (e.type === "INSERT") {
+      if (e.name && e.insertionPoint) ent.bloqueCad = { nombre: e.name, punto: xy(e.insertionPoint) };
       let partes: Geo[] | "excede";
       try {
         partes = expandirInsert(e, definiciones, Math.min(MAX_PARTES_BLOQUE, MAX_PARTES_TOTAL - partesTotal));

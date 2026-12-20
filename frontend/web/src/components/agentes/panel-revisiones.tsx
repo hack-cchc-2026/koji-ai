@@ -12,6 +12,7 @@ import { hace } from "@/lib/formato";
 import { boton, campo, cx, MensajeError, Tarjeta } from "@/components/ui";
 import { useProyecto } from "@/hooks/use-archivos";
 import { PildoraRevision } from "./estado";
+import { DescargaModelo3d } from "./descarga-modelo-3d";
 
 /** En la página del proyecto: iniciar una revisión de un plano con la granja de agentes. */
 export function PanelRevisiones({ pid, planos }: { pid: string; planos: Documento[] }) {
@@ -55,6 +56,7 @@ export function PanelRevisiones({ pid, planos }: { pid: string; planos: Document
           <p className="text-cuerpo text-texto-2">Sube un plano y espera que esté listo para revisarlo.</p>
         ) : (
           <>
+            <DescargaModelo3d pid={pid} planos={listos} />
             <select className={campo} value={version} onChange={(e) => { setElegido(e.target.value); setAnclas({}); setUnidad(""); setOtro(""); setPuntos(""); }} aria-label="Plano a revisar">
               {listos.map((d) => (
                 <option key={d.id} value={d.ultima_version.id}>
@@ -82,12 +84,12 @@ export function PanelRevisiones({ pid, planos }: { pid: string; planos: Document
             <label className="block text-meta text-texto-2">
               Unidad real del plano principal para el IFC
               <select className={campo} value={unidad} onChange={e => setUnidad(e.target.value)}>
-                <option value="">Usar la declarada en el CAD</option>
+                <option value="">Automática para el proyecto</option>
                 <option value="cm">Centímetros</option>
                 <option value="m">Metros</option>
                 <option value="mm">Milímetros</option>
               </select>
-              El IFC del proyecto incluye todos los planos como referencias 2D y solo superpone plantas con alineación comprobada. Selecciona arquitectura como principal.
+              Selecciona arquitectura como principal. El IFC del proyecto estima la unidad con los arcos de puertas y conserva la declarada si faltan datos. Cada grupo explica su alineación en Muzubi_Coordinacion. Los planos sin ajuste fiable quedan como referencias 2D independientes.
             </label>
             {listos.length > 1 && <details className="text-meta text-texto-2">
               <summary className="cursor-pointer">Ajustar planos del IFC del proyecto</summary>
@@ -117,7 +119,7 @@ export function PanelRevisiones({ pid, planos }: { pid: string; planos: Document
                 link.click();
                 setTimeout(() => URL.revokeObjectURL(link.href), 30000);
               } catch (e) { setError(e); } finally { setEnviando(false); }
-            }}>Descargar IFC del proyecto sin revisión</button>
+            }}>Descargar referencias 2D del proyecto (IFC)</button>
             <button className={`${boton.primario} w-full`} onClick={iniciar} disabled={enviando || !version}>
               {enviando ? "Iniciando…" : "Iniciar revisión"}
             </button>

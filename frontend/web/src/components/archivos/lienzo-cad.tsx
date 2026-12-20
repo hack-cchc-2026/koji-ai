@@ -67,6 +67,11 @@ interface Props {
   compacto?: boolean;
   /** El mapa del plano parte abierto (por defecto) o cerrado. */
   mapaAbierto?: boolean;
+  /**
+   * Zona del lienzo tapada por un panel fijo (en píxeles, medida desde la esquina inferior izquierda).
+   * Al encuadrar, el dibujo se ajusta al espacio libre: el panel no se mueve, el plano le deja lugar.
+   */
+  reserva?: { izquierda: number; abajo: number; ancho: number; alto: number };
 }
 
 // ---------- Colores ACI (AutoCAD Color Index) ----------
@@ -395,7 +400,7 @@ const SOBRE_LIENZO = "[data-sobre-lienzo], button, a, input";
 const esInterfaz = (t: EventTarget | null) => t instanceof Element && !!t.closest(SOBRE_LIENZO);
 
 export function LienzoCad({
-  entidades, capas, estiloDe, estilosOcultos = [], recintos = [], unidades, titulo, zonas = [], elegida = null, alElegir, alto = "h-[72vh] min-h-[480px]", capasAbiertas = true, choques, cargandoChoques = false, totalChoques, choquesPorNivel, capa, compacto = false, mapaAbierto = true,
+  entidades, capas, estiloDe, estilosOcultos = [], recintos = [], unidades, titulo, zonas = [], elegida = null, alElegir, alto = "h-[72vh] min-h-[480px]", capasAbiertas = true, choques, cargandoChoques = false, totalChoques, choquesPorNivel, capa, compacto = false, mapaAbierto = true, reserva,
 }: Props) {
   const marco = useRef<HTMLDivElement>(null);
   const lienzo = useRef<HTMLCanvasElement>(null);
@@ -480,9 +485,24 @@ export function LienzoCad({
       const ext = Math.max(caja[2] - caja[0], caja[3] - caja[1]);
       const w = Math.max(c[2] - c[0], ext * 0.03);
       const h = Math.max(c[3] - c[1], ext * 0.03);
-      return { cx: (c[0] + c[2]) / 2, cy: (c[1] + c[3]) / 2, s: Math.min(tam.w / (w * aire), tam.h / (h * aire)) };
+      const centro = { cx: (c[0] + c[2]) / 2, cy: (c[1] + c[3]) / 2 };
+      if (!reserva) return { ...centro, s: Math.min(tam.w / (w * aire), tam.h / (h * aire)) };
+      // Dos espacios libres posibles: a la derecha del panel o encima de él. Se usa el que deja el dibujo más grande.
+      const separacion = 8; // px entre el panel y el dibujo
+      const minimo = 80; // px: un espacio más angosto no sirve para mostrar el plano
+      const libres = [
+        { x0: reserva.izquierda + reserva.ancho + separacion, y0: 0, x1: tam.w, y1: tam.h },
+        { x0: 0, y0: 0, x1: tam.w, y1: tam.h - (reserva.abajo + reserva.alto + separacion) },
+      ].filter((l) => l.x1 - l.x0 > minimo && l.y1 - l.y0 > minimo);
+      if (!libres.length) return { ...centro, s: Math.min(tam.w / (w * aire), tam.h / (h * aire)) };
+      const mejor = libres
+        .map((l) => ({ l, s: Math.min((l.x1 - l.x0) / (w * aire), (l.y1 - l.y0) / (h * aire)) }))
+        .reduce((a, b) => (b.s > a.s ? b : a));
+      const { l, s: esc } = mejor;
+      // Centrar el dibujo en el espacio libre, no en el lienzo completo.
+      return { cx: centro.cx - ((l.x0 + l.x1) / 2 - tam.w / 2) / esc, cy: centro.cy + ((l.y0 + l.y1) / 2 - tam.h / 2) / esc, s: esc };
     },
-    [caja, tam],
+    [caja, tam, reserva],
   );
   const sTodo = caja && tam.w ? Math.min(tam.w / (caja[2] - caja[0]), tam.h / (caja[3] - caja[1])) / 1.04 : 1;
 

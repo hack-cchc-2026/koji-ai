@@ -1,4 +1,5 @@
 import { aMetros } from "./expediente";
+import { reticulas } from "./reticulas";
 import type { Geo, Observacion, PlanoExtraccion, Severidad } from "./tipos";
 
 type Segmento = { x: number; y: number; dx: number; dy: number; h: string };
@@ -102,6 +103,18 @@ export type Registro = ReturnType<typeof registros> extends Generator<infer R> ?
 export function* registros(arq: Plano, san: Plano, puntosManual?: number[]) {
   const muros = filtrar(arq, /muro|wall/i);
   const manual = puntosManual && transformar(puntosManual);
+  const redes = !manual && reticulas(arq.x, san.x);
+  if (redes) {
+    for (const r of redes) {
+      const [xmin,ymin,xmax,ymax] = r.ventana;
+      const h = "Retícula " + (r.i+1) + " · " + (r.nx+r.ny) + " ejes · " + r.muros + " muros · XY";
+      const puntos = new Set(Array.from({length:r.nx+r.ny},(_,i)=>String(i)));
+      const cos=Math.cos(r.angulo),sin=Math.sin(r.angulo);
+      const rotar=(s:Segmento)=>({...s,x:s.x*cos-s.y*sin,y:s.x*sin+s.y*cos,dx:s.dx*cos-s.dy*sin,dy:s.dx*sin+s.dy*cos});
+      yield {escala:r.escala,tx:r.tx,ty:r.ty,puntos,bloque:{h,partes:[] as Geo[]},manual:rotar,directo:false,xmin,ymin,xmax,ymax,red:r};
+    }
+    return;
+  }
   const ejes = (p: Plano) =>
     p.x.entidades
       .filter((e) => /ejes?|grid/i.test(e.c))
@@ -132,7 +145,7 @@ export function* registros(arq: Plano, san: Plano, puntosManual?: number[]) {
       xmax = Math.max(...xs),
       ymin = Math.min(...ys),
       ymax = Math.max(...ys);
-    yield { escala, tx, ty, puntos, bloque, manual, directo, xmin, xmax, ymin, ymax };
+    yield { escala, tx, ty, puntos, bloque, manual, directo, xmin, xmax, ymin, ymax, red:undefined };
   }
 }
 
@@ -216,7 +229,7 @@ function cruces(arq: Plano, san: Plano, principal: Plano, n: { v: number }, punt
   const fa = aMetros(arq.x.unidades);
   const resultados: string[] = [];
   let presupuesto = 2_000_000;
-  for (const { escala, tx, ty, puntos, bloque, manual, directo, xmin, xmax, ymin, ymax } of registros(arq, san, puntosManual)) {
+  for (const { escala, tx, ty, puntos, bloque, manual, directo, xmin, xmax, ymin, ymax, red } of registros(arq, san, puntosManual)) {
     // Un muro con dos caras (polilínea cerrada) da dos cortes del mismo tubo: van en un solo cruce.
     const grupos: Cruce[][] = [];
     const sumar = (c: Cruce) => {
@@ -244,7 +257,10 @@ function cruces(arq: Plano, san: Plano, principal: Plano, n: { v: number }, punt
         if (!(a > 0 && a < 1 && b > 0 && b < 1)) continue;
         const x = t.x + t.dx * a,
           y = t.y + t.dy * a;
-        if (!directo && (x < xmin || x > xmax || y < ymin || y > ymax)) continue;
+        // Con retícula, la ventana está en coordenadas del primer plano.
+        const uBase = red ? x * escala + tx : x,
+          vBase = red ? y * escala + ty : y;
+        if (!directo && (uBase < xmin || uBase > xmax || vBase < ymin || vBase > ymax)) continue;
         const wx = x * escala + tx,
           wy = y * escala + ty,
           ox = original.x + original.dx * a,

@@ -176,7 +176,7 @@ export interface PlanoExtraccion {
   textos: { texto: string; capa: string; x: number; y: number }[];
   bloques: { nombre: string; cantidad: number; ejemplos: { x: number; y: number; capa: string }[] }[];
   recintos: { capa: string; area: number; perimetro: number; centro: [number, number]; etiqueta: string | null }[];
-  entidades: { h: string; t: string; c: string; b?: [number,number,number,number] | null; g?: string; geo?: Geo; partes?: Geo[] }[];
+  entidades: { h: string; t: string; c: string; b?: [number,number,number,number] | null; g?: string; geo?: Geo; partes?: Geo[]; bloqueCad?: { nombre: string; punto: [number,number] } }[];
   resumen_md: string;
   ia?: LecturaIA | null;
 }

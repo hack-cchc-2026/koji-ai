@@ -6,7 +6,7 @@ import dynamic from "next/dynamic";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { detenerRevision, enCurso, NOMBRE, urlIfc } from "@/api/agentes";
-import type { Autor, Observacion, Revision, Rol } from "@/api/agentes-tipos";
+import type { Autor, Revision, Rol } from "@/api/agentes-tipos";
 import type { Documento, PlanoExtraccion } from "@/api/archivos-tipos";
 import { useContextos, useRevision } from "@/hooks/use-agentes";
 import { useExtraccion, useProyecto } from "@/hooks/use-archivos";
@@ -17,22 +17,37 @@ import { colorAci, LienzoCad } from "@/components/archivos/lienzo-cad";
 import { Migas } from "@/components/archivos/migas";
 import { MaterialPlano, unidadesReales } from "@/components/archivos/panel-agente";
 import { boton, cx, FilasEsqueleto, MensajeError } from "@/components/ui";
-import { COLOR, PildoraRevision, SEVERIDAD } from "./estado";
-import { CapaAgentes, Hilo, LineaTiempo, Mesa, TarjetaContexto, useReproduccion } from "./mesa-revision";
-import { Cifras, InformeDetalle, MatrizRespuestas } from "./informe";
+import { PildoraRevision } from "./estado";
+import { CapaAgentes, Hilo, LineaTiempo, Mesa, TarjetaContexto, TINTA, useReproduccion } from "./mesa-revision";
+import { Cifras, Conclusion, InformeDetalle } from "./informe";
 import { TarjetaObservacion } from "./observaciones";
 import { armarLinea, hastaAhora, ORDEN_GRAVEDAD } from "./reproduccion";
 
-// three y web-ifc solo se descargan al pedir la vista 3D.
+/**
+ * Mientras el modelo 3D no esté probado de punta a punta, es una vista opcional (última pestaña, "beta").
+ * Cuando el equipo confirme que funciona bien, basta poner true: pasa a ser la primera vista de una revisión terminada.
+ */
+const MODELO_3D_PRINCIPAL = false;
+
+/**
+ * La mesa chica vive fija abajo a la izquierda del plano (bottom-11 left-12 w-76; h-64 abierta).
+ * El plano se encuadra en el espacio libre, así ningún agente queda debajo de ella.
+ */
+const RESERVA_MESA = {
+  abierta: { izquierda: 48, abajo: 44, ancho: 304, alto: 256 },
+  plegada: { izquierda: 48, abajo: 44, ancho: 304, alto: 30 },
+} as const;
+
+// three y web-ifc solo se descargan al abrir una revisión terminada.
 const VisorIfc = dynamic(() => import("./visor-ifc").then((m) => m.VisorIfc), {
   ssr: false,
-  loading: () => <div className="lienzo h-full" />,
+  loading: () => <div className="lienzo h-120" />,
 });
 
 /**
- * Una revisión en dos modos. Resultado (por defecto si terminó): la síntesis y la tabla de
- * observaciones, donde el coordinador decide. Escena (por defecto en vivo): plano, mesa, hilo y
- * línea de tiempo para ver cómo llegaron. `rid = "ejemplo"` abre una revisión de ejemplo.
+ * Una revisión: la escena (mesa y plano, sincronizados), el hilo y las observaciones, y una línea
+ * de tiempo para reproducirla. En vivo, el cabezal sigue al último mensaje. `rid = "ejemplo"`
+ * abre una revisión de ejemplo con su propio plano.
  */
 export function VistaRevision({ pid, rid }: { pid: string; rid: string }) {
   const ejemplo = rid === "ejemplo";
@@ -73,26 +88,32 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
   const r = useReproduccion(linea, vivo);
   // Lo que ya pasó en el instante actual: una sola vez por cuadro, para cifras e informe.
   const ahora = useMemo(() => hastaAhora(rev, linea, r.t), [rev, linea, r.t]);
-  // El resultado muestra la revisión completa, sin importar dónde quedó la reproducción.
-  const final = useMemo(() => hastaAhora(rev, linea, linea.dur), [rev, linea]);
-  const [modo, setModo] = useState<"resultado" | "escena">(vivo ? "escena" : "resultado");
-  const [ayuda, setAyuda] = useState(false);
-  const [grande, setGrande] = useState<"plano" | "mesa" | "3d">("plano");
+  // El modelo 3D es una vista opcional y preliminar: la escena parte siempre en el plano 2D
+  // (o en la mesa si no hay plano) hasta que el 3D esté probado de punta a punta.
+  const con3d = !vivo && !ejemplo;
+  const [grande, setGrande] = useState<"plano" | "modelo" | "mesa">(con3d && MODELO_3D_PRINCIPAL ? "modelo" : "plano");
   // Con el plano en grande, la mesa chica se puede plegar a su barra para despejar el plano.
   // Parte plegada para no tapar el plano; se abre sola al reproducir.
   const [mesaPlegada, setMesaPlegada] = useState(true);
   // Terminada, lo primero son las observaciones (el entregable); en vivo, la conversación.
   const [pestana, setPestana] = useState<"hilo" | "observaciones">(vivo ? "hilo" : "observaciones");
-  const [severidad, setSeveridad] = useState<Observacion["severidad"] | null>(null);
   // Qué traza está abierta en la tabla. La primera grave parte abierta: así se entiende sin explicarla.
   const [traza, setTraza] = useState<string | null>(() => rev.observaciones.find((o) => o.severidad === "alta")?.id ?? rev.observaciones[0]?.id ?? null);
   const verTraza = (id: string) => {
-    setModo("resultado");
     setTraza(id);
     requestAnimationFrame(() => document.getElementById(`traza-${id}`)?.scrollIntoView({ block: "center", behavior: movimientoReducido() ? "auto" : "smooth" }));
   };
   const [filtro, setFiltro] = useState<Autor | null>(null);
-  const [elegida, setElegida] = useState<string | null>(null);
+  const [elegida, setElegidaSolo] = useState<string | null>(null);
+  // Una sola selección: elegir en la lista, en el plano, en el 3D o en la tabla abre la misma
+  // observación en todas partes (su tarjeta, su pin y su traza), sin mover la página.
+  const setElegida = (id: string | null) => {
+    setElegidaSolo(id);
+    if (id) {
+      setTraza(id);
+      setPestana("observaciones");
+    }
+  };
   const [ctx, setCtx] = useState<{ rol: Rol; x: number; y: number } | null>(null);
   const escena = useRef<HTMLDivElement>(null);
   const { data: contextos } = useContextos(ejemplo ? null : pid);
@@ -102,7 +123,6 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
   useEffect(() => {
     const tecla = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest("input, textarea, select, button, [role=slider]")) return;
-      if (e.key === "?") setAyuda((v) => !v);
       if (e.code === "Space") {
         e.preventDefault();
         if (r.jugando) r.pausar();
@@ -121,11 +141,10 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
   }, [r]);
 
   const aparecidas = rev.observaciones.filter((o) => linea.pasos.some((p) => p.obs?.id === o.id && p.m.tipo === "observacion" && p.t <= r.t));
+  // La lista lateral muestra todo, ordenado por gravedad; el filtro de gravedad vive en la tabla.
   const visibles = aparecidas
-    .filter((o) => (!filtro || o.rol === filtro) && (!severidad || o.severidad === severidad))
+    .filter((o) => !filtro || o.rol === filtro)
     .sort((a, b) => ORDEN_GRAVEDAD[a.severidad] - ORDEN_GRAVEDAD[b.severidad]);
-  const porSeveridad = { alta: 0, media: 0, baja: 0 };
-  for (const o of aparecidas) porSeveridad[o.severidad]++;
 
   // Contra qué se revisó: el plano y su versión, y las normas del proyecto.
   const docPlano = proyecto?.documentos.find((d) => d.tipo === "plano" && (d.ultima_version.id === rev.version_id || d.nombre === rev.plano));
@@ -135,14 +154,19 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
     : (proyecto?.documentos ?? [])
         .filter((d) => d.tipo === "norma")
         .map((d) => ({ nombre: d.nombre, version: d.ultima_version.numero, posterior: !!rev.iniciado_en && d.ultima_version.subido_en > rev.iniciado_en }));
+  const conPlano = !!ex;
+  // La reproducción ocurre sobre el plano y la mesa: si se estaba viendo el 3D, se vuelve a ellos.
+  const salirDelModelo = () => {
+    if (grande === "modelo") setGrande(conPlano ? "plano" : "mesa");
+  };
   const reproducir = () => {
     setMesaPlegada(false);
+    salirDelModelo();
     r.jugar();
   };
   /** Lleva la escena al momento de una observación, o la reproduce desde el inicio. */
   const verComoLlegaron = (obs?: string) => {
-    setModo("escena");
-    requestAnimationFrame(() => escena.current?.scrollIntoView({ block: "center", behavior: movimientoReducido() ? "auto" : "smooth" }));
+    escena.current?.scrollIntoView({ block: "center", behavior: movimientoReducido() ? "auto" : "smooth" });
     if (obs) {
       const paso = linea.pasos.find((p) => p.obs?.id === obs && p.m.tipo === "observacion");
       setElegida(obs);
@@ -152,12 +176,11 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
     }
     r.ir(0);
     setMesaPlegada(false);
+    salirDelModelo();
     requestAnimationFrame(() => r.jugar());
   };
-  const conPlano = !!ex;
-  const con3d = !vivo && !ejemplo;
   const capa = (aPantalla: (x: number, y: number) => [number, number], tam: { w: number; h: number }) => (
-    <CapaAgentes rev={rev} linea={linea} t={r.t} ex={ex} aPantalla={aPantalla} tam={tam} elegida={elegida} alElegir={(id) => { setElegida(id); if (id) setPestana("observaciones"); }} />
+    <CapaAgentes rev={rev} linea={linea} t={r.t} ex={ex} aPantalla={aPantalla} tam={tam} elegida={elegida} alElegir={setElegida} />
   );
   const transicion = { duration: DUR.largo, ease: EASE.enfasis };
 
@@ -174,38 +197,29 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
             ]}
           />
           <h1 className="flex flex-wrap items-center gap-3 text-titulo-l font-bold tracking-tight text-texto">
-            Revisión con agentes <PildoraRevision estado={rev.estado} />
+            Revisión de coordinación <PildoraRevision estado={rev.estado} />
           </h1>
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-meta text-texto-2">
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-meta text-texto-2">
             <span>Revisó <span className="text-texto">{rev.plano}</span>{vPlano && <span className="font-mono text-texto"> v{vPlano}</span>}</span>
             <span aria-hidden>·</span>
             <span>
-              contra {normas.length === 0 ? "ninguna norma cargada" : normas.map((n, i) => (
+              contra {normas.length === 0 ? <span className="text-aviso" title="Sin normas cargadas, las observaciones no pueden citar un artículo">ninguna norma cargada</span> : normas.map((n, i) => (
                 <span key={n.nombre}>{i > 0 && ", "}<span className="text-texto">{n.nombre}</span>{n.version != null && <span className="font-mono"> v{n.version}</span>}{n.posterior && <span className="text-aviso" title="Esta versión se subió después de la revisión: la revisión usó una anterior"> (posterior)</span>}</span>
               ))}
             </span>
             <span aria-hidden>·</span>
-            <span>{rev.creado_por ?? "Muzubi"}{rev.iniciado_en && <>, {hace(rev.iniciado_en)}</>}</span>
+            <span>{autorVisible(rev.creado_por, proyecto?.documentos)}{rev.iniciado_en && <>, {hace(rev.iniciado_en)}</>}</span>
+            {vivo && <>
+              <span aria-hidden>·</span>
+              <span>Vuelta {rev.ronda} de {rev.max_rondas}</span>
+              <span aria-hidden>·</span>
+              <span className="font-mono" title="Tokens usados de este presupuesto de revisión">{numero(rev.tokens)} / {numero(rev.max_tokens)} tokens</span>
+            </>}
             {vivo && rev.vence_en && <Cuenta hasta={rev.vence_en} />}
-            {ejemplo && <span className="text-aviso">· revisión y plano de ejemplo</span>}
-            <details className="group relative">
-              <summary className="cursor-pointer list-none text-texto-3 hover:text-texto-2">· Detalles</summary>
-              <span className="absolute left-0 top-full z-40 mt-1 block w-64 border border-borde-fuerte bg-superficie p-3 shadow-lg">
-                <span className="block">Ronda {rev.ronda} de {rev.max_rondas}</span>
-                <span className="block font-mono">{numero(rev.tokens)} / {numero(rev.max_tokens)} tokens</span>
-              </span>
-            </details>
-          </div>
+            {ejemplo && <span className="text-texto-3">· revisión y plano de ejemplo</span>}
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <div className="flex border border-borde-fuerte" role="tablist" aria-label="Modo de la revisión">
-            {([["resultado", "Resultado"], ["escena", "Cómo llegaron"]] as const).map(([v, texto]) => (
-              <button key={v} type="button" role="tab" aria-selected={modo === v} onClick={() => setModo(v)}
-                className={cx("px-3 py-1.5 text-cuerpo", modo === v ? "bg-acento-fondo font-medium text-acento" : "text-texto-2 hover:text-texto")}>
-                {texto}
-              </button>
-            ))}
-          </div>
           {docPlano && (
             <Link href={`/proyectos/${pid}/documentos/${docPlano.id}`} className={boton.secundario}>
               Abrir plano{vPlano ? ` v${vPlano}` : ""}
@@ -214,29 +228,36 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
           {!ejemplo && (vivo ? (
             <button className={boton.secundario} onClick={alDetener}>Detener</button>
           ) : (
-            <a className={boton.secundario} href={urlIfc(rid)} download title="Modelo IFC con las observaciones, para abrir en Bonsai, IfcClash o cualquier visor IFC">Descargar IFC</a>
+            <a className={boton.primario} href={urlIfc(rid)} download title="Modelo IFC con las observaciones, para abrir en Revit o Navisworks">Descargar IFC</a>
           ))}
         </div>
       </div>
 
-      {/* En la escena las cifras suben con la reproducción; en el resultado son las finales */}
-      <Cifras ahora={modo === "escena" ? ahora : final} alReproducir={() => verComoLlegaron()} jugando={r.jugando} />
+      {/* El informe se arma mientras los agentes trabajan: las cifras suben con la reproducción */}
+      <Cifras ahora={ahora} alReproducir={() => verComoLlegaron()} jugando={r.jugando} alVerInterferencia={(id) => {
+        setElegida(id);
+        escena.current?.scrollIntoView({ block: "center", behavior: movimientoReducido() ? "auto" : "smooth" });
+      }} />
+      <Conclusion ahora={ahora} rev={rev} alVer={(id) => {
+        setElegida(id);
+        escena.current?.scrollIntoView({ block: "center", behavior: movimientoReducido() ? "auto" : "smooth" });
+      }} />
 
-      {modo === "resultado" && (
-        <InformeDetalle ahora={final} rev={rev} linea={linea} t={linea.dur} alVer={verComoLlegaron} pid={pid} abierta={traza} setAbierta={setTraza}
-          plano={`${rev.plano}${vPlano ? ` v${vPlano}` : ""}`} ejemplo={ejemplo} alDecidir={alDecidir}
-          alIr={(t) => { setModo("escena"); r.pausar(); r.ir(t); requestAnimationFrame(() => escena.current?.scrollIntoView({ block: "center", behavior: movimientoReducido() ? "auto" : "smooth" })); }} />
-      )}
-
-      {modo === "resultado" && !ejemplo && !vivo && <MaterialPlano ruta={"/agentes/revisiones/" + rid + "/material"} titulo="Texto del plano preparado para cada especialista en esta revisión" />}
-
-      {modo === "escena" && (<>
-      <div className="grid border border-borde bg-superficie lg:h-160 lg:grid-cols-[minmax(0,1fr)_360px]">
-        <div ref={escena} className="lienzo relative min-h-120 overflow-hidden">
+      <h2 className="rotulo pt-2">Evidencia · plano y mesa de especialistas</h2>
+      <div className="-mt-2 grid border border-borde bg-superficie lg:h-[max(520px,calc(100vh-300px))] lg:grid-cols-[minmax(0,1fr)_360px]">
+        {/* isolate: lo que flota sobre la escena nunca pasa por encima de la barra de navegación */}
+        <div ref={escena} className="lienzo relative isolate min-h-120 overflow-hidden">
+          {con3d && grande === "modelo" && (
+            <div className="absolute inset-0">
+              <VisorIfc url={urlIfc(rid)} plano={rev.plano} alto="h-full"
+                observaciones={filtro && filtro !== "orquestador" ? rev.observaciones.filter((o) => o.rol === filtro) : rev.observaciones}
+                seleccion={elegida} onSeleccion={setElegida} />
+            </div>
+          )}
           {/* El plano: grande, o chico abajo a la derecha cuando la mesa está en grande */}
           {conPlano && (
             <motion.div layout transition={transicion}
-              className={cx("absolute", grande === "plano" ? "inset-0" : "bottom-3 right-3 z-20 h-52 w-80 border border-borde-fuerte")}>
+              className={cx("absolute", grande === "plano" ? "inset-0" : grande === "modelo" ? "hidden" : "bottom-3 right-3 z-20 h-52 w-80 border border-borde-fuerte")}>
               <LienzoCad
                 entidades={ex.entidades}
                 capas={ex.capas.map((c) => ({ nombre: c.nombre, color: colorAci(c.color), entidades: c.entidades }))}
@@ -249,12 +270,13 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
                 compacto={grande === "mesa"}
                 mapaAbierto={false}
                 capa={capa}
+                reserva={grande === "plano" ? RESERVA_MESA[mesaPlegada ? "plegada" : "abierta"] : undefined}
               />
             </motion.div>
           )}
           {/* La mesa: chica arriba a la izquierda, o en grande */}
           <motion.div layout transition={transicion}
-            className={cx("absolute z-10 flex flex-col border-borde-fuerte bg-lienzo", !conPlano ? "inset-0 border-0 p-6" : grande === "mesa" ? "inset-0 border-0 px-6 pt-6 pb-58" : cx("bottom-11 left-12 w-76 border", !mesaPlegada && "h-64"))}>
+            className={cx("absolute z-10 flex flex-col border-borde-fuerte bg-lienzo", grande === "modelo" ? "hidden" : !conPlano ? "inset-0 border-0 p-6" : grande === "mesa" ? "inset-0 border-0 px-6 pt-6 pb-58" : cx("bottom-11 left-12 w-76 border", !mesaPlegada && "h-64"))}>
             {grande === "plano" && conPlano && (
               <div className="flex items-center border-b border-borde">
                 <button type="button" onClick={() => setMesaPlegada((v) => !v)} aria-expanded={!mesaPlegada}
@@ -276,25 +298,19 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
                 }} />
             </div>
           </motion.div>
-          {!conPlano && grande === "plano" && <p className="absolute bottom-3 left-3 z-20 text-meta text-texto-3">Cargando el plano…</p>}
-          {/* El modelo IFC de la revisión, en 3D: solo terminada y con su archivo real */}
-          {grande === "3d" && con3d && (
-            <div className="absolute inset-0 z-20">
-              <VisorIfc url={urlIfc(rid)} className="h-full" plano={rev.plano} observaciones={filtro && filtro !== "orquestador" ? rev.observaciones.filter((o) => o.rol === filtro) : rev.observaciones}
-                seleccion={elegida} onSeleccion={(id) => { setElegida(id); if (id) setPestana("observaciones"); }} />
-            </div>
-          )}
-          {/* Qué va en grande: el plano (como en CAD), la mesa de agentes o el modelo 3D */}
+          {!conPlano && grande === "plano" && !con3d && <p className="absolute bottom-3 left-3 z-20 text-meta text-texto-3">Cargando el plano…</p>}
+          {/* Qué va en grande: el plano (como en CAD) o la mesa de agentes */}
           <div className="absolute right-3 top-3 z-30 flex border border-borde-fuerte bg-lienzo" role="group" aria-label="Qué ver en grande" data-sobre-lienzo>
-            {(con3d ? (["plano", "mesa", "3d"] as const) : (["plano", "mesa"] as const)).map((v) => (
+            {((con3d ? (MODELO_3D_PRINCIPAL ? ["modelo", "plano", "mesa"] : ["plano", "mesa", "modelo"]) : ["plano", "mesa"]) as ("plano" | "modelo" | "mesa")[]).map((v) => (
               <button key={v} type="button" aria-pressed={grande === v} onClick={() => setGrande(v)} disabled={v === "plano" && !conPlano}
+                title={v === "plano" && !conPlano ? "El plano de esta revisión no está disponible" : undefined}
                 className={cx("rotulo px-3 py-1.5 disabled:opacity-40", grande === v ? "bg-acento-fondo text-acento" : "hover:text-texto")}>
-                {v === "plano" ? "Sobre el plano" : v === "mesa" ? "Mesa de agentes" : "Modelo 3D"}
+                {v === "modelo" ? <>Modelo 3D{!MODELO_3D_PRINCIPAL && <span className="text-texto-3"> · beta</span>}</> : v === "plano" ? "Plano 2D" : "Mesa de especialistas"}
               </button>
             ))}
           </div>
           {/* Llamado claro a reproducir cuando la escena está quieta al final */}
-          {grande !== "3d" && !r.jugando && r.t >= linea.dur - 0.01 && !vivo && (
+          {!r.jugando && r.t >= linea.dur - 0.01 && !vivo && grande !== "modelo" && (
             <button type="button" onClick={() => { r.ir(0); reproducir(); }} data-sobre-lienzo
               className="absolute bottom-14 right-4 z-30 flex items-center gap-3 border border-acento-borde bg-lienzo px-5 py-3 text-cuerpo font-medium text-texto hover:bg-acento-fondo">
               <span className="grid size-7 place-items-center bg-acento text-sobre-claro" aria-hidden>
@@ -317,24 +333,13 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
             {(["hilo", "observaciones"] as const).map((v) => (
               <button key={v} type="button" role="tab" aria-selected={pestana === v} onClick={() => setPestana(v)}
                 className={cx("rotulo flex-1 border-b-2 px-3 py-2.5 text-left", pestana === v ? "border-acento text-texto" : "border-transparent text-texto-3 hover:text-texto-2")}>
-                {v === "hilo" ? `Hilo · ${linea.pasos.filter((p) => p.t <= r.t).length}` : `Observaciones · ${visibles.length}`}
+                {v === "hilo" ? `Registro · ${linea.pasos.filter((p) => p.t <= r.t).length}` : `Observaciones · ${visibles.length}`}
               </button>
             ))}
           </div>
-          {pestana === "observaciones" && aparecidas.length > 0 && (
-            <div className="flex items-center gap-1.5 border-b border-borde px-3 py-2">
-              {(["alta", "media", "baja"] as const).map((sv) => (
-                <button key={sv} type="button" aria-pressed={severidad === sv} disabled={porSeveridad[sv] === 0 && severidad !== sv}
-                  onClick={() => setSeveridad(severidad === sv ? null : sv)}
-                  className={cx("px-2 py-1 font-mono text-rotulo font-medium uppercase ring-1 ring-inset disabled:opacity-40", severidad === sv ? SEVERIDAD[sv] : "text-texto-2 ring-borde hover:ring-borde-fuerte")}>
-                  {sv} {porSeveridad[sv]}
-                </button>
-              ))}
-            </div>
-          )}
           {filtro && (
             <div className="flex items-center justify-between border-b border-borde px-3 py-1.5 text-meta text-texto-2">
-              <span className="flex items-center gap-2"><span className={cx("size-2", COLOR[filtro])} aria-hidden />Solo {NOMBRE[filtro]}</span>
+              <span className="flex items-center gap-2"><span className="size-2" style={{ background: TINTA[filtro] }} aria-hidden />Solo {NOMBRE[filtro]}</span>
               <button type="button" className="text-acento hover:underline" onClick={() => setFiltro(null)}>Ver todos</button>
             </div>
           )}
@@ -355,20 +360,15 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
         </aside>
       </div>
 
-      <LineaTiempo linea={linea} r={{ ...r, jugar: reproducir }} vivo={vivo} />
-      <div className="flex justify-end">
-        <button type="button" onClick={() => setAyuda((v) => !v)} aria-expanded={ayuda} className="text-meta text-texto-3 hover:text-texto-2" title="Atajos de teclado (?)">
-          ? Atajos
-        </button>
+      <div title="Tiempo comprimido: cada mensaje ocupa lo mismo, en el orden real. Espacio reproduce o pausa · flechas avanzan de mensaje en mensaje · clic en un mensaje para ir a ese momento.">
+        <LineaTiempo linea={linea} r={{ ...r, jugar: reproducir }} vivo={vivo} />
       </div>
-      {ayuda && (
-        <p className="border border-borde bg-superficie px-4 py-2 text-meta text-texto-2">
-          Tiempo comprimido: cada mensaje ocupa lo mismo, en el orden real. Espacio reproduce o pausa · flechas en la línea de tiempo avanzan de mensaje en mensaje · clic en un mensaje para ir a ese momento · ? muestra u oculta esta ayuda.
-        </p>
-      )}
 
-      <MatrizRespuestas ahora={ahora} />
-      </>)}
+      {!ejemplo && !vivo && <MaterialPlano ruta={"/agentes/revisiones/" + rid + "/material"} titulo="Texto del plano preparado para cada especialista en esta revisión" />}
+
+      <InformeDetalle ahora={ahora} rev={rev} linea={linea} t={r.t} alVer={verComoLlegaron} pid={pid} abierta={traza} setAbierta={(id) => { setTraza(id); if (id) setElegidaSolo(id); }}
+        plano={`${rev.plano}${vPlano ? ` v${vPlano}` : ""}`} ejemplo={ejemplo} alDecidir={alDecidir}
+        alIr={(t) => { escena.current?.scrollIntoView({ block: "center", behavior: movimientoReducido() ? "auto" : "smooth" }); r.pausar(); r.ir(t); }} />
     </main>
   );
 }
@@ -393,3 +393,14 @@ const NORMAS_EJEMPLO = [
   { nombre: "RIDAA", version: null, posterior: false },
   { nombre: "OGUC", version: null, posterior: false },
 ];
+
+/**
+ * Quién inició la revisión, sin mostrar su correo en pantalla: el nombre con que aparece en los
+ * planos del proyecto si calza, o la parte del correo antes de la arroba.
+ */
+function autorVisible(creadoPor: string | null, documentos: Documento[] | undefined): string {
+  if (!creadoPor) return "Muzubi";
+  const usuario = documentos?.map((d) => d.ultima_version.subido_por).find((u) => u.id === creadoPor || u.nombre === creadoPor);
+  if (usuario) return usuario.nombre;
+  return creadoPor.includes("@") ? creadoPor.split("@")[0] : creadoPor;
+}

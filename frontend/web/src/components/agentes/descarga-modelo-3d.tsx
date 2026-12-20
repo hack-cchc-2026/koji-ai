@@ -1,0 +1,127 @@
+"use client";
+
+import { useState } from "react";
+import type { Documento } from "@/api/archivos-tipos";
+import { boton, campo } from "@/components/ui";
+import { Interferencias3d } from "./interferencias-3d";
+
+const roles = [
+  ["arquitectura", "Arquitectura", /arquitect|\barq\b/i],
+  ["estructura", "Estructura", /estruct|c[aá]lculo/i],
+  ["agua", "Agua potable", /agua|potable/i],
+  ["alcantarillado", "Alcantarillado", /alcantar|desag/i],
+] as const;
+
+export function DescargaModelo3d({ pid, planos }: { pid: string; planos: Documento[] }) {
+  const [elegidos, setElegidos] = useState<Record<string, string>>({});
+  const [altura, setAltura] = useState("");
+  const [unidad, setUnidad] = useState("");
+  const [estado, setEstado] = useState("");
+  const [cargando, setCargando] = useState(false);
+  const opciones = planos.filter(
+    (d) => !/el[eé]ctri|alumbrado|empalme|canalizaci[oó]n/i.test(d.nombre + " " + d.ultima_version.archivo),
+  );
+  const seleccion = roles.map(([rol, label, re]) => {
+    const posibles = opciones.filter((d) => re.test(d.nombre + " " + d.ultima_version.archivo));
+    const id = elegidos[rol] ?? (posibles.length === 1 ? posibles[0].ultima_version.id : "");
+    return { rol, label, id: opciones.some((d) => d.ultima_version.id === id) ? id : "" };
+  });
+  const completos = seleccion.every((p) => p.id) && new Set(seleccion.map((p) => p.id)).size === roles.length;
+  const params = new URLSearchParams({ altura, unidad });
+  for (const { rol, id } of seleccion) params.set(rol, id);
+  const base = "/api/agentes/proyectos/" + encodeURIComponent(pid);
+  const url = base + "/solidos-3d.json?" + params;
+  const descargar = async () => {
+    setCargando(true);
+    setEstado("");
+    try {
+      const res = await fetch(base + "/modelo-3d.ifc?" + params);
+      if (!res.ok) throw new Error((await res.json()).error || "No se pudo preparar el modelo.");
+      const blob = await res.blob();
+      if (!(await blob.slice(-64).text()).includes("END-ISO-10303-21;"))
+        throw new Error("Descarga incompleta. Intenta nuevamente.");
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = "Muzubi-3D.ifc";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+      setEstado("IFC4 generado con los cuatro planos seleccionados.");
+    } catch (error) {
+      setEstado(error instanceof Error ? error.message : "No se pudo generar el IFC.");
+    } finally {
+      setCargando(false);
+    }
+  };
+  return (
+    <details className="rounded-xl border border-borde p-4 text-meta text-texto-2">
+      <summary className="cursor-pointer font-semibold">Modelo 3D preliminar · IFC4</summary>
+      <div className="mt-3 space-y-3">
+        <p>Selecciona cuatro planos distintos. La descarga excluye los eléctricos y no inicia una revisión.</p>
+        {seleccion.map(({ rol, label, id }) => (
+          <label className="block" key={rol}>
+            {label}
+            <select
+              className={campo}
+              value={id}
+              disabled={cargando}
+              onChange={(e) => {
+                setElegidos({ ...elegidos, [rol]: e.target.value });
+                setEstado("");
+              }}
+            >
+              <option value="">Seleccionar plano</option>
+              {opciones.map((d) => (
+                <option key={d.id} value={d.ultima_version.id}>
+                  {d.nombre} (v{d.ultima_version.numero})
+                </option>
+              ))}
+            </select>
+          </label>
+        ))}
+        <label className="block">
+          Unidad de arquitectura
+          <select
+            className={campo}
+            value={unidad}
+            disabled={cargando}
+            onChange={(e) => {
+              setUnidad(e.target.value);
+              setEstado("");
+            }}
+          >
+            <option value="">Automática</option>
+            <option value="mm">Milímetros</option>
+            <option value="cm">Centímetros</option>
+            <option value="m">Metros</option>
+          </select>
+        </label>
+        <label className="block">
+          Altura entre pisos (m)
+          <input
+            type="number"
+            min="2"
+            max="6"
+            step="0.01"
+            className={campo}
+            value={altura}
+            disabled={cargando}
+            placeholder="Según NPT o 2,60 m"
+            onChange={(e) => {
+              setAltura(e.target.value);
+              setEstado("");
+            }}
+          />
+        </label>
+        <p>
+          Se modela una vez cada planta identificada. Verifica la altura, las secciones, los diámetros y las cotas de
+          montaje estimadas antes de usar el modelo.
+        </p>
+        <button type="button" className={boton.secundario} disabled={cargando || !completos} onClick={descargar}>
+          {cargando ? "Generando sólidos…" : "Descargar modelo 3D IFC"}
+        </button>
+        <p role="status">{!completos ? "Falta elegir cuatro versiones diferentes." : estado}</p>
+        <Interferencias3d key={url} url={url} bloqueado={!completos || cargando} />
+      </div>
+    </details>
+  );
+}
