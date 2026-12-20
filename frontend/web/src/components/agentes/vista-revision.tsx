@@ -20,7 +20,7 @@ import { boton, cx, FilasEsqueleto, MensajeError } from "@/components/ui";
 import { PildoraRevision } from "./estado";
 import { CapaAgentes, Hilo, LineaTiempo, Mesa, TarjetaContexto, TINTA, useReproduccion } from "./mesa-revision";
 import { Cifras, Conclusion, InformeDetalle } from "./informe";
-import { TarjetaObservacion, useEstadosSimulados } from "./observaciones";
+import { TarjetaObservacion } from "./observaciones";
 import { armarLinea, hastaAhora, ORDEN_GRAVEDAD } from "./reproduccion";
 
 /**
@@ -52,7 +52,9 @@ const VisorIfc = dynamic(() => import("./visor-ifc").then((m) => m.VisorIfc), {
 export function VistaRevision({ pid, rid }: { pid: string; rid: string }) {
   const ejemplo = rid === "ejemplo";
   const { data: real, error, mutate } = useRevision(ejemplo ? null : rid);
-  const rev = ejemplo ? REVISION_EJEMPLO : real;
+  // El ejemplo guarda sus decisiones solo en esta página.
+  const [revEjemplo, setRevEjemplo] = useState(REVISION_EJEMPLO);
+  const rev = ejemplo ? revEjemplo : real;
   const { data: exReal } = useExtraccion(!ejemplo && rev ? rev.version_id : null, null);
   // La escena se arma solo en el navegador: el lienzo dibuja con Path2D, y las horas y los
   // ángulos de la mesa saldrían distintos en el servidor.
@@ -71,14 +73,15 @@ export function VistaRevision({ pid, rid }: { pid: string; rid: string }) {
     );
   }
   if (!rev || !enNavegador) return <FilasEsqueleto filas={8} />;
-  return <Escena pid={pid} rid={rid} rev={rev} ex={ex} ejemplo={ejemplo} proyecto={proyecto} alDetener={async () => mutate(await detenerRevision(rid), { revalidate: false })} />;
+  return <Escena pid={pid} rid={rid} rev={rev} ex={ex} ejemplo={ejemplo} proyecto={proyecto} alDetener={async () => mutate(await detenerRevision(rid), { revalidate: false })}
+    alDecidir={(r) => (ejemplo ? setRevEjemplo(r) : mutate(r, { revalidate: false }))} />;
 }
 
 const nada = () => () => {};
 
-function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener }: {
+function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: {
   pid: string; rid: string; rev: Revision; ex: PlanoExtraccion | undefined; ejemplo: boolean;
-  proyecto: { nombre: string; documentos: Documento[] } | undefined; alDetener: () => void;
+  proyecto: { nombre: string; documentos: Documento[] } | undefined; alDetener: () => void; alDecidir: (r: Revision) => void;
 }) {
   const vivo = enCurso(rev.estado);
   const linea = useMemo(() => armarLinea(rev), [rev]);
@@ -94,7 +97,6 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener }: {
   const [mesaPlegada, setMesaPlegada] = useState(true);
   // Terminada, lo primero son las observaciones (el entregable); en vivo, la conversación.
   const [pestana, setPestana] = useState<"hilo" | "observaciones">(vivo ? "hilo" : "observaciones");
-  const estados = useEstadosSimulados(rid);
   // Qué traza está abierta en la tabla. La primera grave parte abierta: así se entiende sin explicarla.
   const [traza, setTraza] = useState<string | null>(() => rev.observaciones.find((o) => o.severidad === "alta")?.id ?? rev.observaciones[0]?.id ?? null);
   const verTraza = (id: string) => {
@@ -331,7 +333,7 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener }: {
           </div>
           {filtro && (
             <div className="flex items-center justify-between border-b border-borde px-3 py-1.5 text-meta text-texto-2">
-              <span className="flex items-center gap-2"><span className="size-2" style={{ background: TINTA[filtro] }} aria-hidden />Solo {filtro === "orquestador" ? "Coordinador" : NOMBRE[filtro]}</span>
+              <span className="flex items-center gap-2"><span className="size-2" style={{ background: TINTA[filtro] }} aria-hidden />Solo {NOMBRE[filtro]}</span>
               <button type="button" className="text-acento hover:underline" onClick={() => setFiltro(null)}>Ver todos</button>
             </div>
           )}
@@ -343,8 +345,8 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener }: {
             ) : (
               <ul className="divide-y divide-borde">
                 {visibles.map((o) => (
-                  <TarjetaObservacion key={o.id} o={o} activa={elegida === o.id} t={r.t} linea={linea} alElegir={() => setElegida(elegida === o.id ? null : o.id)}
-                    estado={estados.valor[o.id] ?? "abierta"} alCambiarEstado={(e) => estados.poner(o.id, e)} pid={pid} alVerTraza={() => verTraza(o.id)} />
+                  <TarjetaObservacion key={o.id} rev={rev} o={o} activa={elegida === o.id} t={r.t} linea={linea} alElegir={() => setElegida(elegida === o.id ? null : o.id)}
+                    pid={pid} alDecidir={() => verTraza(o.id)} />
                 ))}
               </ul>
             )}
@@ -358,8 +360,8 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener }: {
 
       {!ejemplo && !vivo && <MaterialPlano ruta={"/agentes/revisiones/" + rid + "/material"} titulo="Texto del plano preparado para cada especialista en esta revisión" />}
 
-      <InformeDetalle ahora={ahora} rev={rev} linea={linea} t={r.t} estados={estados} alVer={verComoLlegaron} pid={pid} abierta={traza} setAbierta={(id) => { setTraza(id); if (id) setElegidaSolo(id); }}
-        plano={`${rev.plano}${vPlano ? ` v${vPlano}` : ""}`}
+      <InformeDetalle ahora={ahora} rev={rev} linea={linea} t={r.t} alVer={verComoLlegaron} pid={pid} abierta={traza} setAbierta={(id) => { setTraza(id); if (id) setElegidaSolo(id); }}
+        plano={`${rev.plano}${vPlano ? ` v${vPlano}` : ""}`} ejemplo={ejemplo} alDecidir={alDecidir}
         alIr={(t) => { escena.current?.scrollIntoView({ block: "center", behavior: movimientoReducido() ? "auto" : "smooth" }); r.pausar(); r.ir(t); }} />
     </main>
   );

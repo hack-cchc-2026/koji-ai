@@ -4,7 +4,8 @@
 //    las normas si falta) y arma el encargo de cada especialista.
 // 2. Ronda 1: cada especialista revisa y entrega observaciones.
 // 3. Ronda 2: cada uno lee lo que dijeron los demás y responde (de acuerdo, objeta, interferencia).
-// 4. consolidar: el LLM del orquestador escribe el resumen. La salida descargable es el IFC.
+// 4. consolidar: el LLM del orquestador escribe el resumen y sugiere una decisión por observación
+//    (el coordinador la acepta, la ajusta o no). La salida descargable es el IFC.
 //
 // Decisiones del coordinador (tabla decisiones): las vigentes van en el encargo de cada especialista
 // y en el resumen, para no reabrir lo decidido. El coordinador decide sobre una observación con
@@ -17,7 +18,7 @@ import { Agent, getAgentByName } from "agents";
 import { z } from "zod";
 import { DEF_ROL, LIMITES, nombreEspecialista, ROLES } from "../config";
 import { generarContexto, leerContexto } from "../contextos";
-import { decisionesMd, RegistroDecisiones, type Decision } from "../decisiones";
+import { aplicarSugerencias, decisionesMd, RegistroDecisiones, SUGERENCIA, type Decision } from "../decisiones";
 import { compararPlanos } from "../coordinacion";
 import { capasDeRol, leerExtraccion, leerVersion, normasParaRol, planoParaRol } from "../expediente";
 import { pedirJson, type Uso } from "../llm";
@@ -248,6 +249,7 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
     this.setState({ ...this.state, estado: "consolidando" });
     this.decir("todos", "nota", "Consolido las observaciones de todos.");
     let resumen = resumenSinLLM(this.state.observaciones);
+    let sugerencias: z.infer<typeof SUGERENCIA>[] = [];
     if (this.state.tokens < this.state.max_tokens && this.state.observaciones.length) {
       // Se leen de nuevo: pudo haber decisiones durante la revisión.
       const md = decisionesMd(await this.decisiones());
@@ -259,26 +261,31 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
             configLLM(this.env, "orquestador"),
             {
               sistema:
-                `Eres el coordinador de una revisión de un proyecto de construcción en Chile. Con las observaciones ` +
+                `Eres el orquestador de una revisión de un proyecto de construcción en Chile. Con las observaciones ` +
                 `de los especialistas y sus respuestas, escribe un resumen ejecutivo en Markdown (español): ` +
                 `"## Prioridades" (lo que hay que corregir primero, citando los ids), "## Interferencias entre ` +
                 `especialidades" y "## Puntos en discusión" (donde hubo objeciones). Si te paso decisiones del ` +
                 `coordinador, agrega "## Relación con decisiones anteriores": qué observaciones ya están resueltas por ` +
-                `una decisión o la contradicen (con sus ids). No inventes nada que no esté en las observaciones.`,
+                `una decisión o la contradicen (con sus ids). No inventes nada que no esté en las observaciones.\n\n` +
+                `Además, en "sugerencias", propón al coordinador una decisión por cada observación que no esté ya ` +
+                `resuelta por una decisión vigente: qué queda (la solución concreta, apoyada en lo que propusieron los ` +
+                `especialistas), qué disciplina cede si alguna y el motivo en una frase. El coordinador decide: tú solo sugieres.`,
               usuario: this.state.observaciones.map(lineaConRespuestas).join("\n") + decisionesCoordinador,
-              esquema: z.object({ markdown: z.string().min(20) }),
+              esquema: z.object({ markdown: z.string().min(20), sugerencias: z.array(SUGERENCIA).default([]) }),
               max_llamadas: 2,
             },
             uso,
           ),
         );
         resumen = r.markdown;
+        sugerencias = r.sugerencias;
       } catch (e) {
         this.decir("todos", "error", `No pude escribir el resumen con el LLM (${mensajeDe(e)}); queda el resumen simple.`);
       }
       this.sumarTokens(uso.tokens);
     }
-    this.setState({ ...this.state, resumen });
+    // Sobre las observaciones de ahora: pudo haber decisiones mientras el LLM escribía.
+    this.setState({ ...this.state, resumen, observaciones: aplicarSugerencias(this.state.observaciones, sugerencias) });
     this.decir("todos", "resumen", resumen);
     await this.cerrar("terminada", null);
   }

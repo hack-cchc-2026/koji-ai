@@ -36,7 +36,7 @@ export function BotonReprocesar({ version, alEncolar }: { version: Version; alEn
         type="button"
         onClick={reprocesar}
         disabled={enviando || ocupada}
-        className={boton.secundario}
+        className={boton.fantasma}
         title="Vuelve a leer el archivo original y reemplaza lo que ve el agente"
       >
         {enviando ? "Enviando…" : "Reprocesar"}

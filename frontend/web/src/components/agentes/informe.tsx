@@ -10,7 +10,8 @@ import { DUR, EASE } from "@/lib/movimiento";
 import { boton, cx, Tarjeta } from "@/components/ui";
 import { SEVERIDAD } from "./estado";
 import { POSTURA } from "./mesa-revision";
-import { ESTADO_OBS, type EstadoObs, EstadoSegmentado, exportarCsv, NormaCitada, SinContraste, TINTA_POSTURA, type useEstadosSimulados } from "./observaciones";
+import { FormularioDecision, SelloDecision, textoDecision } from "./decision";
+import { exportarCsv, NormaCitada, SinContraste, TINTA_POSTURA } from "./observaciones";
 import type { HastaAhora, Linea } from "./reproduccion";
 
 // ---------- Informe: el resultado, sin animación ----------
@@ -57,33 +58,35 @@ export function Cifras({ ahora, alReproducir, jugando }: { ahora: HastaAhora; al
   );
 }
 
-/** La conclusión del coordinador: va arriba, junto a las cifras, porque es el veredicto. */
+/** La síntesis del orquestador: va arriba, junto a las cifras, porque es el veredicto. */
 export function Conclusion({ ahora, rev }: { ahora: HastaAhora; rev: Revision }) {
   if (!ahora.fin || !rev.resumen) return null;
   return (
     <section className="border border-borde bg-superficie px-4 py-3">
-      <h2 className="rotulo mb-1">Conclusión del coordinador</h2>
+      <h2 className="rotulo mb-1">Conclusión del orquestador</h2>
       <p className="max-w-prose whitespace-pre-wrap text-cuerpo text-texto">{rev.resumen}</p>
     </section>
   );
 }
 
 /** Debajo de la escena: la tabla de observaciones con su trazabilidad y, plegado, quién respondió a quién. */
-export function InformeDetalle({ ahora, rev, linea, t, estados, alVer, alIr, plano, pid, abierta, setAbierta }: {
-  ahora: HastaAhora; rev: Revision; linea: Linea; t: number; estados: ReturnType<typeof useEstadosSimulados>; alVer: (obs?: string) => void;
+export function InformeDetalle({ ahora, rev, linea, t, alVer, alIr, plano, pid, abierta, setAbierta, ejemplo, alDecidir }: {
+  ahora: HastaAhora; rev: Revision; linea: Linea; t: number; alVer: (obs?: string) => void;
   pid: string; abierta: string | null; setAbierta: (id: string | null) => void;
-  alIr: (t: number) => void; plano: string;
+  alIr: (t: number) => void; plano: string; ejemplo: boolean; alDecidir: (r: Revision) => void;
 }) {
   const [severidad, setSeveridad] = useState<Observacion["severidad"] | null>(null);
   const [rol, setRol] = useState<Rol | null>(null);
   const { obs, respuestas, cuenta, fin } = ahora;
-  const lista = obs.filter((o) => (!severidad || o.severidad === severidad) && (!rol || o.rol === rol));
+  const [pendientes, setPendientes] = useState(false);
+  const lista = obs.filter((o) => (!severidad || o.severidad === severidad) && (!rol || o.rol === rol) && (!pendientes || !o.decision));
+  const sinDecidir = obs.filter((o) => !o.decision).length;
 
   return (
     <div className="space-y-5">
       <Tarjeta
-        titulo={`Observaciones y su trazabilidad · ${lista.length}${lista.length !== obs.length ? ` de ${obs.length}` : ""}`}
-        accion={<button type="button" onClick={() => exportarCsv(rev, estados.valor)} className="text-meta text-acento hover:underline">Exportar CSV</button>}
+        titulo={`Observaciones y su trazabilidad · ${lista.length}${lista.length !== obs.length ? ` de ${obs.length}` : ""} · ${sinDecidir === 0 ? "todas decididas" : `${sinDecidir} sin decidir`}`}
+        accion={<button type="button" onClick={() => exportarCsv(rev)} className="text-meta text-acento hover:underline">Exportar CSV</button>}
       >
         <div className="flex flex-wrap items-center gap-1.5 border-b border-borde px-4 py-2">
           {(["alta", "media", "baja"] as const).map((sv) => (
@@ -99,13 +102,18 @@ export function InformeDetalle({ ahora, rev, linea, t, estados, alVer, alIr, pla
               <span className="size-2" style={{ background: `var(--color-agente-${r})` }} aria-hidden />{NOMBRE[r]}
             </button>
           ))}
+          <span className="mx-2 h-4 w-px bg-borde" aria-hidden />
+          <button type="button" aria-pressed={pendientes} onClick={() => setPendientes(!pendientes)}
+            className={cx("px-2 py-1 text-meta ring-1 ring-inset", pendientes ? "bg-acento-fondo text-acento ring-acento-borde" : "text-texto-2 ring-borde hover:ring-borde-fuerte")}>
+            Solo sin decidir
+          </button>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-200 border-collapse text-meta">
             <thead>
               <tr className="border-b border-borde">
-                {["", "Gravedad", "Especialidad", "Recinto", "Observación", "Respuestas", "Estado", ""].map((h, i) => (
-                  <th key={i} className="rotulo px-4 py-2 text-left font-medium" title={h === "Estado" ? "Todavía no se guarda en el servidor: queda solo en este navegador" : undefined}>{h === "Estado" ? "Estado · local" : h}</th>
+                {["", "Gravedad", "Especialidad", "Recinto", "Observación", "Respuestas", "Decisión", ""].map((h, i) => (
+                  <th key={i} className="rotulo px-4 py-2 text-left font-medium">{h}</th>
                 ))}
               </tr>
             </thead>
@@ -125,7 +133,6 @@ export function InformeDetalle({ ahora, rev, linea, t, estados, alVer, alIr, pla
                     <p className="text-cuerpo text-texto">{o.titulo}</p>
                     {o.norma && <p className="font-mono text-texto-3">{o.norma}</p>}
                     {fin && o.respuestas.length === 0 && <SinContraste />}
-                    {o.decision && <p className="rotulo mt-1 text-texto-2">Con decisión del coordinador</p>}
                   </td>
                   <td className="px-4 py-2.5">
                     <span className="flex flex-wrap gap-1">
@@ -138,16 +145,17 @@ export function InformeDetalle({ ahora, rev, linea, t, estados, alVer, alIr, pla
                     </span>
                   </td>
                   <td className="px-4 py-2.5">
-                    <span onClick={(e) => e.stopPropagation()}>
-                      <EstadoSegmentado titulo={o.titulo} estado={estados.valor[o.id] ?? "abierta"} alCambiar={(e) => estados.poner(o.id, e)} />
-                    </span>
+                    <span className="block max-w-56"><SelloDecision rev={rev} o={o} /></span>
                   </td>
                   <td className="px-4 py-2.5 text-right"><button type="button" onClick={(e) => { e.stopPropagation(); alVer(o.id); }} className="whitespace-nowrap text-acento hover:underline">Ubicar ↑</button></td>
                 </tr>
                 {abierta === o.id && (
                   <tr className="bg-superficie-2">
                     <td colSpan={8} className="px-4 pb-4 pt-1">
-                      <Traza o={o} linea={linea} t={t} plano={plano} estado={estados.valor[o.id] ?? "abierta"} alIr={alIr} pid={pid} />
+                      <div className="space-y-3">
+                        <Traza rev={rev} o={o} linea={linea} t={t} plano={plano} alIr={alIr} pid={pid} />
+                        <FormularioDecision key={o.decision ?? "nueva"} rev={rev} o={o} ejemplo={ejemplo} alDecidir={alDecidir} />
+                      </div>
                     </td>
                   </tr>
                 )}
@@ -216,7 +224,7 @@ export function InformeDetalle({ ahora, rev, linea, t, estados, alVer, alIr, pla
  * qué se leyó, contra qué norma, quién la levantó, quién respondió, qué decidió el coordinador
  * y qué decidió una persona. Cada paso lleva a su momento en la reproducción.
  */
-export function Traza({ o, linea, t, plano, estado, alIr, pid }: { o: Observacion; linea: Linea; t: number; plano: string; estado: EstadoObs; alIr: (t: number) => void; pid: string }) {
+export function Traza({ rev, o, linea, t, plano, alIr, pid }: { rev: Revision; o: Observacion; linea: Linea; t: number; plano: string; alIr: (t: number) => void; pid: string }) {
   const pasoObs = linea.pasos.find((p) => p.m.tipo === "observacion" && p.obs?.id === o.id);
   const pasosResp = linea.pasos.filter((p) => p.m.tipo === "respuesta" && p.obs?.id === o.id);
   const pasoResumen = linea.pasos.find((p) => p.m.tipo === "resumen");
@@ -241,13 +249,12 @@ export function Traza({ o, linea, t, plano, estado, alIr, pid }: { o: Observacio
       estado: pasosResp.length === 0 ? "falta" : pasosResp.every((p) => p.t <= t) ? "ok" : "pendiente",
     },
     {
-      rotulo: "5 · Coordinador",
-      texto: o.decision ? "Decidió" : enResumen ? "La incluyó en la conclusión" : "Consolidó",
-      detalle: o.decision ? <span className="font-mono">{o.decision}</span> : undefined,
+      rotulo: "5 · Orquestador",
+      texto: enResumen ? "La incluyó en la conclusión" : "Consolidó",
       t: pasoResumen?.t,
       estado: pasoResumen && pasoResumen.t <= t ? "ok" : "pendiente",
     },
-    { rotulo: "6 · Tú", texto: ESTADO_OBS[estado], detalle: estado === "abierta" ? "falta tu decisión" : "decidido", estado: estado === "abierta" ? "pendiente" : "ok" },
+    { rotulo: "6 · Coordinador", texto: o.decision ? "Decidió" : "Sin decisión", detalle: o.decision ? textoDecision(rev, o) ?? o.decision : "falta tu decisión", estado: o.decision ? "ok" : "pendiente" },
   ];
 
   return (

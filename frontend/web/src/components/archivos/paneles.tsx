@@ -1,13 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { procesarCola } from "@/api/archivos";
 import type { Evento, Trabajo } from "@/api/archivos-tipos";
 import { errorLegible, hace } from "@/lib/formato";
 import { boton, cx, EstadoVacio, FilasEsqueleto, IconoTipo, MensajeError, Tarjeta } from "@/components/ui";
 
+/**
+ * Lo que espera procesarse, arriba de la actividad. Sin nada en espera no se dibuja: lo terminado
+ * ya está en la actividad.
+ */
 export function PanelCola({
   pid,
   trabajos,
@@ -28,11 +32,6 @@ export function PanelCola({
   const enFila = delProyecto
     .filter((t) => t.estado === "tomado" || t.posicion != null)
     .sort((a, b) => (a.estado === "tomado" ? -1 : b.estado === "tomado" ? 1 : (a.posicion ?? 0) - (b.posicion ?? 0)));
-  // Un reproceso deja dos trabajos de la misma versión: se muestra solo el último intento.
-  const vistas = new Set<string>();
-  const recientes = delProyecto
-    .filter((t) => (t.estado === "hecho" || t.estado === "error") && !vistas.has(t.version.id) && !!vistas.add(t.version.id))
-    .slice(0, 4);
 
   async function procesar() {
     setProcesando(true);
@@ -49,34 +48,28 @@ export function PanelCola({
     }
   }
 
+  if (error == null && fallo == null && !aviso && enFila.length === 0) return null;
+
   return (
-    <Tarjeta
-      titulo={
-        <span className="flex items-center gap-2">
-          Cola de procesamiento
-          {enFila.length > 0 && <span className="rounded-full bg-superficie-2 px-1.5 font-mono text-meta text-texto-2">{enFila.length}</span>}
-        </span>
-      }
-      accion={
-        <button className={boton.fantasma} onClick={procesar} disabled={procesando} title="Procesa ahora lo pendiente, sin esperar al ciclo automático">
-          {procesando ? "Procesando…" : "Procesar ahora"}
-        </button>
-      }
-    >
-      {!trabajos && !error && <FilasEsqueleto filas={2} />}
+    <div className="border-b border-borde">
+      <div className="flex items-center justify-between gap-2 px-4 pt-3">
+        <p className="rotulo">En espera · <span className="font-mono">{enFila.length}</span></p>
+        {enFila.length > 0 && (
+          <button className={boton.fantasma} onClick={procesar} disabled={procesando} title="Procesa ahora lo pendiente, sin esperar al ciclo automático">
+            {procesando ? "Procesando…" : "Procesar ahora"}
+          </button>
+        )}
+      </div>
       {error != null && <MensajeError error={error} className="m-3" />}
       {fallo != null && <MensajeError error={fallo} className="m-3" />}
-      {aviso && <p className="mx-4 mt-3 text-meta text-texto-2">{aviso}</p>}
-      {trabajos && enFila.length === 0 && (
-        <p className="px-4 py-4 text-cuerpo text-texto-2">Nada en espera. Todo lo subido ya está procesado.</p>
-      )}
+      {aviso && <p className="mx-4 mt-1 text-meta text-texto-2">{aviso}</p>}
       {enFila.length > 0 && (
         <ol className="divide-y divide-borde">
           {enFila.map((t) => (
             <li key={t.id} className="flex items-center gap-3 px-4 py-2">
               <span
                 className={cx(
-                  "grid size-6 shrink-0 place-items-center rounded-full font-mono text-rotulo font-semibold",
+                  "grid size-6 shrink-0 place-items-center font-mono text-rotulo font-semibold",
                   t.estado === "tomado" ? "bg-acento text-sobre-claro" : "bg-superficie-2 text-texto",
                 )}
                 aria-label={t.estado === "tomado" ? "Procesando" : `Posición ${t.posicion}`}
@@ -96,24 +89,7 @@ export function PanelCola({
           ))}
         </ol>
       )}
-      {recientes.length > 0 && (
-        <div className="border-t border-borde px-4 py-2">
-          <p className="mb-1 text-rotulo font-medium uppercase tracking-wide text-texto-3">Terminados</p>
-          <ul className="space-y-0.5">
-            {recientes.map((t) => (
-              <li key={t.id} className="flex items-center justify-between gap-2 text-meta">
-                <span className="truncate text-texto-2">
-                  {t.documento.nombre} <span className="font-mono">v{t.version.numero}</span>
-                </span>
-                <span className={t.estado === "error" ? "text-peligro" : "text-ok"}>
-                  {t.estado === "error" ? "Error" : "Listo"}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-    </Tarjeta>
+    </div>
   );
 }
 
@@ -127,23 +103,27 @@ export function PanelActividad({
   pid,
   eventos,
   error,
+  pendientes,
 }: {
   pid: string;
   eventos: Evento[] | undefined;
   error: unknown;
+  /** Lo que espera procesarse (PanelCola), arriba de lo ya ocurrido. */
+  pendientes?: ReactNode;
 }) {
   return (
-    <Tarjeta titulo="Actividad reciente">
+    <Tarjeta titulo="Actividad">
+      {pendientes}
       {!eventos && !error && <FilasEsqueleto filas={3} />}
       {error != null && <MensajeError error={error} className="m-3" />}
       {eventos && eventos.length === 0 && <EstadoVacio titulo="Sin actividad todavía">Las subidas y el procesamiento aparecerán aquí.</EstadoVacio>}
       {eventos && eventos.length > 0 && (
-        <ol className="max-h-[420px] overflow-y-auto px-4 py-2">
+        <ol className="max-h-120 overflow-y-auto px-4 py-2">
           {eventos.map((e, i) => (
             <li key={i} className="relative flex gap-3 pb-3 last:pb-1">
               <span
                 className={cx(
-                  "mt-1.5 size-2 shrink-0 rounded-full ring-4 ring-superficie",
+                  "mt-1.5 size-2 shrink-0",
                   e.tipo === "subida" ? "bg-acento" : e.tipo === "procesado" ? "bg-ok" : "bg-peligro",
                 )}
                 aria-hidden
@@ -158,7 +138,7 @@ export function PanelActividad({
                     <>{VERBO[e.tipo]} </>
                   )}
                   <Link href={`/proyectos/${pid}/documentos/${e.documento.id}`} className="font-medium text-texto hover:text-acento hover:underline">
-                    <IconoTipo tipo={e.documento.tipo} className="mr-1 inline size-3.5 align-[-2px]" />
+                    <IconoTipo tipo={e.documento.tipo} className="mr-1 inline size-3.5" />
                     {e.documento.nombre}
                   </Link>{" "}
                   <span className="font-mono text-meta text-texto-2">v{e.version}</span>

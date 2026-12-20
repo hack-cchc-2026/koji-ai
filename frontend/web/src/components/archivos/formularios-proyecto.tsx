@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSWRConfig } from "swr";
 
 import { borrarProyecto, crearProyecto, editarProyecto } from "@/api/archivos";
@@ -120,5 +120,40 @@ export function ConfirmarBorrado({ proyecto, alCerrar, alBorrar }: { proyecto: P
       </div>
       {error != null && <MensajeError error={error} />}
     </form>
+  );
+}
+
+/** Menú de un proyecto: editar o borrar. En la fila de la lista y junto al título del proyecto. */
+export function MenuProyecto({ nombre, alEditar, alBorrar }: { nombre: string; alEditar: () => void; alBorrar: () => void }) {
+  const [abierto, setAbierto] = useState(false);
+  const caja = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!abierto) return;
+    const fuera = (e: MouseEvent) => !caja.current?.contains(e.target as Node) && setAbierto(false);
+    const tecla = (e: KeyboardEvent) => e.key === "Escape" && setAbierto(false);
+    document.addEventListener("mousedown", fuera);
+    document.addEventListener("keydown", tecla);
+    return () => {
+      document.removeEventListener("mousedown", fuera);
+      document.removeEventListener("keydown", tecla);
+    };
+  }, [abierto]);
+  return (
+    <div ref={caja} className="relative flex items-center pr-2">
+      <button type="button" onClick={() => setAbierto((v) => !v)} aria-haspopup="menu" aria-expanded={abierto} aria-label={`Acciones de ${nombre}`}
+        className="grid size-8 place-items-center text-texto-3 hover:bg-superficie-2 hover:text-texto">
+        <svg viewBox="0 0 16 16" className="size-4" fill="currentColor" aria-hidden><circle cx="3" cy="8" r="1.3" /><circle cx="8" cy="8" r="1.3" /><circle cx="13" cy="8" r="1.3" /></svg>
+      </button>
+      {abierto && (
+        <div role="menu" className="absolute right-2 top-full z-20 w-44 border border-borde-fuerte bg-superficie py-1">
+          <button role="menuitem" type="button" onClick={() => { setAbierto(false); alEditar(); }} className="block w-full px-3 py-1.5 text-left text-cuerpo text-texto hover:bg-superficie-2">
+            Editar nombre
+          </button>
+          <button role="menuitem" type="button" onClick={() => { setAbierto(false); alBorrar(); }} className="block w-full px-3 py-1.5 text-left text-cuerpo text-peligro hover:bg-peligro-fondo">
+            Borrar proyecto…
+          </button>
+        </div>
+      )}
+    </div>
   );
 }

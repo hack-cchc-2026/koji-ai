@@ -24,10 +24,10 @@ export function TablaDocumentos({
 
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[720px] text-cuerpo">
+      <table className="w-full min-w-180 text-cuerpo">
         <thead>
           <tr className="border-b border-borde text-left text-rotulo font-medium uppercase tracking-wide text-texto-2">
-            <th className="w-[38%] px-4 py-2 font-medium">Nombre</th>
+            <th className="w-2/5 px-4 py-2 font-medium">Nombre</th>
             <th className="px-3 py-2 font-medium">Versión</th>
             <th className="px-3 py-2 font-medium">Estado</th>
             <th className="px-3 py-2 font-medium">Subido por</th>

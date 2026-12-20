@@ -94,7 +94,7 @@ export function DiffPlano({ comp }: { comp: ComparacionPlano }) {
 
       <div>
         {!sup ? (
-          <div className="lienzo esqueleto h-[72vh] min-h-[480px] border border-borde" aria-label="Cargando el plano" />
+          <div className="lienzo esqueleto h-180 min-h-120 border border-borde" aria-label="Cargando el plano" />
         ) : !sup.datos ? (
           <MensajeError error={sup.error ?? new Error("No se pudo cargar el plano.")} />
         ) : (

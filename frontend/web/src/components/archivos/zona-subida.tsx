@@ -262,7 +262,7 @@ function FilaSubida({
         <div className="mt-1.5">{item.tipo ? <IconoTipo tipo={item.tipo} /> : <span className="block size-4" />}</div>
         <div className="min-w-0 flex-1 space-y-2">
           <div className="flex flex-wrap items-center gap-2 text-meta text-texto-2">
-            <span className="max-w-[24ch] truncate font-mono text-texto" title={item.archivo.name}>
+            <span className="max-w-48 truncate font-mono text-texto" title={item.archivo.name}>
               {item.archivo.name}
             </span>
             <span className="font-mono">{formatoBytes(item.archivo.size)}</span>
@@ -330,8 +330,8 @@ function FilaSubida({
 
           {item.estado === "subiendo" && (
             <div className="flex items-center gap-2">
-              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-superficie-2">
-                <div className="h-full rounded-full bg-acento transition-[width]" style={{ width: `${Math.round(item.progreso * 100)}%` }} />
+              <div className="h-1.5 flex-1 overflow-hidden bg-superficie-2">
+                <div className="h-full bg-acento transition-[width]" style={{ width: `${Math.round(item.progreso * 100)}%` }} />
               </div>
               <span className="w-10 text-right font-mono text-meta text-texto-2">{Math.round(item.progreso * 100)}%</span>
             </div>

@@ -25,7 +25,7 @@ const PILDORA = "inline-flex items-center gap-1.5 whitespace-nowrap px-2 py-0.5 
 export function PildoraEstudio({ estado }: { estado: Estudio["estado"] }) {
   return estado === "en_curso" ? (
     <span className={cx(PILDORA, "bg-acento-fondo text-acento ring-acento-borde")}>
-      <span className="size-1.5 animate-pulse rounded-full bg-acento" aria-hidden />
+      <span className="size-1.5 bg-acento" aria-hidden />
       En curso
     </span>
   ) : (

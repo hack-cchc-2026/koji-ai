@@ -47,6 +47,15 @@ export interface Observacion {
   respuestas: Respuesta[];
   /** Id de la decisión del coordinador sobre esta observación (tabla decisiones), si ya la hay. */
   decision?: string | null;
+  /** Decisión que propone el orquestador al consolidar. El coordinador la acepta, la ajusta o no. */
+  sugerencia?: Sugerencia | null;
+}
+
+export interface Sugerencia {
+  decision: string;
+  /** Disciplina que cede (nombres de la tabla decisiones), o null si ninguna. */
+  cede: string | null;
+  motivo: string;
 }
 
 /** Lo que se ve en la conversación de la revisión. */
