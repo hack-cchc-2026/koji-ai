@@ -194,7 +194,7 @@ export function recoger(
     const q = mapa(t.x, t.y);
     if (
       dentro(q, 2) &&
-      /PPR|PVC|%|cota|^(?:w\.?c\.?|lavamanos|inodoro|tina|bañera|lavaplatos|L°|B°|Lp|Lv)$|^\d{2,3}(?:\(\d+\))?$|\bDN\s*\d/i.test(
+        /PPR|PVC|%|cota|^\s*(?:cruz|cruceta)\b|^(?:w\.?c\.?|lavamanos|inodoro|tina|bañera|lavaplatos|L°|B°|Lp|Lv)$|^\d{2,3}(?:\(\d+\))?$|\bDN\s*\d/i.test(
         t.texto,
       )
     )

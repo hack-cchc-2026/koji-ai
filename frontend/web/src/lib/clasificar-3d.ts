@@ -106,6 +106,49 @@ function contactoMuros(a: Pieza, b: Pieza, mm: number, tolerancia: number) {
   return toca(a, b) || toca(b, a);
 }
 
+// Un extremo en el eje del receptor, o en su cara opuesta en la misma
+// disciplina. El ancho completo del ramal debe caber entre los extremos.
+function encuentroT(r: Pieza, m: Pieza) {
+  const eps = 1e-5;
+  if (
+    r.clase !== "IFCWALL" ||
+    m.clase !== "IFCWALL" ||
+    r.perfil ||
+    m.perfil ||
+    r.nivel !== m.nivel ||
+    Math.abs(r.base + r.z - m.base - m.z) > eps ||
+    Math.abs(r.alto - m.alto) > eps ||
+    r.reservas?.length ||
+    m.reservas?.length
+  )
+    return false;
+  const mismo = r.doc.id === m.doc.id && r.doc.rol === m.doc.rol;
+  if (
+    !mismo &&
+    !(
+      r.doc.rol === "arquitectura" &&
+      /tabiq|partition|drywall/i.test(r.capa) &&
+      m.doc.rol === "estructura" &&
+      r.ancho < m.ancho
+    )
+  )
+    return false;
+  const l = largo(m),
+    k = largo(r);
+  if (!(l > r.ancho && k > m.ancho)) return false;
+  const dx = (m.u - m.x) / l,
+    dy = (m.v - m.y) / l;
+  if (Math.abs((r.u - r.x) * dx + (r.v - r.y) * dy) > eps) return false;
+  const d = (x: number, y: number) => (x - m.x) * dy - (y - m.y) * dx;
+  const a = d(r.x, r.y),
+    b = d(r.u, r.v);
+  if (Math.max(Math.abs(a), Math.abs(b)) <= m.ancho / 2 + eps) return false;
+  const fin = Math.abs(a) < Math.abs(b) ? a : b;
+  if (Math.abs(fin) > eps && !(mismo && a * b < 0 && Math.abs(Math.abs(fin) - m.ancho / 2) <= eps)) return false;
+  const s = (r.x - m.x) * dx + (r.y - m.y) * dy;
+  return s >= r.ancho / 2 && s <= l - r.ancho / 2;
+}
+
 function evaluar({ a, b, mm }: Par, g: Grafo, tolerancia: number): Decision {
   const dictamen = (estado: Estado, regla: string, motivo: string) => ({ estado, regla, motivo });
   const [probable, revisar, previsto, unido] = estados;
@@ -193,6 +236,12 @@ function evaluar({ a, b, mm }: Par, g: Grafo, tolerancia: number): Decision {
         previsto,
         "encuentro",
         "Extremos ortogonales de la misma disciplina y planta. Revisar si se requiere una junta.",
+      );
+    if (encuentroT(a, b) || encuentroT(b, a))
+      return dictamen(
+        previsto,
+        "encuentro en T",
+        "El muro perpendicular termina en el eje o la cara de remate del receptor, con igual base y altura. Encuentro constructivo probable.",
       );
     return dictamen(
       revisar,
