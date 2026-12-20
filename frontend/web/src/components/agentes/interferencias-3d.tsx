@@ -12,7 +12,7 @@ import {
   paraMesa,
   prioritario,
   type Control,
-  type Pendiente,
+  volumetrico,
 } from "@/lib/control-3d";
 import { getChoques } from "@/api/archivos";
 const clave = ({ a, b }: Resultado) => [a.guid, b.guid].sort().join("/");
@@ -37,7 +37,7 @@ export function Interferencias3d({
   bloqueado: boolean;
 }) {
   const router = useRouter();
-  const [control, setControl] = useState<{ pendientes: Pendiente[]; avisos: string[] }>({ pendientes: [], avisos: [] });
+  const [control, setControl] = useState<{ avisos: string[] }>({ avisos: [] });
   const [datos, setDatos] = useState<Resultado[]>();
   const [estado, setEstado] = useState("");
   const [ocupado, setOcupado] = useState(false);
@@ -56,7 +56,7 @@ export function Interferencias3d({
       const piezas = await res.json();
       setEstado("Comprobando cruces y conexiones…");
       await new Promise((r) => setTimeout(r, 30));
-      const resultados = revisar(piezas);
+      const resultados = revisar(piezas).filter(volumetrico);
       setAvisosLosa([
         ...new Set(
           (piezas as Resultado["a"][]).flatMap((p) => [
@@ -80,12 +80,8 @@ export function Interferencias3d({
         ),
       );
       setDatos(resultados);
-      setControl(calidad);
-      setFiltro(
-        categorias.find(
-          (c) => resultados.some((p) => categoria(p) === c) || calidad.pendientes.some((p) => p.categoria === c),
-        ) ?? categorias[0],
-      );
+      setControl({ avisos: calidad.avisos });
+      setFiltro(categorias.find(c => resultados.some(p => categoria(p) === c)) ?? categorias[0]);
       setEstado("");
     } catch (e) {
       setEstado(e instanceof Error ? e.message : "No se pudo analizar el modelo.");
@@ -102,17 +98,9 @@ export function Interferencias3d({
         <p role="status">{estado}</p>
       </div>
     );
-  const abiertos =
-    datos.filter(paraMesa).length + control.pendientes.filter((p) => p.categoria !== categorias[2]).length;
+  const abiertos = datos.filter(paraMesa).length;
   const prioridad = datos.filter((p) => prioritario(p) && categoria(p) === categorias[1]).length;
-  const cantidad = (c: string) =>
-    datos.filter((p) => categoria(p) === c).length + control.pendientes.filter((p) => p.categoria === c).length;
-  const extras = control.pendientes.filter(
-    (p) =>
-      p.categoria === filtro &&
-      (!regla || regla === "control CAD") &&
-      JSON.stringify(p).toLowerCase().includes(buscar.trim().toLowerCase()),
-  );
+  const cantidad = (c: string) => datos.filter(p => categoria(p) === c).length;
   async function llevarMesa() {
     setOcupado(true);
     setEstado("Preparando la revisión geométrica…");
@@ -186,8 +174,7 @@ export function Interferencias3d({
       )}
       <h3 className="font-semibold text-texto">Detección de interferencias</h3>
       <p>
-        El modelo 3D determina los conflictos. Los cruces en planta y las cotas estimadas requieren verificación. Los
-        descartes se limitan a conexiones compatibles y separaciones documentadas.
+        Solo los solapes del modelo 3D se revisan en la mesa. Las cotas estimadas requieren verificación.
       </p>
       {control.avisos.map((nota, i) => (
         <p key={i} role="status" className="text-aviso">
@@ -288,7 +275,6 @@ export function Interferencias3d({
         {filtro === categorias[1] && prioridad > 0 && (
           <option value="prioridad">Solapes prioritarios ({prioridad})</option>
         )}
-        {control.pendientes.some((p) => p.categoria === filtro) && <option value="control CAD">Control CAD</option>}
         {[...new Set(filtrados.map((p) => p.regla))].map((k) => (
           <option key={k} value={k}>
             {k} ({filtrados.filter((p) => p.regla === k).length})
@@ -305,14 +291,14 @@ export function Interferencias3d({
           setLimite(15);
         }}
       />
-      <p role="status">{visibles.length + extras.length} resultados. Las decisiones se registran en la mesa.</p>
+      <p role="status">{visibles.length} resultados. Las decisiones se registran en la mesa.</p>
       <button type="button" className={boton.secundario} onClick={exportar}>
         Exportar revisión completa JSON
       </button>
       {abiertos > 0 && (
         <div className="space-y-2">
           <p>
-            La mesa recibe todos los hallazgos abiertos, incluidos los cruces en planta. Consulta a los especialistas
+            La mesa recibe los hallazgos abiertos del modelo 3D. Consulta a los especialistas
             allí antes de decidir.
           </p>
           <button type="button" className={boton.primario} disabled={ocupado || bloqueado} onClick={llevarMesa}>
@@ -356,18 +342,7 @@ export function Interferencias3d({
             ))}
           </details>
         ))}
-        {extras.slice(0, Math.max(0, limite - visibles.length)).map(({ archivo, grupo: g, motivo }, i) => (
-          <details key={"cad" + i} className="rounded-lg border border-borde p-3">
-            <summary className="cursor-pointer font-semibold">
-              {archivo} · {g.a.capa} × {g.b.capa}
-            </summary>
-            <p>{motivo}</p>
-            <p>
-              Referencias CAD · {g.a.handles.join(", ")} / {g.b.handles.join(", ")}
-            </p>
-          </details>
-        ))}
-        {visibles.length + extras.length > limite && (
+        {visibles.length > limite && (
           <button type="button" className={boton.secundario} onClick={() => setLimite(limite + 15)}>
             Mostrar más
           </button>

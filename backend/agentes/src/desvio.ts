@@ -57,7 +57,7 @@ export function alternativas(t: Pieza, m: Pieza, ps: Pieza[]): XY[][] {
   return rutas;
 }
 
-export function generar(rev: Revision, leer: Leer, geometria: boolean, ruta?: Ruta) {
+export function generar(rev: Revision, leer: Leer, geometria: boolean, ruta?: Ruta | Ruta[]) {
   const m = rev.modelo3d!;
   return modelo3d(
     rev.proyecto_id,
@@ -78,6 +78,7 @@ export async function proponer(
   observacion: string,
   leer: Leer,
   permitirReubicacion = false,
+  previas: Ruta[] = [],
 ): Promise<Propuesta> {
   const o = rev.observaciones.find((o) => o.id === observacion);
   if (!rev.modelo3d || !o?.elementos || o.decision) throw new ErrorPlanoIfc("Selecciona una interferencia abierta.");
@@ -86,7 +87,7 @@ export async function proponer(
     if (!cache.has(id)) cache.set(id, leer(id));
     return cache.get(id)!;
   };
-  const original = await analizarSolidos(generar(rev, fuente, true));
+  const original = await analizarSolidos(generar(rev, fuente, true, previas));
   const ps = original.piezas;
   const par = ps.filter((p) => o.elementos!.some((e) => e.guid === p.guid));
   const t = par.find((p) => p.clase === "IFCPIPESEGMENT" && p.doc.rol === "agua"),
@@ -119,7 +120,7 @@ export async function proponer(
     )
       continue;
     const ruta = { guid: t.guid, puntos };
-    const nuevo = await analizarSolidos(generar(rev, fuente, true, ruta));
+    const nuevo = await analizarSolidos(generar(rev, fuente, true, [...previas, ruta]));
     const previos = new Set(ps.map((p) => p.guid));
     const nuevas = nuevo.piezas.filter((p) => !previos.has(p.guid));
     if (nuevas.length !== puntos.length * 2 - 3 || nuevo.piezas.some((p) => p.guid === t.guid)) continue;

@@ -11,8 +11,10 @@ export function estimada(p: Pieza) {
         /(?:altura|cota|elevación) estimada/i.test(p.criterio)))
   );
 }
+export const volumetrico = (r: Resultado) => !r.soloPlanta && Number.isFinite(r.mm) && r.mm > 0;
 export function categoria(p: Resultado) {
-  if (p.soloPlanta || p.estado === "Revisar" || p.estado === "Falso positivo probable") return categorias[1];
+  if (!volumetrico(p)) return categorias[2];
+  if (p.estado === "Revisar" || p.estado === "Falso positivo probable") return categorias[1];
   if (p.estado === "Conexión directa") {
     // Una boca coincidente no explica dos tuberías superpuestas en todo su recorrido.
     if (

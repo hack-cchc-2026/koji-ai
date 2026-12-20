@@ -38,7 +38,7 @@ const largo = (t: Tramo) => Math.hypot(t.u - t.x, t.v - t.y);
 
 // Agrupar caras paralelas y formar una pieza solo en el intervalo común.
 // Las caras coincidentes de estructura tienen prioridad sobre arquitectura.
-function piezas(tramos: Tramo[], altura: number) {
+export function piezas(tramos: Tramo[], altura: number) {
   const resultado: Pieza[] = [],
     vistos = new Set<string>();
   const caras = new Map<string, { t: Tramo; a: number; b: number; c: number }[]>();
@@ -179,7 +179,14 @@ function piezas(tramos: Tramo[], altura: number) {
     for (const s of p.color === "arquitectura" ? muros.concat(vigas) : muros) {
       if (++intentos > 3000000) throw new ErrorPlanoIfc("Demasiadas piezas para conciliar muros.");
       const distancia = (x: number, y: number) => Math.abs((x - p.x) * dy - (y - p.y) * dx);
-      if (Math.max(distancia(s.x, s.y), distancia(s.u, s.v)) > 0.045) continue;
+      const desfase = Math.max(distancia(s.x, s.y), distancia(s.u, s.v));
+      // Un muro de arquitectura contenido en el estructural puede tener otro eje.
+      // Recortar solo el intervalo común, sin absorber tabiques contiguos ni transversales.
+      const estructura = p.doc.rol === "arquitectura" && s.doc.rol === "estructura" && s.clase === "IFCWALL";
+      const paralelo = Math.abs((s.u - s.x) * dy - (s.v - s.y) * dx) <= 0.001 * largo(s);
+      // También manda estructura cuando arquitectura dibuja un espesor mayor.
+      const contenido = desfase + Math.min(p.ancho, s.ancho) / 2 <= Math.max(p.ancho, s.ancho) / 2 + 0.001;
+      if (estructura ? !paralelo || (!contenido && desfase > 0.045) : desfase > 0.045) continue;
       const inicio = (s.x - p.x) * dx + (s.y - p.y) * dy,
         fin = (s.u - p.x) * dx + (s.v - p.y) * dy;
       const min = Math.min(inicio, fin),
@@ -226,7 +233,8 @@ export function* escribirSolidos(
   unidad: { unidad: string; motivo: string },
   perfiles: Contorno[] = [],
   geometria = false,
-  ruta?: Ruta,
+  rutas?: Ruta | Ruta[],
+  cambios: import("./actualizar-ifc").Cambio[] = [],
 ) {
   const losas = losasPorNivel(plantas);
   const avisosLosa = [...new Set(plantas.flatMap((p) => p.avisosLosa ?? []))];
@@ -282,7 +290,7 @@ export function* escribirSolidos(
     ["pieza", i, p.doc.id, p.h, p.clase, p.color, ...[p.x, p.y, p.u, p.v, p.z].map((x) => Math.round(x * 1e5))].join(
       "/",
     );
-  if (ruta) {
+  for (const ruta of Array.isArray(rutas) ? rutas : rutas ? [rutas] : []) {
     let n = 0;
     for (const [i, m] of modelos.entries()) {
       m.piezas = m.piezas.flatMap((p) => {
@@ -340,6 +348,21 @@ export function* escribirSolidos(
   // Algunos visores requieren la posición 2D explícita aun en perfiles centrados.
   const ejePerfil = add("IFCAXIS2PLACEMENT2D(" + add("IFCCARTESIANPOINT((0.,0.))") + ",$)");
   const punto = add("IFCCARTESIANPOINT((0.,0.,0.))");
+  for (const c of cambios) {
+    pset(
+      "decision-" + c.observacion,
+      "Muzubi_Decision",
+      [proy],
+      [
+        ["Observacion", textoLargo(c.observacion)],
+        ["Id", textoLargo(c.id)],
+        ["Decision", textoLargo(c.decision)],
+        ["Motivo", textoLargo(c.motivo)],
+        ["Resultado", textoLargo(c.resultado)],
+        ...(c.ruta ? [["RutaMetros", textoLargo(JSON.stringify(c.ruta))] as [string, string]] : []),
+      ],
+    );
+  }
   yield cabecera({ id }).join("\n") + "\n" + vaciar();
   const grupos = new Map(docs.map((d) => [d.id, [] as string[]]));
   let serie = 0;

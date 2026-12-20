@@ -61,27 +61,7 @@ it("rechaza muros continuos y decisiones protegidas", async () => {
 });
 
 it("exige autorización explícita y vuelve a validar el IFC antes de descargar", async () => {
-  const { r, o, fuentes } = await preparar();
-  const env = {
-    DB: { prepare: () => ({ bind: () => ({ first: async () => ({ id: r.id }) }) }) },
-    FILES: { fetch: async (url: string) => Response.json(fuentes[url.split("/").at(-2)!]) },
-  } as unknown as Env;
-  mock.orq = Object.assign(Object.create(OrquestadorAgent.prototype), {
-    state: r,
-    env,
-    setState(x: Revision) {
-      this.state = x;
-    },
-  });
-  const pedir = (op: string, body?: unknown, usuario = "prueba") =>
-    worker.fetch(
-      new Request("https://test/api/agentes/revisiones/" + r.id + "/" + op, {
-        method: body ? "POST" : "GET",
-        headers: { "X-Koji-Usuario": usuario },
-        body: body ? JSON.stringify(body) : undefined,
-      }),
-      env,
-    );
+  const { r, o, fuentes, pedir } = await escenario();
   const caso = { observacion: o.id };
   expect((await pedir("desvio.ifc")).status).toBe(409);
   expect((await pedir("proponer-desvio", caso, "")).status).toBe(401);
@@ -99,6 +79,8 @@ it("exige autorización explícita y vuelve a validar el IFC antes de descargar"
   expect(ifc.match(/=IFCRELCONNECTSPORTS\(/g)).toHaveLength(4);
   expect(ifc).not.toContain(o.elementos!.find((e) => e.handle === "agua")!.guid);
   expect(r.desvio).toBeUndefined();
+  expect(await (await pedir("revision.ifc")).text()).toContain("Muzubi_Decision");
+  expect(await (await pedir("revision.ifc?original=1")).text()).not.toContain("Muzubi_Decision");
   fuentes.b.entidades[0].h = "cambiado";
   expect((await pedir("desvio.ifc")).status).not.toBe(200);
 });
@@ -111,4 +93,108 @@ it("no ofrece trasladar un extremo conectado y excluye redes con pendiente", asy
   expect(reubicar(tubo, muro, piezas).length).toBeGreaterThan(0);
   expect(reubicar({ ...tubo, zFin: tubo.z + 0.1 }, muro, piezas)).toEqual([]);
   expect(reubicar(tubo, muro, [...piezas, { ...tubo, guid: "conectado" }])).toEqual([]);
+});
+
+it("aplica la decisión vigente y permite recuperar el original y reabrir", async () => {
+  const { o, pedir } = await escenario();
+  const original = await (await pedir("revision.ifc")).text();
+  o.decision = "dec-1";
+  const actualizado = await (await pedir("revision.ifc")).text();
+  expect(actualizado).toContain("Muzubi_Decision");
+  expect(actualizado).toContain("Aplicado conservando ambos extremos");
+  expect(actualizado.match(/=IFCPIPEFITTING\(/g)).toHaveLength(2);
+  expect(await (await pedir("revision.ifc?original=1")).text()).toEqual(original);
+  o.decision = null;
+  expect(await (await pedir("revision.ifc")).text()).toEqual(original);
+});
+
+async function escenario() {
+  const { r, o, fuentes } = await preparar();
+  const env = {
+    DB: {
+      prepare: () => ({
+        bind: () => ({
+          all: async () => ({
+            results: [
+              {
+                id: "dec-1",
+                decision: "Desviar la tubería",
+                motivo: "Prueba local",
+                decidido_en: "2026-12-20",
+                disciplinas: "[]",
+                propuestas: "[]",
+                handles: "[]",
+              },
+            ],
+          }),
+          first: async () => ({ id: r.id }),
+        }),
+      }),
+    },
+    FILES: {
+      fetch: async (url: string) =>
+        Response.json(url.includes("/proyectos/") ? { nombre: "prueba" } : fuentes[url.split("/").at(-2)!]),
+    },
+  } as unknown as Env;
+  mock.orq = Object.assign(Object.create(OrquestadorAgent.prototype), {
+    state: r,
+    env,
+    setState(x: Revision) {
+      this.state = x;
+    },
+  });
+  const pedir = (op: string, body?: unknown, usuario = "prueba") =>
+    worker.fetch(
+      new Request("https://test/api/agentes/revisiones/" + r.id + "/" + op, {
+        method: body ? "POST" : "GET",
+        headers: { "X-Koji-Usuario": usuario },
+        body: body ? JSON.stringify(body) : undefined,
+      }),
+      env,
+    );
+  return { r, o, fuentes, pedir };
+}
+
+it("no interpreta negaciones, restricciones ni sugerencias como autorización", async () => {
+  const { r, o, leer } = await preparar();
+  const { actualizarIfc } = await import("../src/actualizar-ifc");
+  const d = {
+    observacion: o.id,
+    id: "d",
+    decision: "Desviar la tubería",
+    motivo: "Cruce",
+    decidido_por: "prueba",
+    decidido_en: "2026-12-20",
+  };
+  o.decision = d.id;
+  for (const cambio of [
+    { decision: "No desviar la tubería" },
+    { decision: "Desviar la tubería hacia el norte" },
+    { restriccion: "No mover el eje" },
+  ]) {
+    expect((await actualizarIfc(r, [{ ...d, ...cambio }], leer)).rutas).toEqual([]);
+  }
+  expect((await actualizarIfc(r, [], leer)).rutas).toEqual([]);
+});
+
+it("conserva la geometría cuando no hay paso para el desvío decidido", async () => {
+  const { r, o, leer } = await preparar(true);
+  const { actualizarIfc } = await import("../src/actualizar-ifc");
+  o.decision = "d";
+  const resultado = await actualizarIfc(
+    r,
+    [
+      {
+        observacion: o.id,
+        id: "d",
+        decision: "Desviar la tubería",
+        motivo: "Cruce",
+        decidido_por: "prueba",
+        decidido_en: "2026-12-20",
+      },
+    ],
+    leer,
+  );
+  expect(resultado.rutas).toEqual([]);
+  expect(resultado.cambios[0].resultado).toContain("Pendiente");
 });

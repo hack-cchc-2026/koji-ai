@@ -239,6 +239,7 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
   async marcarDecision(observacion: string, decision: string, texto: string): Promise<Revision> {
     this.setState({
       ...this.state,
+      ...(this.state.desvio?.observacion === observacion ? { desvio: undefined } : {}),
       observaciones: this.state.observaciones.map((o) => (o.id === observacion ? { ...o, decision, reabierta: null } : o)),
     });
     this.agregarMensajes([{ de: "orquestador", para: "todos", tipo: "nota", texto: `Decisión ${decision} sobre ${observacion}: ${texto}`, ref: observacion }]);
