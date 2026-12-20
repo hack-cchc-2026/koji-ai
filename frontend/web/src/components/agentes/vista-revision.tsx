@@ -25,7 +25,7 @@ import { FranjaCiclo, type PasoCiclo, pasosCiclo } from "./ciclo";
 import { HojaDecision } from "./decision";
 import { Conclusion, InformeDetalle } from "./informe";
 import { ChipsLectura, TextoLectura } from "./lectura";
-import { TarjetaObservacion } from "./observaciones";
+import { BarraFiltros, filtrando, filtrarObservaciones, type FiltroObs, SIN_FILTRO, TarjetaObservacion } from "./observaciones";
 import { capasDeRol } from "./disciplinas";
 import { conObs, leerEnlace } from "./enlace-revision";
 import { activos, armarLinea, hastaAhora, llegada, ORDEN_GRAVEDAD, ubicarObs } from "./reproduccion";
@@ -180,6 +180,8 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
   };
   // "Qué leyó cada especialista": el texto ocupa la columna de la lista; al cerrarlo, el foco vuelve al chip.
   const [lectura, setLectura] = useState<Rol | null>(null);
+  // El desplegable que la contiene parte plegado: no compite con los filtros de la lista.
+  const [verLectura, setVerLectura] = useState(false);
   const chipLectura = useRef<HTMLElement | null>(null);
   const cerrarLectura = () => {
     setLectura(null);
@@ -234,15 +236,17 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
     return () => window.removeEventListener("keydown", tecla);
   }, [r]);
 
-  const [busqueda,setBusqueda]=useState("");
+  // Filtros de la lista. La especialidad es la misma que se elige en la mesa (`filtro`): un solo filtro.
+  const [filtros, setFiltros] = useState<Omit<FiltroObs, "rol">>(SIN_FILTRO);
+  const filtroObs: FiltroObs = { ...filtros, rol: filtro };
+  const cambiarFiltro = ({ rol, ...resto }: FiltroObs) => {
+    setFiltros(resto);
+    setFiltro(rol);
+  };
   const idsVisibles = new Set(linea.pasos.filter(p=>p.m.tipo==="observacion" && p.t<=r.t).map(p=>p.obs?.id));
   const aparecidas = rev.observaciones.filter(o=>idsVisibles.has(o.id));
-  const termino=busqueda.trim().toLowerCase();
-  // La lista lateral muestra todo, ordenado por gravedad; el filtro de gravedad vive en la tabla.
-  const visibles = aparecidas
-    .filter(o=>!termino || [o.id,o.titulo,o.detalle,...(o.elementos??[]).map(e=>e.guid)].join(" ").toLowerCase().includes(termino))
-    .filter((o) => !filtro || o.rol === filtro)
-    .sort((a, b) => ORDEN_GRAVEDAD[a.severidad] - ORDEN_GRAVEDAD[b.severidad]);
+  // La lista lateral va ordenada por gravedad.
+  const visibles = filtrarObservaciones(aparecidas, filtroObs).sort((a, b) => ORDEN_GRAVEDAD[a.severidad] - ORDEN_GRAVEDAD[b.severidad]);
 
   // Contra qué se revisó: el plano y su versión, y las normas del proyecto.
   const docPlano = proyecto?.documentos.find((d) => d.tipo === "plano" && (d.ultima_version.id === rev.version_id || d.nombre === rev.plano));
@@ -422,7 +426,7 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
     .sort((a, b) => ORDEN_GRAVEDAD[a.severidad] - ORDEN_GRAVEDAD[b.severidad]);
   const acciones: Pick<PasoCiclo, "ir" | "href">[] = [
     conLectura
-      ? { ir: () => { enLista("observaciones"); marcar(() => document.getElementById("lectura-especialistas")); } }
+      ? { ir: () => { enLista("observaciones"); setVerLectura(true); marcar(() => document.getElementById("lectura-especialistas")); } }
       : hrefPlano ? { href: hrefPlano } : { ir: () => verEnPlano() },
     { ir: () => { if (conPlano) setGrande("plano"); verEnPlano(medidas[0]?.id); } },
     { ir: () => { enLista("hilo"); marcar(() => lateral.current); } },
@@ -620,7 +624,7 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
             {(["hilo", "observaciones"] as const).map((v) => (
               <button key={v} type="button" role="tab" aria-selected={pestana === v} onClick={() => setPestana(v)}
                 className={cx("rotulo flex-1 border-b-2 px-4 py-3 text-left", pestana === v ? "border-acento text-texto" : "border-transparent text-texto-3 hover:text-texto-2")}>
-                {v === "hilo" ? `Registro · ${linea.pasos.filter((p) => p.t <= r.t).length}` : `Observaciones · ${visibles.length}`}
+                {v === "hilo" ? `Registro · ${linea.pasos.filter((p) => p.t <= r.t).length}` : `Observaciones · ${aparecidas.length}`}
               </button>
             ))}
           </div>
@@ -628,17 +632,19 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
             <summary className="cursor-pointer font-medium">Coordinador · revisión CAD</summary>
             {rev.auditoriaCAD?.slice().reverse().map((a,i)=><p key={i} className="mt-2">{a.hallazgo} · {a.informe} {a.cambios?.map(c=>c.antes.join(" / ")+" → "+c.despues.join(" / ")+" m").join(", ")}</p>)}
           </details>}
+          {pestana === "observaciones" && !lectura && (
+            <BarraFiltros f={filtroObs} alCambiar={cambiarFiltro} roles={[...new Set(rev.observaciones.map((o) => o.rol))]} n={visibles.length} total={aparecidas.length}
+              placeholder={rev.observaciones.some((o) => o.categoria3d) ? "Buscar por título, ID, recinto o GUID" : undefined} />
+          )}
           {pestana === "observaciones" && conLectura && (
-            <ChipsLectura roles={rev.agentes.map((a) => a.rol)} abierta={lectura}
+            <ChipsLectura roles={rev.agentes.map((a) => a.rol)} abierta={lectura} desplegado={verLectura || !!lectura}
+              alDesplegar={(v) => { setVerLectura(v); if (!v) setLectura(null); }}
               alAbrir={(rol, desde) => { chipLectura.current = desde; setLectura(lectura === rol ? null : rol); }} />
           )}
           {pestana === "observaciones" && lectura ? (
             <TextoLectura rid={rid} rol={lectura} alCerrar={cerrarLectura} />
           ) : (<>
-          {pestana==="observaciones" && rev.observaciones.some(o=>o.categoria3d) && (
-            <input type="search" value={busqueda} onChange={e=>setBusqueda(e.target.value)} className="w-full border-b border-borde bg-superficie px-4 py-2.5 text-meta" aria-label="Buscar hallazgos" placeholder="Buscar por capa, regla, nivel o GUID"/>
-          )}
-          {filtro && (
+          {pestana === "hilo" && filtro && (
             <div className="flex items-center justify-between border-b border-borde px-4 py-3 text-meta text-texto-2">
               <span className="flex items-center gap-2"><span className="size-2" style={{ background: TINTA[filtro] }} aria-hidden />Solo {NOMBRE[filtro]}</span>
               <button type="button" className="text-acento hover:underline" onClick={() => setFiltro(null)}>Ver todos</button>
@@ -647,10 +653,15 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
           <div className="min-h-0 flex-1 overflow-auto">
             {pestana === "hilo" ? (
               <Hilo linea={linea} t={r.t} filtro={filtro} alIr={r.ir} />
+            ) : visibles.length === 0 && aparecidas.length > 0 && filtrando(filtroObs) ? (
+              <div className="space-y-2 px-4 py-8 text-center">
+                <p className="text-cuerpo text-texto-2">Ninguna observación calza con estos filtros.</p>
+                <button type="button" className="enlace text-meta font-medium" onClick={() => cambiarFiltro(SIN_FILTRO)}>Quitar los filtros</button>
+              </div>
             ) : visibles.length === 0 ? (
               <p className="px-4 py-8 text-center text-cuerpo text-texto-2">{vivo ? "Los especialistas están revisando…" : "Todavía no hay observaciones en este momento de la revisión."}</p>
             ) : (
-              <ul className="divide-y divide-borde">
+              <ul>
                 {visibles.map((o) => (
                   <TarjetaObservacion key={o.id} rev={rev} o={o} activa={elegida === o.id} t={r.t} linea={linea} alElegir={() => setElegida(elegida === o.id ? null : o.id)}
                     pid={pid} alConsultar={alDecidir} alDecidir={(desde) => abrirDecision(o.id, desde)} plano={nombrePlano} alIr={irAlMomento}

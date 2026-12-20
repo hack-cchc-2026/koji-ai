@@ -44,17 +44,35 @@ export function esBasura(texto: string): boolean {
 }
 
 export const MIN_QUEDA = 10;
-export const MIN_MOTIVO = 6;
+/** El motivo se lee después en el registro: al menos 20 caracteres y 4 palabras. */
+export const MIN_MOTIVO = 20;
+export const MIN_PALABRAS_MOTIVO = 4;
+export const AVISO_MOTIVO = "Explica por qué, para que quien lea el registro lo entienda (p. ej. qué norma, qué costo o qué plazo pesó)";
+
+/** Valores de relleno que no dicen nada: cuentan como campo vacío. */
+const RELLENO = new Set(["ninguna", "ninguno", "no", "-", "--", "—", "–", "n/a", "na", "n.a", "nada", "no aplica"]);
+
+/** ¿Es un valor de relleno ("Ninguna", "n/a", "-", "nada"…)? Sin importar mayúsculas, tildes ni el punto final. */
+export function esRelleno(texto: string): boolean {
+  const t = texto.normalize("NFD").replace(/\p{M}/gu, "").trim().toLowerCase().replace(/\s+/g, " ").replace(/\.+$/, "");
+  return RELLENO.has(t);
+}
+
+/** La restricción tal como se registra: vacía o de relleno es "sin restricción" (undefined). */
+export const restriccionFinal = (r: string) => (esRelleno(r) ? undefined : r.trim() || undefined);
+
+const palabras = (s: string) => s.split(/[^\p{L}\p{N}]+/u).filter(Boolean).length;
 
 /** Qué le falta a la decisión para registrarla, en lenguaje de obra. Vacío = lista. */
 export function faltantes({ decision, motivo }: { decision: string; motivo: string }): string[] {
   const f: string[] = [];
   const d = decision.trim(), m = motivo.trim();
   if (!d) f.push("escribe qué queda");
+  else if (esRelleno(d)) f.push("«Qué queda» no puede ser «ninguna»: di qué se hace y dónde");
   else if (esBasura(d)) f.push("«Qué queda» no se entiende: di qué se hace y dónde");
   else if (utiles(d) < MIN_QUEDA) f.push(`«Qué queda» necesita un poco más de detalle (al menos ${MIN_QUEDA} letras)`);
   if (!m) f.push("escribe el motivo");
-  else if (esBasura(m) || utiles(m) < MIN_MOTIVO) f.push("el motivo necesita una razón que se entienda");
+  else if (esRelleno(m) || esBasura(m) || m.length < MIN_MOTIVO || palabras(m) < MIN_PALABRAS_MOTIVO) f.push(AVISO_MOTIVO);
   return f;
 }
 
@@ -193,6 +211,8 @@ export function HojaDecision({ rev, o, ejemplo, alDecidir, alCerrar, alVerMoment
   const forma = useRef<HTMLFormElement>(null);
   const falta = faltantes({ decision, motivo });
   const listo = falta.length === 0;
+  // El aviso del motivo aparece junto al campo recién cuando se escribió algo que no alcanza.
+  const motivoFlojo = motivo.trim() !== "" && falta.includes(AVISO_MOTIVO);
   const escrito = decision !== inicial.decision || motivo !== inicial.motivo || restriccion !== inicial.restriccion || cede !== inicial.cede;
   const [reducido] = useState(movimientoReducido);
 
@@ -251,7 +271,7 @@ export function HojaDecision({ rev, o, ejemplo, alDecidir, alCerrar, alVerMoment
     if (!listo || enviando) return;
     const cuerpo = {
       observacion: o.id, decision: decision.trim().replace(/\s+/g, " "), motivo: motivo.trim(),
-      cede: cede || undefined, restriccion: restriccion.trim() || undefined, reemplaza: o.decision ?? undefined,
+      cede: cede || undefined, restriccion: restriccionFinal(restriccion), reemplaza: o.decision ?? undefined,
     };
     setEnviando(true);
     setError(null);
@@ -383,11 +403,18 @@ export function HojaDecision({ rev, o, ejemplo, alDecidir, alCerrar, alVerMoment
             </fieldset>
             <label className="block text-cuerpo">
               <span className="mb-1 block font-medium text-texto">Motivo</span>
-              <textarea className={cx(campo, "h-20 resize-y")} value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Por qué esta solución y no las otras" />
+              <textarea className={cx(campo, "h-20 resize-y")} value={motivo} onChange={(e) => setMotivo(e.target.value)}
+                aria-invalid={motivoFlojo || undefined} aria-describedby={motivoFlojo ? `motivo-${o.id}` : undefined}
+                placeholder="p. ej. Mover el tablero 60 cm cuesta menos que desviar la matriz de gas y cumple la distancia de la NCh Elec. 4/2003" />
+              {motivoFlojo && <span id={`motivo-${o.id}`} className="mt-1 block text-meta text-aviso">{AVISO_MOTIVO}.</span>}
             </label>
             <label className="block text-cuerpo">
               <span className="mb-1 block font-medium text-texto">Restricción para el resto del proyecto <span className="font-normal text-texto-3">(opcional)</span></span>
-              <input className={campo} value={restriccion} onChange={(e) => setRestriccion(e.target.value)} placeholder="Ninguna canalización eléctrica a menos de 30 cm del gas" />
+              <input className={campo} value={restriccion} onChange={(e) => setRestriccion(e.target.value)} placeholder="Ninguna canalización eléctrica a menos de 30 cm del gas"
+                aria-describedby={`restriccion-${o.id}`} />
+              <span id={`restriccion-${o.id}`} className="mt-1 block text-meta text-texto-3">
+                {esRelleno(restriccion) ? "Se registra sin restricción." : "Déjala vacía si no hay restricción."}
+              </span>
             </label>
             {error != null && (
               <MensajeError error={error} servicio="agentes">
@@ -417,7 +444,7 @@ export function HojaDecision({ rev, o, ejemplo, alDecidir, alCerrar, alVerMoment
                 <kbd className="ml-auto font-mono text-meta text-texto-3" title="⌘↵ o Ctrl+↵ registra">⌘↵</kbd>
               </div>
               <p id={`falta-${o.id}`} className="text-meta text-texto-3" aria-live="polite">
-                {listo ? "Queda con tu cuenta y la próxima revisión no la reabre." : `Para registrar: ${falta.join(" · ")}.`}
+                {listo ? "Queda con tu cuenta y la próxima revisión no la reabre." : `Para registrar: ${falta.map((x) => (x === AVISO_MOTIVO ? "un motivo que se entienda (ver arriba)" : x)).join(" · ")}.`}
               </p>
             </>
           )}
