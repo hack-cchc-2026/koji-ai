@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { LIMITES } from "../src/config";
 import type { Decision } from "../src/decisiones";
 import { pedirJson, type ConfigLLM } from "../src/llm";
-import { bloqueoPlanV2, contextoV2, origenV2, materialV2, PLAN, SISTEMA_V2, validarPlanV2 } from "../src/planificador-v2";
+import { bloqueoPlanV2, claveObs, contextoV2, origenV2, planoConjuntoV2, materialV2, PLAN, SISTEMA_V2, validarPlanV2 } from "../src/planificador-v2";
 import type { Observacion, PlanoExtraccion } from "../src/tipos";
 
 // Plano en milímetros: 1 m = 1000 unidades. El pin de "ele-1" está en (6600, 3050).
@@ -142,25 +142,101 @@ describe("planificador v2: frase del paso", () => {
   });
 });
 
-describe("planificador v2: sin decisiones usa las sugerencias de los agentes", () => {
+describe("planificador v2: decisiones y, sin decisión, sugerencias de los agentes", () => {
   const sug = (id: string, x: number | null, y: number | null, texto: string | null): Observacion => ({
     ...obs(id, x, y, null), sugerencia: texto ? { decision: texto, cede: "electrica", motivo: "m" } : null,
   });
   const sinDecidir = [sug("ele-1", 6600, 3050, "Mover el enchufe 1 m"), sug("arq-1", 1700, 3500, null), sug("san-1", null, null, "Ducto")];
 
-  it("planifica lo sugerido con ubicación, y lo rotula como sugerencia en el material", () => {
+  it("sin decisiones planifica lo sugerido con ubicación y lo rotula como sugerencia en el material", () => {
     const c = contextoV2(sinDecidir, [], ex, 0.001);
     expect(c.origen).toBe("sugerencias");
-    expect(c.decisiones.map((d) => d.o.id)).toEqual(["ele-1"]);
+    expect(c.decisiones.map((d) => [d.o.id, d.origen])).toEqual([["ele-1", "sugerencia"]]);
     expect(c.decisiones[0].decision).toBe("Mover el enchufe 1 m (cede electrica)");
     expect(c.omitidas).toEqual(["san-1"]);
-    expect(materialV2(c)).toContain("Sugerencia de los agentes: Mover el enchufe 1 m");
+    expect(materialV2(c)).toContain("Sugerencia de los agentes (sin decisión humana): Mover el enchufe 1 m");
   });
 
-  it("con una sola decisión vuelve a planificar solo lo decidido", () => {
-    const mixto = [...sinDecidir, obs("ele-2", 6600, 3050, "dec-1")];
-    expect(origenV2(mixto)).toBe("decisiones");
-    expect(contextoV2(mixto, decisiones, ex, 0.001).decisiones.map((d) => d.o.id)).toEqual(["ele-2"]);
+  it("con algunas decididas suma las sugeridas (2 de 23 ya no dejan fuera a las otras 21), decididas primero", () => {
+    const mixto = [sug("ele-9", 6600, 3050, "Sugerida"), obs("ele-2", 6600, 3050, "dec-1")];
+    const c = contextoV2(mixto, decisiones, ex, 0.001);
+    expect(origenV2(mixto)).toBe("mixto");
+    expect(c.origen).toBe("mixto");
+    expect(c.decisiones.map((d) => [d.o.id, d.origen])).toEqual([["ele-2", "decision"], ["ele-9", "sugerencia"]]);
+    const md = materialV2(c);
+    expect(md).toContain("Decisión del coordinador: El enchufe pasa al muro del pasillo");
+    expect(md).toContain("Sugerencia de los agentes (sin decisión humana): Sugerida");
+    // Cada paso dice de dónde viene, también lo que el modelo omitió.
+    const pasos = validarPlanV2({ pasos: [{ observacion: "ele-2", porque: "", operacion: { tipo: "nube", nota: "x" } }] }, c);
+    expect(pasos.map((p) => [p.id, p.origen])).toEqual([["ele-2", "decision"], ["ele-9", "sugerencia"]]);
     expect(ctx.origen).toBe("decisiones");
+  });
+
+  it("no pasa de max_observaciones_v2: entran las decididas y las más graves", () => {
+    const muchas = Array.from({ length: LIMITES.max_observaciones_v2 + 5 }, (_, i) =>
+      ({ ...sug(`s-${i}`, 6600, 3050, "x"), severidad: i < 5 ? "baja" as const : "alta" as const }));
+    const c = contextoV2([...muchas, obs("d-1", 6600, 3050, "dec-1")], decisiones, ex, 0.001);
+    expect(c.decisiones).toHaveLength(LIMITES.max_observaciones_v2);
+    expect(c.decisiones[0].o.id).toBe("d-1");
+    // Entran la decidida y 24 graves; quedan fuera la última grave y las 5 leves.
+    expect(c.omitidas).toEqual(["s-29", "s-0", "s-1", "s-2", "s-3", "s-4"]);
+    expect(c.decisiones.some((d) => d.o.severidad === "baja")).toBe(false);
+  });
+});
+
+// Planta con ejes y muros (la misma de reticulas.test.ts): federar la alinea aunque cambie la escala.
+function planta(escala = 1): PlanoExtraccion {
+  const entidades: PlanoExtraccion["entidades"] = [];
+  const linea = (c: string, x: number, y: number, u: number, v: number) =>
+    entidades.push({ h: String(entidades.length), t: "LINE", c, geo: { k: "l", p: [x * escala, y * escala, u * escala, v * escala] } });
+  for (const x of [0, 2, 5, 9, 13]) linea("GRID", x, -1, x, 9);
+  for (const y of [0, 1, 4, 8]) linea("GRID", -1, y, 14, y);
+  for (const x of [3, 4, 6, 7]) linea("WALL", x, 1, x, 6);
+  return { ...ex, unidades: "m", entidades };
+}
+
+describe("planificador v2: revisión de dos planos", () => {
+  it("suma las entidades del segundo plano, alineadas en las coordenadas del primero", () => {
+    const agua = planta(10);
+    agua.entidades.push({ h: "C1", t: "LINE", c: "AGUA-FRIA", geo: { k: "l", p: [30, 20, 40, 20] } });
+    const primero = planta();
+    const junto = planoConjuntoV2({ version_ids: ["v1", "v2"] }, primero, agua);
+    expect(junto.entidades.slice(0, primero.entidades.length)).toEqual(primero.entidades);
+    const canieria = junto.entidades.find((e) => e.h === "2:C1");
+    expect(canieria?.c).toBe("AGUA-FRIA");
+    // La cañería del plano ×10 queda en (3..4, 2), cerca de un pin puesto en el primer plano.
+    const c = contextoV2([obs("san-1", 3.5, 2, "dec-1")], decisiones, junto, 1);
+    expect(c.decisiones[0].cercanas.find((e) => e.h === "2:C1")).toMatchObject({ capa: "AGUA-FRIA", dx: 0, dy: 0 });
+  });
+
+
+  const rev = { version_ids: ["v1", "v2"], puntos: undefined, unidad_ifc: undefined };
+  it("si no se pueden alinear, sigue solo con el primero (como antes)", () => {
+    const otro: PlanoExtraccion = { ...ex, entidades: [{ h: "E1", t: "CIRCLE", c: "AGUA-FRIA", geo: { k: "c", c: [1, 1], r: 1 } }] };
+    expect(planoConjuntoV2(rev, ex, otro)).toBe(ex);
+    expect(planoConjuntoV2({ ...rev, version_ids: ["v1"] }, ex, otro)).toBe(ex);
+  });
+});
+
+describe("planificador v2: ninguna observación se pierde en el camino", () => {
+  // Un plano denso: 40 entidades junto a cada uno de 15 pines (el caso que dejaba "san-2" fuera).
+  const ids = Array.from({ length: 15 }, (_, i) => `san-${i + 1}`);
+  const denso: PlanoExtraccion = { ...ex, entidades: ids.flatMap((_, i) =>
+    Array.from({ length: 40 }, (_, k) => ({ h: `H${i}-${k}`, t: "LINE", c: "SAN-AGUA", geo: { k: "l" as const, p: [i * 10000 + k, 0, i * 10000 + k + 50, 0] } }))) };
+  const muchas = ids.map((id, i) => ({ ...obs(id, i * 10000, 0, "dec-1"), detalle: "x".repeat(2000) }));
+
+  it("con el material lleno, todas las observaciones llegan al modelo con sus entidades más cercanas", () => {
+    const md = materialV2(contextoV2(muchas, decisiones, denso, 0.001));
+    expect(md.length).toBeLessThanOrEqual(LIMITES.max_material_v2);
+    for (const [i, id] of ids.entries()) {
+      expect(md).toContain(`## ${id} (`);
+      expect(md).toContain(`- H${i}-0 ·`);
+    }
+  });
+
+  it("reconoce el id aunque el modelo lo escriba distinto", () => {
+    expect(["SAN-1", " san-1 ", "san-1 (alta)", "## san-1", "san-1: ducto"].map(claveObs)).toEqual(Array(5).fill("san-1"));
+    const [p] = validarPlanV2({ pasos: [{ observacion: "ELE-1 (alta)", porque: "", operacion: { tipo: "mover", handle: "E1", dx: 0.3, dy: 0 } }] }, ctx);
+    expect(p).toMatchObject({ id: "ele-1", aplicado: true });
   });
 });

@@ -9,6 +9,7 @@
 import { z } from "zod";
 import { LIMITES } from "./config";
 import type { Decision } from "./decisiones";
+import { federar } from "./federacion";
 import type { Geo, Observacion, PlanoExtraccion, Revision } from "./tipos";
 
 type Entidad = PlanoExtraccion["entidades"][number];
@@ -37,13 +38,16 @@ export interface PasoV2 {
   dibujo: DibujoV2;
   /** Por qué el planificador lo pone en este orden. */
   porque: string | null;
+  origen: FuenteV2;
 }
 
 /**
  * De dónde salen las órdenes del plan: las decisiones del coordinador o, si todavía no hay ninguna,
  * las sugerencias de los agentes (modo demo: la web lo rotula "sin decisión humana").
  */
-export type OrigenV2 = "decisiones" | "sugerencias";
+export type OrigenV2 = "decisiones" | "sugerencias" | "mixto";
+/** De dónde sale cada paso: la decisión del coordinador o la sugerencia de los agentes. */
+export type FuenteV2 = "decision" | "sugerencia";
 
 export interface PlanV2 {
   n: number;
@@ -60,6 +64,7 @@ interface Cercana { h: string; tipo: string; capa: string; dx: number; dy: numbe
 
 export interface DecisionV2 {
   o: Observacion;
+  origen: FuenteV2;
   x: number;
   y: number;
   decision: string;
@@ -97,13 +102,22 @@ function centro(e: Entidad): XY | null {
 
 const textoDe = (g?: Geo) => (g?.k === "t" ? g.s : undefined);
 
-/** Con al menos una decisión se planifica solo lo decidido; sin ninguna, las sugerencias de los agentes. */
-export const origenV2 = (obs: Pick<Observacion, "decision">[]): OrigenV2 => (obs.some((o) => o.decision) ? "decisiones" : "sugerencias");
+/** Qué entra al plan de cada observación: su decisión o, si no tiene, la sugerencia de los agentes. */
+export const fuenteV2 = (o: Pick<Observacion, "decision" | "sugerencia">): FuenteV2 | null =>
+  o.decision ? "decision" : o.sugerencia?.decision ? "sugerencia" : null;
+
+/** El origen del plan completo: todo decidido, todo por sugerencia o mezclado. */
+export function origenV2(obs: Pick<Observacion, "decision" | "sugerencia">[]): OrigenV2 {
+  const f = new Set(obs.map(fuenteV2).filter((x) => x));
+  return f.size === 2 ? "mixto" : f.has("sugerencia") ? "sugerencias" : "decisiones";
+}
+
+const GRAVEDAD = { alta: 0, media: 1, baja: 2 } as const;
 
 /**
- * Arma lo que se manda al planificador: por cada observación decidida con ubicación (o, si no hay
- * ninguna decidida, con sugerencia de los agentes), qué se resolvió y las entidades del plano a
- * menos de `radio_v2_m` del pin (las más cercanas primero).
+ * Arma lo que se manda al planificador: por cada observación con ubicación, su decisión (o, si no la
+ * tiene, la sugerencia de los agentes) y las entidades del plano a menos de `radio_v2_m` del pin (las
+ * más cercanas primero). Si son más de `max_observaciones_v2`, van primero las decididas y las graves.
  */
 export function contextoV2(obs: Observacion[], decisiones: Decision[], ex: PlanoExtraccion, escala: number): ContextoV2 {
   const porId = new Map(decisiones.map((d) => [d.id, d]));
@@ -112,13 +126,14 @@ export function contextoV2(obs: Observacion[], decisiones: Decision[], ex: Plano
     const c = centro(e);
     return c ? [{ e, c }] : [];
   });
-  const origen = origenV2(obs);
   const omitidas: string[] = [];
   const lista: DecisionV2[] = [];
-  for (const o of obs) {
-    if (origen === "decisiones" ? !o.decision : !o.sugerencia?.decision) continue;
+  const entran = obs
+    .flatMap((o) => { const f = fuenteV2(o); return f ? [{ o, f }] : []; })
+    .sort((a, b) => (a.f === b.f ? 0 : a.f === "decision" ? -1 : 1) || (GRAVEDAD[a.o.severidad] ?? 3) - (GRAVEDAD[b.o.severidad] ?? 3));
+  for (const { o, f } of entran) {
     const x = o.ubicacion?.x, y = o.ubicacion?.y;
-    if (x == null || y == null || lista.length >= LIMITES.max_decisiones) {
+    if (x == null || y == null || lista.length >= LIMITES.max_observaciones_v2) {
       omitidas.push(o.id);
       continue;
     }
@@ -127,31 +142,73 @@ export function contextoV2(obs: Observacion[], decisiones: Decision[], ex: Plano
       .filter((k) => k.d <= radio)
       .sort((a, b) => a.d - b.d)
       .slice(0, LIMITES.max_entidades_v2);
-    const d = o.decision ? porId.get(o.decision) : o.sugerencia;
+    const d = f === "decision" ? porId.get(o.decision!) : o.sugerencia;
     lista.push({
-      o, x, y,
+      o, x, y, origen: f,
       decision: d ? `${d.decision}${d.cede ? ` (cede ${d.cede})` : ""}` : "decisión registrada, sin texto",
       cercanas: cerca.map(({ e, c }) => ({ h: e.h, tipo: e.t, capa: e.c, dx: r2((c[0] - x) * escala), dy: r2((c[1] - y) * escala), texto: textoDe(e.geo) })),
       porHandle: new Map(cerca.map(({ e, c }) => [e.h, { e, centro: c }])),
     });
   }
-  return { escala, origen, decisiones: lista, omitidas };
+  return { escala, origen: origenV2(lista.map((d) => d.o)), decisiones: lista, omitidas };
 }
 
-/** El material para el modelo, en Markdown, recortado a `max_material_v2`. */
-export function materialV2(ctx: ContextoV2): string {
-  const bloques = ctx.decisiones.map(({ o, decision, cercanas }) => {
-    const ents = cercanas.map((c) => `  - ${c.h} · ${c.tipo} · capa ${c.capa} · a (${c.dx}, ${c.dy}) m${c.texto ? ` · texto «${c.texto.slice(0, 60)}»` : ""}`);
-    return [
-      `## ${o.id} (${o.severidad})${o.ubicacion?.recinto ? ` · ${o.ubicacion.recinto}` : ""}`,
-      `Observación: ${o.titulo}. ${o.detalle}`.slice(0, 400),
-      `${ctx.origen === "decisiones" ? "Decisión del coordinador" : "Sugerencia de los agentes"}: ${decision}`.slice(0, 300),
-      ents.length ? `Entidades cerca del pin (identificador · tipo · capa · posición relativa):\n${ents.join("\n")}` : "Sin entidades cerca del pin.",
-    ].join("\n");
-  });
-  const md = bloques.join("\n\n");
-  return md.length > LIMITES.max_material_v2 ? md.slice(0, LIMITES.max_material_v2) + "\n… (recortado)" : md;
+/**
+ * Una revisión de dos planos (p. ej. estructura + agua): al primero se le suman las entidades del
+ * segundo, alineadas con la misma federación que arma el IFC (en las coordenadas del primero, que son
+ * las de los pines). Sus identificadores llevan "2:" para no chocar con los del primero. Si no se
+ * pueden alinear, queda solo el primero, como antes.
+ */
+export function planoConjuntoV2(
+  rev: Pick<Revision, "puntos" | "unidad_ifc" | "version_ids">, ex: PlanoExtraccion, otro: PlanoExtraccion,
+): PlanoExtraccion {
+  const [id1, id2] = rev.version_ids ?? [];
+  if (!id1 || !id2) return ex;
+  try {
+    const { x, fuentes } = federar(rev, { nombre: "1", id: id1, x: ex }, { nombre: "2", id: id2, x: otro });
+    const vistos = new Set<string>();
+    const segundo = x.entidades.flatMap((e) => {
+      const f = fuentes.get(e.c);
+      if (f?.version !== id2 || vistos.has(e.h)) return [];
+      vistos.add(e.h);
+      return [{ ...e, h: `2:${e.h}`, c: f.capa }];
+    });
+    return { ...ex, entidades: [...ex.entidades, ...segundo] };
+  } catch {
+    return ex;
+  }
 }
+
+/**
+ * El material para el modelo, en Markdown, dentro de `max_material_v2`. El tope se reparte entre las
+ * observaciones: a cada una se le recortan las entidades más lejanas, nunca la observación entera
+ * (antes el corte iba al final y las últimas quedaban sin llegar al modelo: "sin cambio propuesto").
+ */
+export function materialV2(ctx: ContextoV2): string {
+  const n = Math.max(ctx.decisiones.length, 1);
+  const porObs = Math.floor(LIMITES.max_material_v2 / n) - 2;
+  const bloques = ctx.decisiones.map(({ o, origen, decision, cercanas }) => {
+    const titulo = origen === "decision" ? "Decisión del coordinador" : "Sugerencia de los agentes (sin decisión humana)";
+    const cabeza = [
+      `## ${o.id} (${o.severidad})${o.ubicacion?.recinto ? ` · ${o.ubicacion.recinto}` : ""}`,
+      `Observación: ${o.titulo}. ${o.detalle}`.slice(0, 300),
+      `${titulo}: ${decision}`.slice(0, 250),
+    ].join("\n");
+    const ents = cercanas.map((c) => `- ${c.h} · ${c.tipo} · ${c.capa} · (${c.dx}, ${c.dy}) m${c.texto ? ` · «${c.texto.slice(0, 60)}»` : ""}`);
+    if (!ents.length) return `${cabeza}\nSin entidades cerca del pin.`.slice(0, porObs);
+    let bloque = `${cabeza}\nEntidades cerca del pin (identificador · tipo · capa · posición relativa), la más cercana primero:`;
+    if (bloque.length > porObs) return bloque.slice(0, porObs);
+    for (const e of ents) {
+      if (bloque.length + 1 + e.length > porObs) break;
+      bloque += "\n" + e;
+    }
+    return bloque;
+  });
+  return bloques.join("\n\n");
+}
+
+/** El id de observación como lo escriba el modelo ("SAN-1", "san-1 (alta)", "## san-1") → "san-1". */
+export const claveObs = (s: string) => s.trim().toLowerCase().replace(/^#+\s*/, "").split(/[\s(·:,]/)[0];
 
 const OPERACION = z.discriminatedUnion("tipo", [
   z.object({ tipo: z.literal("mover"), handle: z.string(), dx: z.number(), dy: z.number() }),
@@ -173,6 +230,7 @@ export const SISTEMA_V2 =
   `- cambiar_texto: reemplaza el texto de una entidad de texto cercana (handle de la lista).\n` +
   `- agregar: un elemento nuevo (ducto, pasada, artefacto) en dx, dy del pin, en la capa que corresponda, con un rótulo corto.\n` +
   `- nube: si la decisión no se puede dibujar en planta (alturas, materiales, especificaciones), una nota corta.\n` +
+  `Devuelve exactamente un paso por cada observación del material, con "observacion" igual al id del título (por ejemplo "san-1"). ` +
   `Usa solo handles de la lista de esa observación. No inventes observaciones ni entidades. Responde en español.`;
 
 const limpio = (s: string, n: number) => s.replace(/\s+/g, " ").trim().slice(0, n);
@@ -184,15 +242,15 @@ const NOMBRE: Record<string, string> = { CIRCLE: "círculo", ARC: "arco", LINE: 
  * Toda decisión planificable tiene exactamente un paso; lo que el modelo omitió se agrega al final.
  */
 export function validarPlanV2(plan: z.infer<typeof PLAN>, ctx: ContextoV2): PasoV2[] {
-  const porId = new Map(ctx.decisiones.map((d) => [d.o.id, d]));
+  const porId = new Map(ctx.decisiones.map((d) => [claveObs(d.o.id), d]));
   const vistos = new Set<string>();
   const metros = (v: number) => v / ctx.escala;
   const pasos: PasoV2[] = [];
   for (const p of plan.pasos) {
-    const d = porId.get(p.observacion);
+    const d = porId.get(claveObs(p.observacion));
     if (!d || vistos.has(d.o.id)) continue;
     vistos.add(d.o.id);
-    const base = { id: d.o.id, x: d.x, y: d.y, severidad: d.o.severidad, porque: limpio(p.porque, 200) || null };
+    const base = { id: d.o.id, x: d.x, y: d.y, severidad: d.o.severidad, porque: limpio(p.porque, 200) || null, origen: d.origen };
     const rechazo = (accion: string, capa: string, motivo: string): PasoV2 => ({ ...base, accion, capa, aplicado: false, motivo, dibujo: { k: "nube" } });
     const op = p.operacion;
     if (op.tipo === "nube") {
@@ -233,7 +291,7 @@ export function validarPlanV2(plan: z.infer<typeof PLAN>, ctx: ContextoV2): Paso
   }
   for (const d of ctx.decisiones) {
     if (vistos.has(d.o.id)) continue;
-    pasos.push({ id: d.o.id, x: d.x, y: d.y, severidad: d.o.severidad, porque: null, accion: "sin cambio propuesto", capa: "—", aplicado: false,
+    pasos.push({ id: d.o.id, x: d.x, y: d.y, severidad: d.o.severidad, porque: null, origen: d.origen, accion: "sin cambio propuesto", capa: "—", aplicado: false,
       motivo: "El planificador no propuso un cambio: queda como nube para el proyectista.", dibujo: { k: "nube" } });
   }
   return pasos;

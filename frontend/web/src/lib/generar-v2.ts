@@ -1,4 +1,4 @@
-import type { Observacion, OrigenV2, PasoV2 } from "@/api/agentes-tipos";
+import type { FuenteV2, Observacion, OrigenV2, PasoV2 } from "@/api/agentes-tipos";
 import { DUR } from "@/lib/movimiento";
 
 /**
@@ -40,16 +40,25 @@ const GUION: Record<string, Guion> = {
 };
 
 /** El plan del ejemplo: un paso por observación decidida, en el orden del guion. */
-/**
- * Qué aplica el planificador, con la misma regla del backend (planificador-v2.origenV2): con al menos
- * una decisión, solo lo decidido; sin ninguna, lo que trae sugerencia de los agentes (modo demo).
- */
-export const origenV2 = (obs: Pick<Observacion, "decision">[]): OrigenV2 => (obs.some((o) => o.decision) ? "decisiones" : "sugerencias");
+/** Qué entra al plan de cada observación (misma regla que el backend, planificador-v2.fuenteV2). */
+export const fuenteV2 = (o: Pick<Observacion, "decision" | "sugerencia">): FuenteV2 | null =>
+  o.decision ? "decision" : o.sugerencia?.decision ? "sugerencia" : null;
 
-/** Las observaciones que entran al plan y tienen dónde dibujarse. */
+/** El origen del plan completo: todo decidido, todo por sugerencia o mezclado. */
+export function origenV2(obs: Pick<Observacion, "decision" | "sugerencia">[]): OrigenV2 {
+  const f = new Set(obs.map(fuenteV2).filter((x) => x));
+  return f.size === 2 ? "mixto" : f.has("sugerencia") ? "sugerencias" : "decisiones";
+}
+
+/** Observaciones por plan: el mismo tope del backend (LIMITES.max_observaciones_v2). */
+export const MAX_OBSERVACIONES_V2 = 25;
+
+/**
+ * Las observaciones que entran al plan y tienen dónde dibujarse: las decididas y, sin decisión, las
+ * que traen sugerencia de los agentes.
+ */
 export function aplicables(obs: Observacion[]): Observacion[] {
-  const origen = origenV2(obs);
-  return obs.filter((o) => (origen === "decisiones" ? o.decision : o.sugerencia?.decision) && o.ubicacion?.x != null && o.ubicacion?.y != null);
+  return obs.filter((o) => fuenteV2(o) && o.ubicacion?.x != null && o.ubicacion?.y != null);
 }
 
 export function planEjemplo(obs: Observacion[]): PasoV2[] {
@@ -58,7 +67,7 @@ export function planEjemplo(obs: Observacion[]): PasoV2[] {
     .sort((a, b) => GUION[a.id].orden - GUION[b.id].orden)
     .map((o) => {
       const { accion, capa, aplicado, motivo, dibujo, porque } = GUION[o.id];
-      return { id: o.id, x: o.ubicacion!.x!, y: o.ubicacion!.y!, severidad: o.severidad, accion, capa, aplicado, motivo, dibujo, porque };
+      return { id: o.id, x: o.ubicacion!.x!, y: o.ubicacion!.y!, severidad: o.severidad, origen: fuenteV2(o)!, accion, capa, aplicado, motivo, dibujo, porque };
     });
 }
 

@@ -9,7 +9,7 @@ import type { PlanoExtraccion } from "@/api/archivos-tipos";
 import { colorAci, LienzoCad } from "@/components/archivos/lienzo-cad";
 import { unidadesReales } from "@/components/archivos/panel-agente";
 import { boton, cx } from "@/components/ui";
-import { aplicables, cambios3d, duracionCorreccion, estadoCorreccion, inicioPaso, metrosPorUnidad, origenV2, planEjemplo, TIEMPO } from "@/lib/generar-v2";
+import { aplicables, cambios3d, duracionCorreccion, estadoCorreccion, fuenteV2, inicioPaso, MAX_OBSERVACIONES_V2, metrosPorUnidad, planEjemplo, TIEMPO } from "@/lib/generar-v2";
 import { movimientoReducido } from "@/lib/movimiento";
 import { Prototipo } from "./correccion";
 import { pinesDe } from "./proyeccion-v2";
@@ -172,15 +172,20 @@ export function ModoCorreccion({ rev, ex, version, alCerrar }: {
   const pasos = useMemo(() => (ejemplo ? planEjemplo(rev.observaciones) : plan?.pasos ?? []), [ejemplo, rev.observaciones, plan]);
   // Con al menos una decisión se aplica solo lo decidido; sin ninguna, las sugerencias de los agentes
   // (modo demo, rotulado "sin decisión humana"). La misma regla que el backend.
-  const origenLocal = origenV2(rev.observaciones);
-  const entran = rev.observaciones.filter((o) => (origenLocal === "decisiones" ? o.decision : o.sugerencia?.decision));
-  const conUbicacion = aplicables(rev.observaciones).length;
+  const dibujables = aplicables(rev.observaciones);
+  const nDecididas = dibujables.filter((o) => o.decision).length;
+  const nSugeridas = dibujables.length - nDecididas;
+  const sinNada = rev.observaciones.filter((o) => !fuenteV2(o)).length;
+  const sinUbicacion = rev.observaciones.length - sinNada - dibujables.length;
+  const conUbicacion = Math.min(dibujables.length, MAX_OBSERVACIONES_V2);
+  const fueraDelTope = dibujables.length - conUbicacion;
+  const pasosSugeridos = pasos.filter((p) => p.origen === "sugerencia").length;
+  const obsTexto = (n: number) => `${n} ${n === 1 ? "observación" : "observaciones"}`;
   const quedan = Math.max(0, MAX_PLANES - usados);
   const dur = duracionCorreccion(pasos.length);
   const marcas = useMemo(() => pasos.map((_, k) => inicioPaso(k) + TIEMPO.camara), [pasos]);
   const [etapa, setEtapa] = useState<Etapa>("listo");
-  // Mientras se reproduce un plan real, manda lo que dice el plan (los planes viejos no traen origen).
-  const porSugerencia = (!ejemplo && plan && etapa !== "listo" ? plan.origen ?? origenLocal : origenLocal) === "sugerencias";
+
   const [t, setT] = useState(0);
   const [jugando, setJugando] = useState(false);
   const [vel, setVel] = useState(1);
@@ -298,28 +303,34 @@ export function ModoCorreccion({ rev, ex, version, alCerrar }: {
           {etapa === "listo" && (
             <>
               <p className="text-cuerpo text-texto-2">
-                Un agente planificador ordena {porSugerencia ? "las sugerencias de los agentes" : "tus decisiones"} y propone un cambio por cada una en el plano de la v{version - 1}. Cada cambio se valida antes de aplicarlo; lo que no pasa queda como nube para el proyectista.
+                Un agente planificador ordena las observaciones y propone un cambio por cada una en el plano de la v{version - 1}: con tu decisión si la tomaste y, si no, con la sugerencia de los agentes. Cada cambio se valida antes de aplicarlo; lo que no pasa queda como nube para el proyectista.
               </p>
-              {porSugerencia && (
+              {nSugeridas > 0 && (
                 <p className="border border-aviso-borde bg-aviso-fondo px-3 py-2 text-meta text-aviso">
-                  Todavía no hay decisiones: el plan aplica lo que sugirieron los agentes, sin decisión humana.
+                  {obsTexto(nSugeridas)} sin decidir: el plan aplica lo que sugirieron los agentes, sin decisión humana. Cada paso lo indica.
                 </p>
               )}
-              <dl className="grid grid-cols-[3rem_minmax(0,1fr)] border border-borde text-meta">
-                <dt className="border-b border-borde px-3 py-2 font-mono text-texto">{conUbicacion}</dt>
-                <dd className="border-b border-borde px-3 py-2 text-texto">
-                  {porSugerencia ? (conUbicacion === 1 ? "sugerencia se planifica" : "sugerencias se planifican") : (conUbicacion === 1 ? "decisión se planifica" : "decisiones se planifican")} sobre el plano
-                </dd>
-                <dt className="px-3 py-2 font-mono text-texto-3">{rev.observaciones.length - entran.length}</dt>
-                <dd className="px-3 py-2 text-texto-2">{porSugerencia ? "sin sugerencia: no se tocan" : "sin decidir: no se tocan"}</dd>
-                {entran.length > conUbicacion && <>
-                  <dt className="border-t border-borde px-3 py-2 font-mono text-texto-3">{entran.length - conUbicacion}</dt>
+              <dl className="grid grid-cols-[3rem_minmax(0,1fr)] border-x border-b border-borde text-meta">
+                <dt className="border-t border-borde px-3 py-2 font-mono text-texto">{nDecididas}</dt>
+                <dd className="border-t border-borde px-3 py-2 text-texto">con tu decisión</dd>
+                <dt className="border-t border-borde px-3 py-2 font-mono text-texto">{nSugeridas}</dt>
+                <dd className="border-t border-borde px-3 py-2 text-texto">sin decidir: con la sugerencia de los agentes</dd>
+                {sinNada > 0 && <>
+                  <dt className="border-t border-borde px-3 py-2 font-mono text-texto-3">{sinNada}</dt>
+                  <dd className="border-t border-borde px-3 py-2 text-texto-2">sin decisión ni sugerencia: no se tocan</dd>
+                </>}
+                {sinUbicacion > 0 && <>
+                  <dt className="border-t border-borde px-3 py-2 font-mono text-texto-3">{sinUbicacion}</dt>
                   <dd className="border-t border-borde px-3 py-2 text-texto-2">sin ubicación en el plano: no se pueden dibujar</dd>
+                </>}
+                {fueraDelTope > 0 && <>
+                  <dt className="border-t border-borde px-3 py-2 font-mono text-texto-3">{fueraDelTope}</dt>
+                  <dd className="border-t border-borde px-3 py-2 text-texto-2">fuera del plan: entran {MAX_OBSERVACIONES_V2}, primero las decididas y las graves</dd>
                 </>}
               </dl>
               <div className="space-y-1 text-meta text-texto-2">
                 <p><span className="rotulo mr-2">Hace</span>agregar elementos · desplazar hasta 1 m · cambiar textos y cotas · nubes y notas</p>
-                <p><span className="rotulo mr-2">No hace</span>rediseñar recorridos ni tocar {porSugerencia ? "lo que no tiene sugerencia" : "lo que no decidiste"}</p>
+                <p><span className="rotulo mr-2">No hace</span>rediseñar recorridos ni tocar lo que no tiene decisión ni sugerencia</p>
               </div>
               <div className="space-y-2">
                 <button type="button" onClick={generar} disabled={!conUbicacion || !ex || (!ejemplo && !quedan)} className={cx(boton.primario, "w-full")}>
@@ -345,7 +356,7 @@ export function ModoCorreccion({ rev, ex, version, alCerrar }: {
             <div className="flex items-center gap-3" role="status">
               <Anillo />
               <div>
-                <p className="text-cuerpo font-semibold text-texto">El planificador ordena {conUbicacion} {porSugerencia ? (conUbicacion === 1 ? "sugerencia" : "sugerencias") : (conUbicacion === 1 ? "decisión" : "decisiones")}</p>
+                <p className="text-cuerpo font-semibold text-texto">El planificador ordena {obsTexto(conUbicacion)}</p>
                 <p className="text-meta text-texto-2">La IA propone; el código valida cada cambio. Puede tardar hasta un minuto.</p>
               </div>
             </div>
@@ -357,12 +368,12 @@ export function ModoCorreccion({ rev, ex, version, alCerrar }: {
                 {est.pensando && <Anillo />}
                 <div>
                   <p className="text-cuerpo font-semibold text-texto">
-                    {est.pensando ? `El planificador ordena ${pasos.length} ${porSugerencia ? (pasos.length === 1 ? "sugerencia" : "sugerencias") : (pasos.length === 1 ? "decisión" : "decisiones")}` : fin ? `${v} generada` : "Aplicando cambios"}
+                    {est.pensando ? `El planificador ordena ${obsTexto(pasos.length)}` : fin ? `${v} generada` : "Aplicando cambios"}
                   </p>
                   <p className="text-meta text-texto-2">
                     {est.pensando ? "La IA propone el orden y los cambios; el código valida cada uno" : `${est.hechos} de ${pasos.length} cambios procesados`}
                     {!ejemplo && plan && !est.pensando && <> · plan {plan.n} de {MAX_PLANES}</>}
-                    {porSugerencia && !est.pensando && <> · según sugerencias, sin decisión humana</>}
+                    {!est.pensando && pasosSugeridos > 0 && <> · {pasosSugeridos} por sugerencia, sin decisión humana</>}
                   </p>
                 </div>
               </div>
@@ -380,6 +391,7 @@ export function ModoCorreccion({ rev, ex, version, alCerrar }: {
                           </span>
                           <span className="min-w-0">
                             <span className="block"><span className="font-mono text-texto">{p.id}</span> <span className={hecho || enCurso ? "text-texto" : "text-texto-2"}>{p.accion}</span></span>
+                            {p.origen === "sugerencia" && <span className="rotulo block text-aviso">sugerencia de los agentes · sin decisión humana</span>}
                             <span className="block font-mono text-rotulo text-texto-3">{p.capa}</span>
                             {p.porque && <span className="block text-texto-3">{p.porque}</span>}
                             {hecho && <span className={cx("block", p.aplicado ? "text-acento" : "text-aviso")}>{p.aplicado ? "validado y aplicado" : `rechazado: ${p.motivo}`}</span>}
