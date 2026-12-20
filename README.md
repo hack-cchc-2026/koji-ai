@@ -249,14 +249,14 @@ siga habilitada. Configuración del cliente OAuth de Google y del MCP en
 
 ## Equipo
 
-Equipo Koji AI. Áreas aproximadas durante la hackathon:
+Equipo Koji AI:
 
-| Área | Quién |
+| Quién | Rol en la hackathon |
 |---|---|
-| Algoritmos no agénticos (geometría, interferencias) | Daniel |
-| Integración, lectura de archivos y agentes | Andrés |
-| Pitch | Clau |
-| Producto y diseño | Nico |
-| Dominio de construcción | ingenieros civiles del equipo |
+| Andrés | Integración, lectura de archivos, agentes, infraestructura y CI/CD |
+| Daniel | Algoritmos deterministas: geometría, interferencias, estudios |
+| Cristóbal | Ingeniería civil; motor 3D/IFC y validación de interferencias |
+| Claudia | Ingeniería estructural; casos de obra y presentación |
+| Nico | Producto, diseño e interfaz |
 
 Contribuciones por persona: `git shortlog -sn origin/main`.
