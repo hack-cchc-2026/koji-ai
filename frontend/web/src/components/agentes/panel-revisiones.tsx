@@ -44,7 +44,7 @@ export function PanelRevisiones({ pid, planos }: { pid: string; planos: Document
     <Tarjeta
       titulo="Revisión con agentes"
       accion={
-        <Link href={`/proyectos/${pid}/agentes`} className="text-meta font-medium text-acento hover:underline">
+        <Link href={`/proyectos/${pid}/agentes`} className="enlace text-meta font-medium">
           Contextos
         </Link>
       }
@@ -149,7 +149,7 @@ export function PanelRevisiones({ pid, planos }: { pid: string; planos: Document
 function FilaRevision({ pid, r, version }: { pid: string; r: RevisionFila; version?: number }) {
   return (
     <li>
-      <Link href={`/proyectos/${pid}/revisiones/${r.id}`} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 px-4 py-2 hover:bg-superficie-2">
+      <Link href={`/proyectos/${pid}/revisiones/${r.id}`} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 px-4 py-3 hover:bg-superficie-2">
         <span className="truncate text-cuerpo text-texto">
           {r.plano || "…"}
           {version != null && <span className="ml-1.5 font-mono text-meta text-texto-2">v{version}</span>}
@@ -222,7 +222,7 @@ export function RevisionesDelPlano({ pid, versiones, version }: { pid: string; v
 /** Entrada a la revisión de ejemplo: muestra cómo se ve una revisión sin gastar tokens. */
 export function VerEjemplo({ pid }: { pid: string }) {
   return (
-    <Link href={`/proyectos/${pid}/revisiones/ejemplo`} className="group inline-flex items-center gap-2 text-meta text-acento hover:underline">
+    <Link href={`/proyectos/${pid}/revisiones/ejemplo`} className="group inline-flex items-center gap-2 enlace text-meta">
       <svg viewBox="0 0 10 10" className="size-2.5" aria-hidden><path d="M2 1v8l7-4z" fill="currentColor" /></svg>
       Ver una revisión de ejemplo
       <span className="rotulo text-texto-3 no-underline">Ejemplo</span>

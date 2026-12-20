@@ -1,4 +1,7 @@
+import type { Metadata } from "next";
 import { VistaComparar } from "@/components/archivos/vista-comparar";
+
+export const metadata: Metadata = { title: "Comparar versiones" };
 
 const numero = (v: string | string[] | undefined) => {
   const n = Number(Array.isArray(v) ? v[0] : v);
