@@ -150,6 +150,25 @@ it("separa candidatos sanitarios de las interferencias con volumen y respeta cot
   expect(avisos(0.3)).toHaveLength(2);
   expect(revisar([m, { ...superior, h: "otro" }, red]).some((r) => r.soloPlanta)).toBe(true);
 });
+it("reconoce un remate en T sin descartar cruces completos ni desfases", () => {
+  const m = { ...muro, doc: { ...muro.doc, id: "e", rol: "estructura" } };
+  const r = { ...muro, capa: "partition", guid: "otro", x: 2, u: 2, y: 2, v: 0, ancho: 0.09 };
+  const caso = (c: Partial<Pieza>) => revisar([{ ...r, ...c }, m])[0];
+  expect(caso({}).regla).toBe("encuentro en T");
+  expect(caso({ y: 0, v: 2 }).regla).toBe("encuentro en T");
+  for (const c of [
+    { v: -1 },
+    { v: 0.02 },
+    { z: 0.05 },
+    { alto: 2 },
+    { capa: "hormigon" },
+    { clase: "IFCBEAM" },
+    { u: 2.1 },
+    { nivel: 1 },
+  ])
+    expect(caso(c).estado).toBe("Revisar");
+  expect(caso({ doc: m.doc, v: -0.1 }).regla).toBe("encuentro en T");
+});
 it("mantiene a la vista los pasos por tabique sin equipararlos a un muro estructural", () => {
   const t = tramo("t", 2, -1, 2, 1);
   const m = { ...muro, capa: "ARQ-TABIQUE" };

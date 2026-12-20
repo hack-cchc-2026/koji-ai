@@ -33,10 +33,42 @@ function evaluar(t: Pieza[], textos: [number, string][] = []) {
   return listas[0];
 }
 const nota: [number, string] = [2, "PVC 110mm i=2,5% L=4m"];
+it("interpola cotas con unidades distintas sin depender del sentido ni del número de tramos", () => {
+  const notas: [number, string][] = [
+    [1, "COTA DE EJE: -30 cm NPT"],
+    [4, "Cota eje = -360 mm NPT"],
+  ];
+  const [a, b] = evaluar([tubo(2, 1, 1, 1), tubo(2, 1, 4, 1)], notas);
+  expect(a.z).toBeCloseTo(-0.32);
+  expect(a.zFin).toBeCloseTo(-0.3);
+  expect(b.zFin).toBeCloseTo(-0.36);
+  expect(b.cotaEstimada).toBe(false);
+  expect(b.criterio).toContain("interpolada");
+  const [rama] = evaluar([tubo(1, 1, 4, 1), tubo(2, 1, 2, 2)], notas);
+  expect(rama.cotaEstimada).toBe(true);
+  const [parcial] = evaluar([tubo(1, 1, 4, 1)], notas.slice(0, 1));
+  expect(parcial.cotaEstimada).toBe(true);
+  const [ambiguo] = evaluar([tubo(1, 1, 4, 1)], [...notas, [2, "i=3%"]]);
+  expect(ambiguo.cotaEstimada).toBe(true);
+});
+it("solo crea la cruz con rótulo inequívoco en ejes de la misma red", () => {
+  const cruz = (texto: string, color = "saneamiento") =>
+    evaluar([tubo(0, 1, 4, 1), { ...tubo(2, 0, 2, 3), color }], [[2, texto]]).filter((p) => p.tipo === "JUNCTION");
+  const [n] = cruz("Cruz de 4 vías");
+  expect(n.puertos).toHaveLength(4);
+  expect(n.criterio).toContain("Cruz");
+  expect(cruz("cruce sin conexión")).toHaveLength(0);
+  expect(cruz("cruz", "fria")).toHaveLength(0);
+  expect(
+    evaluar([tubo(0, 1, 4, 1), tubo(2, 0, 2, 3), tubo(1, 0, 3, 2)], [[2, "Cruz"]]).some((p) => p.tipo === "JUNCTION"),
+  ).toBe(false);
+});
 it("propaga el desnivel con una derivación y una cota de eje local", () => {
   const lista = evaluar([tubo(1, 1, 5, 1), tubo(3, 1, 3, 2)], [nota, [1, "Cota eje = -0,35 m NPT"]]);
   expect(lista[0].z).toBeCloseTo(-0.35);
   expect(lista[1].zFin).toBeCloseTo(-0.45);
+  expect(lista[1].cotaEstimada).toBe(false);
+  expect(lista[2].cotaEstimada).toBe(true);
   expect(lista[2].zFin).toBeCloseTo(-0.4);
   expect(lista.find((p) => p.tipo === "INSPECTIONCHAMBER")?.puertos).toHaveLength(1);
 });
