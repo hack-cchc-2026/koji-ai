@@ -11,7 +11,7 @@ import { numero } from "@/lib/formato";
 import { cx } from "@/components/ui";
 import { movimientoReducido } from "@/lib/movimiento";
 import { CicloObs } from "./ciclo";
-import { ResumenDecision, textoDecision } from "./decision";
+import { ResumenDecision, textoDecision, useDatosDecision } from "./decision";
 import { COLOR, SEVERIDAD } from "./estado";
 import { POSTURA } from "./mesa-revision";
 import type { Linea } from "./reproduccion";
@@ -128,7 +128,7 @@ export function exportarCsv(rev: Revision) {
     ...rev.observaciones.map((o) => [
       o.id, NOMBRE[o.rol], o.severidad, o.ubicacion?.recinto ?? "", o.titulo, o.detalle, o.norma ?? "",
       o.respuestas.map((r) => `${NOMBRE[r.rol]}: ${POSTURA[r.postura]} — ${r.texto}`).join(" | "),
-      textoDecision(rev, o) ?? (o.decision ? o.decision : ""),
+      textoDecision(rev, o) ?? (o.decision ? "Decidida" : ""),
     ]),
   ];
   const csv = "\uFEFF" + filas.map((f) => f.map(celda).join(";")).join("\r\n");
@@ -191,6 +191,7 @@ export function Traza({ rev, o, linea, t, plano, alIr, pid, compacta = false }: 
   /** En la lista lateral (columna angosta): dos columnas en vez de seis. */
   compacta?: boolean;
 }) {
+  const decidida = useDatosDecision(rev, o);
   const pasoObs = linea.pasos.find((p) => p.m.tipo === "observacion" && p.obs?.id === o.id);
   const pasosResp = linea.pasos.filter((p) => p.m.tipo === "respuesta" && p.obs?.id === o.id);
   const pasoResumen = linea.pasos.find((p) => p.m.tipo === "resumen");
@@ -220,7 +221,7 @@ export function Traza({ rev, o, linea, t, plano, alIr, pid, compacta = false }: 
       t: pasoResumen?.t,
       estado: pasoResumen && pasoResumen.t <= t ? "ok" : "pendiente",
     },
-    { rotulo: "6 · Coordinador", texto: o.decision ? "Decidió" : "Sin decisión", detalle: o.decision ? textoDecision(rev, o) ?? o.decision : "falta tu decisión", estado: o.decision ? "ok" : "pendiente" },
+    { rotulo: "6 · Coordinador", texto: decidida ? `Decidió ${decidida.quien}` : "Sin decisión", detalle: decidida ? [decidida.texto, decidida.cuando].filter(Boolean).join(" · ") || "Decidida" : "falta tu decisión", estado: o.decision ? "ok" : "pendiente" },
   ];
 
   return (

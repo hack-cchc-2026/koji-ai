@@ -33,6 +33,12 @@ export interface NuevaDecision {
 export const decidir = (rid: string, d: NuevaDecision) =>
   enviar<{ decision: { id: string }; revision: Revision }>("POST", `/revisiones/${rid}/decisiones`, d);
 
+/** La decisión vigente de una observación, tal como queda en la tabla decisiones. `decidido_por` es un correo (o "local"). */
+export interface DecisionRegistrada {
+  observacion: string; id: string; decision: string; motivo: string; decidido_por: string; decidido_en: string; cede?: string; restriccion?: string;
+}
+export const getDecisiones = (rid: string) => apiFetch<DecisionRegistrada[]>(`${BASE}/revisiones/${encodeURIComponent(rid)}/decisiones`);
+
 export const ROLES: Rol[] = ["electrico", "sanitario", "gas", "arquitecto"];
 export const NOMBRE: Record<Rol | "orquestador", string> = {
   orquestador: "Orquestador",
