@@ -12,7 +12,7 @@ import { LIMITES } from "../config";
 import { pedirJson, type Uso } from "../llm";
 import { configLLM } from "../modelos";
 import type { Encargo, Entrega, Env, EstadoAgente, Rol } from "../tipos";
-import { entregaRonda1, entregaRonda2, esquemaRonda1, esquemaRonda2, INSTRUCCION_CONSULTA, primeraLectura, promptRonda1, promptRonda2 } from "./prompts";
+import { entregaRonda1, entregaRonda2, esquemaRonda1, esquemaRonda2, INSTRUCCION_CONSULTA, primeraLectura, promptRonda1, promptRonda2, quedaPresupuesto } from "./prompts";
 
 interface EstadoEspecialista {
   revision_id: string;
@@ -45,7 +45,7 @@ export class EspecialistaAgent extends Agent<Env, EstadoEspecialista> {
     const uso: Uso = { tokens: 0, llamadas: 0 };
     const entrega: Entrega = { rol: e.rol, ronda: e.ronda, observaciones: [], respuestas: [], tokens: 0, llamadas: 0, sin_presupuesto: false, error: null };
 
-    if (this.state.tokens >= LIMITES.max_tokens_agente) {
+    if (!quedaPresupuesto(this.state.tokens, this.state.llamadas)) {
       entrega.sin_presupuesto = true;
     } else {
       await orq.anotar(e.rol, "todos", "nota", e.ronda === 1 ? "Reviso el plano con mi contexto y las normas." : `Leo las ${e.otras.length} observaciones de los demás.`);

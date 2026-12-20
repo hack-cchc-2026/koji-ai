@@ -91,6 +91,10 @@ export interface Revision {
   agentes: AgenteEnRevision[];
   mensajes: Mensaje[];
   observaciones: Observacion[];
+  /** Cruces de la comparación de dos planos (C1…): anclan las observaciones repetidas. */
+  cruces?: { id: string; x: number; y: number }[];
+  /** 1 m en unidades del plano principal, para ubicar una observación junto a un cruce. */
+  radio_cruce?: number | null;
   resumen: string | null;
   tokens: number;
   max_tokens: number;

@@ -93,6 +93,15 @@ export function entregaRonda1(e: Encargo, r: z.infer<typeof esquemaRonda1>): Ent
   return [...r.observaciones.slice(0, LIMITES.max_observaciones), ...observacionesDeCandidatos(e.plano_md, [...clasificados, ...respaldo])];
 }
 
+/**
+ * El tope de tokens por agente es duro: no se empieza una ronda si una llamada del tamaño promedio
+ * de las anteriores lo pasaría. Antes solo se miraba si ya estaba pasado, y una ronda más lo excedía.
+ */
+export function quedaPresupuesto(tokens: number, llamadas: number, tope = LIMITES.max_tokens_agente): boolean {
+  const promedio = llamadas ? tokens / llamadas : 0;
+  return tokens + promedio <= tope;
+}
+
 /** Ronda 2: respuestas a ids conocidos. Un rol sin capas en los planos solo responde, no agrega. */
 export function entregaRonda2(e: Encargo, r: z.infer<typeof esquemaRonda2>): Pick<Entrega, "respuestas" | "observaciones"> {
   const ids = new Set(e.otras.map((o) => o.id));
@@ -113,7 +122,8 @@ export function promptRonda2(e: Encargo) {
         `recintos compartidos). ` +
         (e.con_capas === false
           ? `Estos planos no traen capas de tu disciplina: no agregues observaciones nuevas ("observaciones": []).\n`
-          : `Si de esa lectura sale un problema nuevo de tu disciplina, agrégalo en "observaciones".\n`) +
+          : `Si de esa lectura sale un problema nuevo de tu disciplina, agrégalo en "observaciones". No repitas como ` +
+            `observación nueva un cruce (C1…) ni la falta de información: responde a la observación que ya existe.\n`) +
         reglas,
       e,
     ),

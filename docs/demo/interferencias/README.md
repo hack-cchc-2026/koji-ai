@@ -88,8 +88,20 @@ ajenas al caso, tokens y duración. Las coordenadas y palabras clave del caso es
 |---|---|---|---|---|---|---|---|---|---|
 | `rev-f7a79411` | producción (sin enriquecer) | 2 DXF, sin norma | 2/4 | arquitecto, sanitario (r2) | no | 2 | 24 / 9 | 109.746 | 6,3 min |
 | `rev-b993a027` | producción (sin enriquecer) | 2 DXF + EETT de pasadas | 3/4 | sanitario | sí | 1 | 21 / 3 | 145.338 | 7,3 min |
+| `rev-6ffc49f0` | PR #36 (cruces con id, clasificación, regla tubo × muro) | 2 DXF + EETT de pasadas | 4/4 | sanitario, arquitecto | sí | 0 | 20 / 5 | 131.603 | 5,5 min |
 
 En la segunda corrida la norma del proyecto (EETT §1.3) llevó al sanitario a marcar el choque en la ronda 1
 y bajó las altas ajenas de 7 a 1. El señuelo siguió saliendo alto del sanitario; el arquitecto sí lo
 resolvió («coincide con la PASADA Ø160 prevista: confirmar con EST-02») porque consultó la capa PASADAS
 y vio el círculo. La revisión gastó 145 mil de 150 mil tokens: el tope quedó cerca.
+
+En la tercera corrida (con el PR #36 desplegado) los dos especialistas clasificaron en la ronda 1 C1 como
+choque sin pasada (alta) y C2 como pasada prevista a verificar (baja). No hubo altas ajenas al caso, y gas
+y eléctrico no agregaron observaciones. Lo que falta:
+
+- **Duplicados:** el choque real aparece 5 veces (la clasificación de cada rol, una observación libre del
+  sanitario que repite C1 y dos más en la ronda 2). El coordinador tendría que decidir lo mismo 5 veces.
+- **«Falta información» repetida:** 4 observaciones de ausencias; la regla de reportarlo una vez está solo
+  en el prompt.
+- **Tokens:** 131 mil de 150 mil; el sanitario gastó 49 mil (4 llamadas).
+- Es una sola corrida: falta repetirla para medir la variación.
