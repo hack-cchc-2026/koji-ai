@@ -141,6 +141,17 @@ export function useDatosDecision(rev: Revision, o: Observacion) {
   return datosDecision(rev, o, reg);
 }
 
+/**
+ * Verde de "resuelto" para lo ya decidido. No es el menta (`ok` y `acento` son el mismo menta, y el
+ * menta marca la selección): es el verde azulado Okabe-Ito, apenas teñido en el fondo (8 %) para
+ * que una tarjeta decidida se distinga sin competir con la elegida (fondo y borde menta).
+ * El `!` del color le gana a `.rotulo`, que fija texto-3 fuera de las capas. Si DESIGN.md suma un token propio de "resuelto", va aquí.
+ */
+export const RESUELTO = {
+  fondo: "bg-[color-mix(in_oklab,var(--color-agente-arquitecto)_8%,transparent)]",
+  sello: "border-[color-mix(in_oklab,var(--color-agente-arquitecto)_55%,transparent)] text-agente-arquitecto!",
+};
+
 /** Sello de una observación: decidida (con su texto), con sugerencia del orquestador o pendiente. */
 export function SelloDecision({ rev, o, apilado = false }: { rev: Revision; o: Observacion; /** Rótulo arriba y texto debajo, para columnas angostas. */ apilado?: boolean }) {
   const d = useDatosDecision(rev, o);
@@ -149,15 +160,15 @@ export function SelloDecision({ rev, o, apilado = false }: { rev: Revision; o: O
     return (
       <span className={cx(caja, "text-texto-2")}>
         <span className="rotulo shrink-0 border border-borde-fuerte px-1.5 py-px">Sugerida</span>
-        <span className="max-w-full truncate" title={o.sugerencia.decision}>{o.sugerencia.decision}</span>
+        <span className={cx("max-w-full", apilado ? "line-clamp-2 break-words" : "truncate")} title={o.sugerencia.decision}>{o.sugerencia.decision}</span>
       </span>
     );
   }
   if (!d) return <span className="rotulo text-texto-3">Sin decisión</span>;
   return (
     <span className={cx(caja, "text-texto")} title={[d.texto, pieDecision(d)].filter(Boolean).join(" · ")}>
-      <span className="rotulo shrink-0 border border-ok-borde px-1.5 py-px text-ok">Decidida</span>
-      {d.texto && <span className="max-w-full truncate">{d.texto}</span>}
+      <span className={cx("rotulo shrink-0 border px-1.5 py-px", RESUELTO.sello)}>Decidida</span>
+      {d.texto && <span className={cx("max-w-full", apilado ? "line-clamp-2 break-words" : "truncate")}>{d.texto}</span>}
     </span>
   );
 }
@@ -169,7 +180,7 @@ export function ResumenDecision({ rev, o }: { rev: Revision; o: Observacion }) {
   return (
     <div className="min-w-0 space-y-0.5">
       <p className="flex items-baseline gap-1.5 text-cuerpo text-texto">
-        <span className="rotulo shrink-0 border border-ok-borde px-1.5 py-px text-ok">Decidida</span>
+        <span className={cx("rotulo shrink-0 border px-1.5 py-px", RESUELTO.sello)}>Decidida</span>
         {d.texto && <span className="min-w-0">{d.texto}</span>}
       </p>
       <p className="text-meta text-texto-3">{pieDecision(d)}</p>

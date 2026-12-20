@@ -12,8 +12,10 @@ import { campo, cx } from "@/components/ui";
 import { movimientoReducido } from "@/lib/movimiento";
 import { CicloObs } from "./ciclo";
 import { CorreccionPropuesta } from "./correccion";
+import { describirId, NOMBRE_ESPECIALIDAD } from "./disciplinas";
 import { conObs } from "./enlace-revision";
-import { ResumenDecision, textoDecision, useDatosDecision } from "./decision";
+import { IconoEspecialidad } from "./icono-especialidad";
+import { RESUELTO, ResumenDecision, textoDecision, useDatosDecision } from "./decision";
 import { COLOR, SEVERIDAD } from "./estado";
 import { POSTURA } from "./mesa-revision";
 import type { Linea, Ubicada } from "./reproduccion";
@@ -72,12 +74,16 @@ export function TarjetaObservacion({ rev, o, activa, t, linea, alElegir, pid, al
     // Abierta, el menta la rodea entera (1 px, los cuatro lados). Va en un ::after que pisa la línea
     // divisoria de arriba y la propia de abajo, así nada se corre un píxel al abrir o cerrar.
     <li ref={fila} id={`obs-${o.id}`} className={cx("relative border-b border-borde last:border-b-0",
-      activa ? "bg-acento-fondo after:pointer-events-none after:absolute after:inset-x-0 after:-top-px after:-bottom-px after:border after:border-acento first:after:top-0 last:after:bottom-0" : "hover:bg-superficie-2")}>
+      activa ? "bg-acento-fondo after:pointer-events-none after:absolute after:inset-x-0 after:-top-px after:-bottom-px after:border after:border-acento first:after:top-0 last:after:bottom-0"
+        : o.decision ? cx(RESUELTO.fondo, "hover:bg-superficie-2") : "hover:bg-superficie-2")}>
       <button type="button" onClick={alElegir} aria-expanded={activa} aria-controls={`obs-detalle-${o.id}`}
         className={cx("block w-full space-y-1.5 px-4 text-left focus-visible:-outline-offset-2", activa ? "pb-3 pt-4" : "pb-2 pt-3")}>
         <span className="flex flex-wrap items-center gap-2">
-          <Punto autor={o.rol} />
-          <span className="font-mono text-meta text-texto-3">{o.id}</span>
+          <span className="flex items-center gap-1.5" title={describirId(o.id, o.titulo, o.rol)}>
+            <IconoEspecialidad esp={o.rol} />
+            <span className="font-mono text-meta text-texto-2">{o.id}</span>
+            <span className="text-meta text-texto-3">{NOMBRE_ESPECIALIDAD[o.rol]}</span>
+          </span>
           <span className={cx("px-1.5 py-0.5 font-mono text-rotulo font-medium uppercase ring-1 ring-inset", SEVERIDAD[o.severidad])}>{o.severidad}</span>
           {ubicada?.aprox ? (
             <span className="text-meta text-texto-2" title="No trae coordenadas: el pin va al centro del recinto que nombra">{ubicada.recinto} · <span className="text-texto-3">aprox.</span></span>
@@ -370,7 +376,8 @@ export function filtrarObservaciones(obs: Observacion[], f: FiltroObs): Observac
 
 const GRAVEDADES: Severidad[] = ["alta", "media", "baja"];
 const ESTADOS: [EstadoFiltro, string][] = [["pendientes", "Sin decidir"], ["decididas", "Decididas"], ["todas", "Todas"]];
-const chip = (on: boolean) => cx("flex items-center gap-1.5 border px-2 py-0.5 text-meta", on ? "border-acento-borde bg-acento-fondo text-acento" : "border-borde-fuerte text-texto-2 hover:text-texto");
+/** Chip de filtro: el mismo en la lista junto al plano y en la tabla de observaciones. */
+export const chipFiltro = (on: boolean) => cx("flex items-center gap-1.5 border px-2 py-0.5 text-meta", on ? "border-acento-borde bg-acento-fondo text-acento" : "border-borde-fuerte text-texto-2 hover:text-texto");
 
 /**
  * Barra compacta arriba de la lista: búsqueda, especialidad (con su color), gravedad y estado,
@@ -392,8 +399,8 @@ export function BarraFiltros({ f, alCambiar, roles, n, total, placeholder }: {
       </div>
       <div className="flex flex-wrap gap-1.5" role="group" aria-label="Especialidad">
         {conRoles.map((r) => (
-          <button key={r} type="button" aria-pressed={f.rol === r} onClick={() => alCambiar({ ...f, rol: f.rol === r ? null : r })} className={chip(f.rol === r)}>
-            <Punto autor={r} />{NOMBRE[r]}
+          <button key={r} type="button" aria-pressed={f.rol === r} onClick={() => alCambiar({ ...f, rol: f.rol === r ? null : r })} className={chipFiltro(f.rol === r)}>
+            <IconoEspecialidad esp={r} />{NOMBRE[r]}
           </button>
         ))}
       </div>
@@ -402,7 +409,7 @@ export function BarraFiltros({ f, alCambiar, roles, n, total, placeholder }: {
           {GRAVEDADES.map((g) => {
             const on = f.gravedad.includes(g);
             return (
-              <button key={g} type="button" aria-pressed={on} className={cx(chip(on), "font-mono text-rotulo uppercase")}
+              <button key={g} type="button" aria-pressed={on} className={cx(chipFiltro(on), "font-mono text-rotulo uppercase")}
                 onClick={() => alCambiar({ ...f, gravedad: on ? f.gravedad.filter((x) => x !== g) : [...f.gravedad, g] })}>
                 {g}
               </button>

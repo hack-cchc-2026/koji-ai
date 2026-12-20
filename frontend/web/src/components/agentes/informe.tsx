@@ -10,7 +10,9 @@ import { boton, cx, Tarjeta } from "@/components/ui";
 import { SEVERIDAD } from "./estado";
 import { POSTURA } from "./mesa-revision";
 import { ResumenDecision, SelloDecision } from "./decision";
-import { exportarCsv, SinContraste, TINTA_POSTURA, Traza } from "./observaciones";
+import { describirId, especialidadDeId } from "./disciplinas";
+import { IconoEspecialidad } from "./icono-especialidad";
+import { chipFiltro, exportarCsv, SinContraste, TINTA_POSTURA, Traza } from "./observaciones";
 import type { HastaAhora, Linea } from "./reproduccion";
 
 // ---------- Informe: el resultado, sin animación ----------
@@ -51,8 +53,12 @@ export function bloquesConclusion(md: string): Bloque[] {
 
 const ID_OBS = /\b[A-Za-z]{2,4}-\d+\b/g;
 
+/** El orquestador escribe los IDs como código (`san-1`): en pantalla van sin las comillas invertidas. */
+export const sinCodigo = (texto: string) => texto.replace(/`([^`\n]+)`/g, "$1");
+
 /** Un ítem de la conclusión, partido para leerlo de un vistazo: título, cuerpo y las observaciones que cita. */
-export function partirItem(texto: string): { titulo: string | null; cuerpo: string; ids: string[] } {
+export function partirItem(crudo: string): { titulo: string | null; cuerpo: string; ids: string[] } {
+  const texto = sinCodigo(crudo);
   const ids = [...new Set(texto.match(ID_OBS) ?? [])];
   const t = texto.match(/^\*\*(.+?)\*\*\s*/);
   const titulo = t ? t[1].trim().replace(/[:.]$/, "") : null;
@@ -78,27 +84,54 @@ function EnLinea({ texto }: { texto: string }) {
 }
 
 /** Las observaciones que cita un ítem: chips que llevan a cada una en el plano y su traza. */
-function ChipsIds({ lista, ids, alVer }: { lista: string[]; ids: Set<string>; alVer?: (id: string) => void }) {
+function ChipsIds({ lista, obs, alVer }: { lista: string[]; obs: Map<string, Observacion>; alVer?: (id: string) => void }) {
   if (!lista.length) return null;
   return (
     <ul className="flex flex-wrap gap-1.5" aria-label="Observaciones citadas">
-      {lista.map((id) => (
-        <li key={id}>
-          {ids.has(id) && alVer ? (
-            <button type="button" onClick={() => alVer(id)} title={`Ver la observación ${id} en el plano y su traza`}
-              className="px-1.5 py-0.5 font-mono text-rotulo text-acento ring-1 ring-inset ring-acento-borde hover:bg-acento-fondo">{id}</button>
-          ) : (
-            <span className="px-1.5 py-0.5 font-mono text-rotulo text-texto-3 ring-1 ring-inset ring-borde" title="No está entre las observaciones de esta revisión">{id}</span>
-          )}
-        </li>
-      ))}
+      {lista.map((id) => {
+        const o = obs.get(id);
+        const esp = o?.rol ?? especialidadDeId(id);
+        const icono = esp && <IconoEspecialidad esp={esp} />;
+        return (
+          <li key={id}>
+            {o && alVer ? (
+              <button type="button" onClick={() => alVer(id)} title={`${describirId(id, o.titulo, o.rol)} · ver en el plano y su traza`}
+                className="flex items-center gap-1.5 px-1.5 py-0.5 font-mono text-meta text-acento ring-1 ring-inset ring-acento-borde hover:bg-acento-fondo">{icono}{id}</button>
+            ) : (
+              <span className="flex items-center gap-1.5 px-1.5 py-0.5 font-mono text-meta text-texto-3 ring-1 ring-inset ring-borde" title={`${describirId(id)} · no está entre las observaciones de esta revisión`}>{icono}{id}</span>
+            )}
+          </li>
+        );
+      })}
     </ul>
   );
 }
 
+/**
+ * El párrafo con que abre la conclusión: la primera oración ("5 observaciones, 3 graves.") pesa más
+ * y la cifra de graves va en coral, el único acento del bloque. El resto, en texto secundario.
+ */
+export function partirResumen(texto: string): { primera: string; resto: string } {
+  const m = texto.match(/^(.+?[.!?])(?:\s+|$)/);
+  return m ? { primera: m[1], resto: texto.slice(m[0].length) } : { primera: texto, resto: "" };
+}
+
+function ParrafoResumen({ texto }: { texto: string }) {
+  const { primera, resto } = partirResumen(texto);
+  const partes = primera.split(/(\d+\s+graves?)/);
+  return (
+    <p className="text-cuerpo text-texto-2">
+      <span className="font-medium text-texto">
+        {partes.map((p, i) => (i % 2 ? <span key={i} className="text-peligro">{p}</span> : <EnLinea key={i} texto={p} />))}
+      </span>
+      {resto && <> <EnLinea texto={resto} /></>}
+    </p>
+  );
+}
+
 /** Un punto de la conclusión: número, título, dos líneas de cuerpo con "ver más" y los IDs. */
-function ItemConclusion({ texto, numero, primera, ids, alVer }: {
-  texto: string; numero: number | null; primera: boolean; ids: Set<string>; alVer?: (id: string) => void;
+function ItemConclusion({ texto, numero, primera, obs, alVer }: {
+  texto: string; numero: number | null; primera: boolean; obs: Map<string, Observacion>; alVer?: (id: string) => void;
 }) {
   const { titulo, cuerpo, ids: citadas } = partirItem(texto);
   const [abierto, setAbierto] = useState(false);
@@ -131,7 +164,7 @@ function ItemConclusion({ texto, numero, primera, ids, alVer }: {
             )}
           </div>
         )}
-        <ChipsIds lista={citadas} ids={ids} alVer={alVer} />
+        <ChipsIds lista={citadas} obs={obs} alVer={alVer} />
       </div>
     </li>
   );
@@ -145,7 +178,7 @@ export function Conclusion({ ahora, rev, alVer }: { ahora: HastaAhora; rev: Revi
   // Con la revisión terminada, la conclusión queda fija aunque se reproduzca: así nada salta debajo.
   if (!rev.resumen || (!ahora.fin && enCurso(rev.estado))) return null;
   const bloques = bloquesConclusion(rev.resumen);
-  const ids = new Set(rev.observaciones.map((o) => o.id));
+  const obs = new Map(rev.observaciones.map((o) => [o.id, o]));
   const items = bloques.filter((b) => b.tipo === "numerado" || b.tipo === "vineta").length;
   // Plegada: los bloques hasta el tercer ítem. Así la evidencia queda a la vista sin bajar.
   let vistos = 0;
@@ -170,12 +203,13 @@ export function Conclusion({ ahora, rev, alVer }: { ahora: HastaAhora; rev: Revi
       <div className="max-w-[72ch] space-y-5">
         {grupos.map((g, i) => {
           if (!Array.isArray(g)) {
-            if (g.tipo === "titulo") return <h3 key={i} className="rotulo pt-2 text-texto-2">{g.texto}</h3>;
+            if (g.tipo === "titulo") return <h3 key={i} className="rotulo pt-2 text-texto-2">{sinCodigo(g.texto)}</h3>;
             const { ids: citadas } = partirItem(g.texto);
+            const limpio = sinCodigo(g.texto).replace(/\*\*([A-Za-z]{2,4}-\d+)\*\*/g, "$1");
             return (
               <div key={i} className="space-y-2">
-                <p className="text-cuerpo text-texto-2"><EnLinea texto={g.texto.replace(/\*\*([A-Za-z]{2,4}-\d+)\*\*/g, "$1")} /></p>
-                <ChipsIds lista={citadas} ids={ids} alVer={alVer} />
+                {i === 0 ? <ParrafoResumen texto={limpio} /> : <p className="text-cuerpo text-texto-2"><EnLinea texto={limpio} /></p>}
+                <ChipsIds lista={citadas} obs={obs} alVer={alVer} />
               </div>
             );
           }
@@ -183,7 +217,7 @@ export function Conclusion({ ahora, rev, alVer }: { ahora: HastaAhora; rev: Revi
             <ol key={i} className="space-y-6">
               {g.map((b, j) => {
                 const numero = b.tipo === "numerado" ? ++n : null;
-                return <ItemConclusion key={j} texto={b.texto} numero={numero} primera={numero === 1} ids={ids} alVer={alVer} />;
+                return <ItemConclusion key={j} texto={b.texto} numero={numero} primera={numero === 1} obs={obs} alVer={alVer} />;
               })}
             </ol>
           );
@@ -250,20 +284,20 @@ export function InformeDetalle({ ahora, rev, linea, t, alVer, alIr, plano, pid, 
         <div className="flex flex-wrap items-center gap-1.5 border-b border-borde px-4 py-2">
           {(["alta", "media", "baja"] as const).map((sv) => (
             <button key={sv} type="button" aria-pressed={severidad === sv} disabled={cuenta[sv] === 0 && severidad !== sv} onClick={() => setSeveridad(severidad === sv ? null : sv)}
-              className={cx("px-2 py-1 font-mono text-rotulo font-medium uppercase ring-1 ring-inset disabled:opacity-40", severidad === sv ? SEVERIDAD[sv] : "text-texto-2 ring-borde hover:ring-borde-fuerte")}>
-              {sv} {cuenta[sv]}
+              className={cx(chipFiltro(severidad === sv), "font-mono text-rotulo uppercase disabled:opacity-40")}>
+              {sv} <span className="tabular-nums">{cuenta[sv]}</span>
             </button>
           ))}
           <span className="mx-2 h-4 w-px bg-borde" aria-hidden />
           {ROLES_INF.map((r) => (
             <button key={r} type="button" aria-pressed={rol === r} onClick={() => setRol(rol === r ? null : r)}
-              className={cx("flex items-center gap-1.5 px-2 py-1 text-meta ring-1 ring-inset", rol === r ? "bg-acento-fondo text-acento ring-acento-borde" : "text-texto-2 ring-borde hover:ring-borde-fuerte")}>
-              <span className="size-2" style={{ background: `var(--color-agente-${r})` }} aria-hidden />{NOMBRE[r]}
+              className={chipFiltro(rol === r)}>
+              <IconoEspecialidad esp={r} />{NOMBRE[r]}
             </button>
           ))}
           <span className="mx-2 h-4 w-px bg-borde" aria-hidden />
           <button type="button" aria-pressed={pendientes} onClick={() => setPendientes(!pendientes)}
-            className={cx("px-2 py-1 text-meta ring-1 ring-inset", pendientes ? "bg-acento-fondo text-acento ring-acento-borde" : "text-texto-2 ring-borde hover:ring-borde-fuerte")}>
+            className={chipFiltro(pendientes)}>
             Solo sin decidir
           </button>
         </div>
@@ -272,7 +306,9 @@ export function InformeDetalle({ ahora, rev, linea, t, alVer, alIr, plano, pid, 
         <div className="@container [overflow-anchor:none]">
           <table className="block w-full border-collapse text-meta @min-[66rem]:table @min-[66rem]:table-fixed">
             <colgroup>
-              {["w-10", "w-[4.75rem]", "w-[6.5rem]", "w-24", "", "w-36", "w-40", "w-20"].map((w, i) => <col key={i} className={w} />)}
+              {/* Lo que no es la observación tiene ancho fijo: la decisión en dos líneas y "Ver en el plano"
+                  entero. La observación se lleva lo que sobra (al menos ~17rem en 66rem). */}
+              {["w-10", "w-[4.75rem]", "w-[7.5rem]", "w-24", "", "w-40", "w-48", "w-[7.5rem]"].map((w, i) => <col key={i} className={w} />)}
             </colgroup>
             <thead className="hidden @min-[66rem]:table-header-group">
               <tr className="border-b border-borde">
@@ -294,7 +330,10 @@ export function InformeDetalle({ ahora, rev, linea, t, alVer, alIr, plano, pid, 
                     </button>
                   </td>
                   <td className={CELDA}><span className={cx("px-1.5 py-0.5 font-mono text-rotulo font-medium uppercase ring-1 ring-inset", SEVERIDAD[o.severidad])}>{o.severidad}</span></td>
-                  <td className={cx(CELDA, "truncate whitespace-nowrap text-texto")} title={NOMBRE[o.rol]}><span className="mr-2 inline-block size-2" style={{ background: `var(--color-agente-${o.rol})` }} aria-hidden />{NOMBRE[o.rol]}</td>
+                  <td className={cx(CELDA, "truncate whitespace-nowrap text-texto")} title={describirId(o.id, o.titulo, o.rol)}>
+                    <span className="inline-flex items-center gap-1.5"><IconoEspecialidad esp={o.rol} />{NOMBRE[o.rol]}</span>
+                    <span className="mt-0.5 hidden font-mono text-texto-3 @min-[66rem]:block">{o.id}</span>
+                  </td>
                   <td className={cx(CELDA, "break-words text-texto-2")}>{o.ubicacion?.recinto ?? "—"}</td>
                   <td className={cx(CELDA, APILADA, "min-w-0")}>
                     <p className="text-cuerpo text-texto">{o.titulo}</p>
