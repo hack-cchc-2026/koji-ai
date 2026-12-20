@@ -27,6 +27,10 @@ export function DescargaModelo3d({ pid, planos }: { pid: string; planos: Documen
     const id = elegidos[rol] ?? (posibles.length === 1 ? posibles[0].ultima_version.id : "");
     return { rol, label, id: opciones.some((d) => d.ultima_version.id === id) ? id : "" };
   });
+  const nombreDe = (vid: string) => {
+    const d = opciones.find((x) => x.ultima_version.id === vid);
+    return d ? `${d.nombre} (v${d.ultima_version.numero})` : undefined;
+  };
   const completos = seleccion.every((p) => p.id) && new Set(seleccion.map((p) => p.id)).size === roles.length;
   const params = new URLSearchParams({ altura, unidad });
   for (const { rol, id } of seleccion) params.set(rol, id);
@@ -64,10 +68,11 @@ export function DescargaModelo3d({ pid, planos }: { pid: string; planos: Documen
           <li>Excluye los eléctricos y no inicia una revisión.</li>
         </ul>
         {seleccion.map(({ rol, label, id }) => (
-          <label className="block space-y-1" key={rol}>
+          <label className="block min-w-0 space-y-1" key={rol}>
             <span className="block">{label}</span>
             <select
               className={campo}
+              title={nombreDe(id) ?? "Seleccionar plano"}
               value={id}
               disabled={cargando}
               onChange={(e) => {

@@ -28,6 +28,11 @@ export function PanelRevisiones({ pid, planos }: { pid: string; planos: Document
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const version = elegido || listos[0]?.ultima_version.id || "";
+  /** Nombre completo del plano elegido, para el title del select (el select lo corta con "…"). */
+  const nombreDe = (vid: string) => {
+    const d = listos.find((x) => x.ultima_version.id === vid);
+    return d ? `${d.nombre} (v${d.ultima_version.numero})` : undefined;
+  };
 
   const iniciar = async () => {
     setEnviando(true);
@@ -60,9 +65,9 @@ export function PanelRevisiones({ pid, planos }: { pid: string; planos: Document
         ) : (
           <>
             <div className="space-y-3">
-              <label className="block space-y-1 text-meta text-texto-2">
+              <label className="block min-w-0 space-y-1 text-meta text-texto-2">
                 <span>Plano principal</span>
-                <select className={campo} value={version} onChange={(e) => { setElegido(e.target.value); setAnclas({}); setUnidad(""); setOtro(""); setPuntos(""); }} aria-label="Plano a revisar">
+                <select className={campo} title={nombreDe(version)} value={version} onChange={(e) => { setElegido(e.target.value); setAnclas({}); setUnidad(""); setOtro(""); setPuntos(""); }} aria-label="Plano a revisar">
                   {listos.map((d) => (
                     <option key={d.id} value={d.ultima_version.id}>
                       {d.nombre} (v{d.ultima_version.numero})
@@ -71,9 +76,9 @@ export function PanelRevisiones({ pid, planos }: { pid: string; planos: Document
                 </select>
               </label>
               {listos.length > 1 && (
-                <label className="block space-y-1 text-meta text-texto-2">
+                <label className="block min-w-0 space-y-1 text-meta text-texto-2">
                   <span>Comparar con otro plano</span>
-                  <select className={campo} value={otro} onChange={e => { setOtro(e.target.value); setPuntos(""); }}>
+                  <select className={campo} title={nombreDe(otro) ?? "Solo el plano principal"} value={otro} onChange={e => { setOtro(e.target.value); setPuntos(""); }}>
                     <option value="">Solo el plano principal</option>
                     {listos.filter(d => d.ultima_version.id !== version).map(d => (
                       <option key={d.id} value={d.ultima_version.id}>{d.nombre} (v{d.ultima_version.numero})</option>
@@ -90,7 +95,7 @@ export function PanelRevisiones({ pid, planos }: { pid: string; planos: Document
                 </label>
               </details>}
               <div className="space-y-1">
-                <label className="block space-y-1 text-meta text-texto-2">
+                <label className="block min-w-0 space-y-1 text-meta text-texto-2">
                   <span>Unidad real del plano principal</span>
                   <select className={campo} value={unidad} onChange={e => setUnidad(e.target.value)}>
                     <option value="">Automática para el proyecto</option>
