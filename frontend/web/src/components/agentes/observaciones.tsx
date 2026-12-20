@@ -15,7 +15,7 @@ import { CorreccionPropuesta } from "./correccion";
 import { describirId, NOMBRE_ESPECIALIDAD } from "./disciplinas";
 import { conObs } from "./enlace-revision";
 import { IconoEspecialidad } from "./icono-especialidad";
-import { AccionesDecision, RESUELTO, ResumenDecision, textoDecision, useDatosDecision } from "./decision";
+import { AccionesDecision, RESUELTO, ResumenDecision, textoDecision, useDatosDecision, useRecienDecidida } from "./decision";
 import { COLOR, SEVERIDAD } from "./estado";
 import { POSTURA } from "./mesa-revision";
 import type { Linea, Ubicada } from "./reproduccion";
@@ -45,6 +45,7 @@ export function TarjetaObservacion({ rev, o, activa, t, linea, alElegir, pid, al
 }) {
   const [consultando,setConsultando]=useState(false);
   const [aviso,setAviso]=useState("");
+  const recien = useRecienDecidida(!!o.decision);
   async function consultar(soloCAD=false){
     setConsultando(true);
     setAviso("");
@@ -76,6 +77,8 @@ export function TarjetaObservacion({ rev, o, activa, t, linea, alElegir, pid, al
     <li ref={fila} id={`obs-${o.id}`} className={cx("relative border-b border-borde last:border-b-0",
       activa ? "bg-acento-fondo after:pointer-events-none after:absolute after:inset-x-0 after:-top-px after:-bottom-px after:border after:border-acento first:after:top-0 last:after:bottom-0"
         : o.decision ? cx(RESUELTO.fondo, "hover:bg-superficie-2") : "hover:bg-superficie-2")}>
+      {/* Recién decidida: el borde destella menta una vez (opacidad de una capa, no el borde mismo). */}
+      {recien > 0 && <span key={recien} aria-hidden className="destello pointer-events-none absolute inset-0 z-10 border border-acento" />}
       <button type="button" onClick={alElegir} aria-expanded={activa} aria-controls={`obs-detalle-${o.id}`}
         className={cx("block w-full space-y-1.5 px-4 text-left focus-visible:-outline-offset-2", activa ? "pb-3 pt-4" : "pb-2 pt-3")}>
         <span className="flex flex-wrap items-center gap-2">
@@ -126,11 +129,11 @@ export function TarjetaObservacion({ rev, o, activa, t, linea, alElegir, pid, al
           <CorreccionPropuesta o={o} />
           <Traza rev={rev} o={o} linea={linea} t={t} plano={plano} alIr={alIr} pid={pid} compacta />
           <CopiarEnlace id={o.id} />
-          {o.decision && <ResumenDecision rev={rev} o={o} />}
+          {o.decision && <ResumenDecision rev={rev} o={o} recien={recien} />}
         </div>
       )}
       <div className={cx("flex items-center justify-between gap-3 px-4", activa ? "pb-4 pt-3" : "pb-3 pt-2")}>
-        <CicloObs o={o} />
+        <CicloObs o={o} recien={recien} />
         <AccionesDecision rev={rev} o={o} alDecidir={alDecidir} alActualizar={alConsultar} />
       </div>
     </li>

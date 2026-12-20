@@ -1,5 +1,6 @@
 "use client";
 
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 
@@ -7,6 +8,7 @@ import type { Observacion, Revision } from "@/api/agentes-tipos";
 import type { PlanoExtraccion } from "@/api/archivos-tipos";
 import { enCurso } from "@/api/agentes";
 import { numero } from "@/lib/formato";
+import { DUR, EASE } from "@/lib/movimiento";
 import { cx } from "@/components/ui";
 import { PrototipoV2 } from "./prototipo-v2";
 
@@ -126,6 +128,27 @@ function Marca({ i, estado }: { i: number; estado: EstadoPaso }) {
   );
 }
 
+/**
+ * La cifra de un paso. La de "Decidiste" cambia con un tick vertical: la vieja sube y sale, la
+ * nueva entra desde abajo (150 ms). Con movimiento reducido, corte directo.
+ */
+function Cifra({ p, className }: { p: PasoCiclo; className: string }) {
+  const reducido = useReducedMotion();
+  if (p.verbo !== "Decidiste") return <span className={className}>{p.cifra}</span>;
+  return (
+    <span className={cx(className, "relative overflow-hidden")}>
+      <AnimatePresence initial={false} mode="popLayout">
+        <motion.span key={p.cifra} className="block truncate"
+          initial={reducido ? false : { y: "70%", opacity: 0 }} animate={{ y: 0, opacity: 1 }}
+          exit={reducido ? { opacity: 0, transition: { duration: 0 } } : { y: "-70%", opacity: 0 }}
+          transition={{ duration: reducido ? 0 : DUR.corto, ease: EASE.estandar }}>
+          {p.cifra}
+        </motion.span>
+      </AnimatePresence>
+    </span>
+  );
+}
+
 function CuerpoPaso({ p, i, linea }: { p: PasoCiclo; i: number; linea: boolean }) {
   const tono = p.estado === "actual" ? "text-acento" : p.estado === "pendiente" ? "text-texto-3" : "text-texto";
   // Un paso hecho y completo (p. ej. "Decidiste 5 de 5") muestra su cifra también en pantallas medianas.
@@ -135,7 +158,7 @@ function CuerpoPaso({ p, i, linea }: { p: PasoCiclo; i: number; linea: boolean }
       <>
         <Marca i={i} estado={p.estado} />
         <span className={cx("font-semibold", tono)}>{p.verbo}</span>
-        {p.cifra && p.estado === "actual" && <span className="font-mono text-meta text-acento">{p.cifra}</span>}
+        {p.cifra && p.estado === "actual" && <Cifra p={p} className="inline-block font-mono text-meta text-acento" />}
       </>
     );
   }
@@ -145,20 +168,32 @@ function CuerpoPaso({ p, i, linea }: { p: PasoCiclo; i: number; linea: boolean }
         <Marca i={i} estado={p.estado} />
         <span className={cx("text-cuerpo font-semibold", tono, p.estado === "pendiente" && "font-medium")}>{p.verbo}</span>
       </span>
-      {p.cifra && <span className={cx("hidden truncate font-mono text-meta lg:block", cifraTono)}>{p.cifra}</span>}
+      {p.cifra && <Cifra p={p} className={cx("hidden truncate font-mono text-meta lg:block", cifraTono)} />}
     </>
   );
 }
 
 function Paso({ p, i, linea }: { p: PasoCiclo; i: number; linea: boolean }) {
+  // Cuando sube "Decidiste N de M" (no al cargar), el paso hace un pulso menta tenue, una vez.
+  const [cifraPrevia, setCifraPrevia] = useState(p.cifra);
+  const [pulso, setPulso] = useState(0);
+  if (p.cifra !== cifraPrevia) {
+    setCifraPrevia(p.cifra);
+    if (p.verbo === "Decidiste") setPulso(pulso + 1);
+  }
   const clase = cx(
-    "min-w-0 text-left",
+    "relative min-w-0 text-left",
     linea ? "flex items-center gap-2 whitespace-nowrap px-3 text-meta" : "flex flex-col gap-1 border-t-2 px-4 py-3",
     !linea && (p.estado === "actual" ? "border-acento bg-acento-fondo" : p.estado === "siguiente" ? "border-dashed border-acento-borde" : "border-transparent"),
     linea && p.estado === "actual" && "bg-acento-fondo",
     (p.ir || p.href) && "hover:bg-superficie-2",
   );
-  const cuerpo = <CuerpoPaso p={p} i={i} linea={linea} />;
+  const cuerpo = (
+    <>
+      {pulso > 0 && <span key={pulso} aria-hidden className="pulso-paso pointer-events-none absolute inset-0 bg-acento" />}
+      <CuerpoPaso p={p} i={i} linea={linea} />
+    </>
+  );
   const comun = { title: p.ayuda, "aria-current": p.estado === "actual" ? ("step" as const) : undefined };
   if (p.href) return <Link href={p.href} className={clase} {...comun}>{cuerpo}</Link>;
   if (p.ir) return <button type="button" onClick={p.ir} className={clase} {...comun}>{cuerpo}</button>;
@@ -244,9 +279,17 @@ export function FranjaCiclo({ pasos: crudos, llamado, alLeer, alMedir }: {
   /** Lo que va junto al paso 5: el botón del prototipo si hay datos; si no, lo que traiga el paso. */
   const extraDe = (p: PasoCiclo) => (p.prototipo ? <div className="px-4 pb-3">{botonV2}</div> : p.extra);
   const decididas = pasos.find((p) => p.verbo === "Decidiste")?.cifra;
+  // Al llegar a "todo decidido" mientras se mira (no si la página ya abre así), un único brillo menta.
+  const [todoPrevio, setTodoPrevio] = useState(!!siguiente);
+  const [brillo, setBrillo] = useState(0);
+  if (!!siguiente !== todoPrevio) {
+    setTodoPrevio(!!siguiente);
+    if (siguiente) setBrillo(brillo + 1);
+  }
   const cierre = siguiente && (
-    <div role="status" className="flex flex-wrap items-baseline gap-x-4 gap-y-1 border border-borde border-l-2 border-l-ok bg-superficie px-4 py-3">
-      <p className="max-w-[72ch] text-cuerpo text-texto">
+    <div role="status" className="relative flex flex-wrap items-baseline gap-x-4 gap-y-1 border border-borde border-l-2 border-l-ok bg-superficie px-4 py-3">
+      {brillo > 0 && <span key={brillo} aria-hidden className="brillo-menta pointer-events-none absolute -inset-px border border-acento bg-acento-fondo" />}
+      <p className="relative max-w-[72ch] text-cuerpo text-texto">
         <span className="font-semibold" title={decididas ? `Decidiste ${decididas}` : undefined}>Todo decidido.</span>{" "}
         <span className="text-texto-2">
           Siguiente: {siguiente.version?.subida
@@ -254,7 +297,7 @@ export function FranjaCiclo({ pasos: crudos, llamado, alLeer, alMedir }: {
             : <>el proyectista sube la <span className="font-mono text-texto">v{siguiente.version?.numero ?? 2}</span> del plano y Muzubi verifica que se aplicó cada decisión.</>}
         </span>
       </p>
-      <div className="flex items-baseline gap-4 [&>div]:p-0">
+      <div className="relative flex items-baseline gap-4 [&>div]:p-0">
         {siguiente.prototipo ? botonV2 : siguiente.extra}
         {siguiente.href && (
           <Link href={siguiente.href} className="text-meta font-medium text-texto-2 hover:text-texto hover:underline">
@@ -302,7 +345,7 @@ export function FranjaCiclo({ pasos: crudos, llamado, alLeer, alMedir }: {
 }
 
 /** Paso del ciclo de una observación: sin decidir → decidida → revisada en la próxima versión. */
-export function CicloObs({ o }: { o: Observacion }) {
+export function CicloObs({ o, recien = 0 }: { o: Observacion; /** De `useRecienDecidida`: el ✓ y el tramo aparecen al decidir. */ recien?: number }) {
   // La revisión en la próxima versión todavía no existe en los datos: ninguna llega a verificada.
   const paso = o.decision ? 1 : 0;
   const texto = paso === 0 ? "Sin decidir" : "Decidida";
@@ -310,10 +353,12 @@ export function CicloObs({ o }: { o: Observacion }) {
     <span className="inline-flex items-center gap-2 text-meta" title="Ciclo de esta observación: sin decidir → decidida → revisada en la próxima versión del plano">
       <span className="flex gap-0.5" aria-hidden>
         <span className="h-1.5 w-3 bg-texto-3" />
-        <span className={cx("h-1.5 w-3", paso >= 1 ? "bg-ok" : "border border-borde-fuerte")} />
+        <span key={recien} className={cx("h-1.5 w-3", paso >= 1 ? "bg-ok" : "border border-borde-fuerte", recien > 0 && "aparece-sello")} />
         <span className="h-1.5 w-3 border border-borde-fuerte" />
       </span>
-      <span className={paso >= 1 ? "text-ok" : "text-texto-2"}>{texto}</span>
+      <span key={`t${recien}`} className={cx("inline-flex items-baseline gap-1", paso >= 1 ? "text-ok" : "text-texto-2", recien > 0 && "aparece-sello")}>
+        {paso >= 1 && <span aria-hidden>✓</span>}{texto}
+      </span>
       {paso === 1 && <span className="text-texto-3">· pendiente: próxima versión</span>}
     </span>
   );
