@@ -188,7 +188,7 @@
   --color-texto-3: var(--marca-tinta-3);         /* rótulos y tenue */
   --color-sobre-claro: var(--marca-tinta-invertida); /* texto sobre bg-texto o bg-acento */
 
-  /* Acento: solo selección, foco y lo que está en vivo */
+  /* Acento: solo selección, foco, lo que está en vivo y enlaces (clase .enlace) */
   --color-acento: var(--marca-acento);
   --color-acento-fondo: var(--marca-acento-fondo);
   --color-acento-borde: var(--marca-acento-borde);
@@ -319,6 +319,29 @@ mark {
   .esqueleto { animation: none; }
   /* Nada se mueve solo: ni pulsos, ni giros de flechas, ni transiciones. */
   *, ::before, ::after { animation: none !important; transition: none !important; }
+}
+
+/*
+ * Enlaces y acciones de texto (DESIGN.md, "Reglas"): menta, subrayado al pasar el cursor.
+ * Nunca gris subrayado: se pierde que es clicable. Es un @utility para que acepte variantes
+ * (`sm:enlace`, `disabled:…`) y se combine con tamaños: `enlace text-meta font-medium`.
+ */
+@utility enlace {
+  color: var(--color-acento);
+  text-decoration-line: none;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  transition: color var(--dur-micro) cubic-bezier(0.2, 0, 0, 1);
+  &:hover {
+    text-decoration-line: underline;
+  }
+  &:disabled,
+  &[aria-disabled="true"] {
+    color: var(--color-texto-3);
+    text-decoration-line: none;
+    cursor: not-allowed;
+  }
 }
 
 /* ---------- Firma: lámina técnica ---------- */

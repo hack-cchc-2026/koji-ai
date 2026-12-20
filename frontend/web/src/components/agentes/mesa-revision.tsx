@@ -9,6 +9,7 @@ import type { PlanoExtraccion } from "@/api/archivos-tipos";
 import { cx } from "@/components/ui";
 import { numero } from "@/lib/formato";
 import { curva, DUR, EASE, movimientoReducido } from "@/lib/movimiento";
+import { type Caja, chocan, colocar, type Pieza } from "./colocar-rotulos";
 import { destinos, estado, type Linea, PASO, posicion, ubicar, VIAJE, VUELO } from "./reproduccion";
 
 /**
@@ -232,8 +233,52 @@ export function Mesa({
 
 // ---------- Agentes sobre el plano ----------
 
+/** Abreviatura del rótulo de un agente que no está hablando. */
+const ABREV: Record<Rol, string> = { arquitecto: "ARQ", electrico: "ELE", sanitario: "SAN", gas: "GAS" };
+/** Ancho estimado de una letra de rótulo a 12 px (6,8 px a 11 px), para no medir el DOM. */
+const LETRA = 7.4;
+const ALTO_ROTULO = 26;
+/** Caja del rótulo: cuadrado de 8 + 6 de separación + 16 de relleno + 2 de borde. */
+const anchoRotulo = (texto: string) => texto.length * LETRA + 32;
+const anchoPin = (i: number) => Math.max(24, String(i).length * 8 + 12);
+/** Los rótulos sobre el plano: 12 px y texto-2 para leerse proyectados (la clase .rotulo da 11). */
+const TEXTO_PLANO = { fontSize: 12 } as const;
+
+type Forma = "nombre" | "abrev" | "cuadro";
+
+/**
+ * Lo que flota sobre la escena y no hay que tapar (en coordenadas de la escena). Solo cuando el
+ * plano va en grande; en el plano chico no hay controles encima. Medidas de vista-revision.tsx.
+ * La mesa flotante se mueve, así que llega de afuera con su rectángulo actual.
+ */
+function reservados(tam: { w: number; h: number }, alFinal: boolean, mesa: Caja | null | undefined): Caja[] {
+  if (tam.w < 560) return [];
+  const r: Caja[] = [
+    { x: 8, y: 4, w: 320, h: 26 }, // título del plano
+    { x: tam.w - 12 - 260, y: 8, w: 260, h: 40 }, // selector Plano 2D / Mesa (con 3D es más ancho)
+    { x: 0, y: tam.h - 34, w: tam.w, h: 34 }, // barra de atajos del lienzo
+  ];
+  if (mesa) r.push(mesa); // la mesa flotante, donde la dejó la persona
+  if (alFinal) r.push({ x: tam.w - 16 - 340, y: tam.h - 56 - 56, w: 340, h: 56 }); // "Reproducir la revisión"
+  return r;
+}
+
+/**
+ * Los agentes, pines y posturas sobre el plano, en capas con z explícito (la jugada en foco
+ * arriba, el plano abajo). Los rótulos se colocan sin chocar con `colocar`.
+ *
+ * | z  | capa                                                             |
+ * | 50 | jugada en foco: postura viva, esquineros, cruz que habla, pin elegido |
+ * | 40 | pines                                                            |
+ * | 30 | cursores (cruces de registro)                                    |
+ * | 20 | rótulos de agentes                                               |
+ * | 10 | líneas de respuesta                                              |
+ */
+/** Qué queda bajo la mesa flotante: cuántos pines y si alguno está en juego ahora. */
+export type BajoMesa = { pines: number; activo: boolean };
+
 export function CapaAgentes({
-  rev, linea, t, ex, aPantalla, tam, elegida, alElegir,
+  rev, linea, t, ex, aPantalla, tam, elegida, alElegir, mesa, alBajoMesa,
 }: {
   rev: Revision;
   linea: Linea;
@@ -243,6 +288,9 @@ export function CapaAgentes({
   tam: { w: number; h: number };
   elegida: string | null;
   alElegir: (id: string | null) => void;
+  /** Rectángulo actual de la mesa flotante (coordenadas de la escena), si está sobre el plano. */
+  mesa?: Caja | null;
+  alBajoMesa?: (b: BajoMesa) => void;
 }) {
   const pos: Partial<Record<Rol, [number, number]>> = {};
   for (const r of ROLES) {
@@ -253,95 +301,228 @@ export function CapaAgentes({
   const respuestas = linea.pasos.filter((p) => p.m.tipo === "respuesta" && p.t <= t);
   // Esquineros: lo que mira cada agente justo antes y después de hablar.
   const mirando = linea.pasos.filter((p) => p.obs && t >= p.t - VIAJE && t < p.t + 1.6 && p.m.de !== "orquestador");
+  // Quién habla: el emisor del paso vivo (hasta el mensaje siguiente).
+  const ultimo = [...linea.pasos].reverse().find((p) => p.t <= t);
+  const habla = ultimo && t - ultimo.t < PASO && ultimo.m.de !== "orquestador" ? (ultimo.m.de as Rol) : null;
+
+  // ---- Geometría de cada pieza ----
+  const pines = vistas.flatMap((p) => {
+    const u = ubicar(p.obs, ex);
+    if (!u || !p.obs) return [];
+    const [x, y] = aPantalla(u[0], u[1]);
+    const i = rev.observaciones.findIndex((o) => o.id === p.obs!.id) + 1;
+    return [{ p, obs: p.obs, i, x, y }];
+  });
+  const lineas = respuestas.flatMap((p) => {
+    // De quien responde al pin de la observación que responde.
+    const a = pos[p.m.de as Rol];
+    const u = ubicar(p.obs, ex);
+    const b = u ? aPantalla(u[0], u[1]) : undefined;
+    if (!a || !b) return [];
+    const viva = t - p.t < PASO; // la etiqueta vive hasta el mensaje siguiente: una a la vez
+    const etiqueta = viva && p.postura ? POSTURA[p.postura].toUpperCase() : "";
+    return [{ p, a, b, viva, etiqueta }];
+  });
+  const formas: Partial<Record<Rol, Forma[]>> = {};
+  const piezas: Pieza[] = [
+    ...pines.map(({ obs, i, x, y }): Pieza => ({ id: `p${obs.id}`, tipo: "pin", caja: { x: x + 14, y: y - 32, w: anchoPin(i), h: 24 } })),
+    ...lineas.filter((l) => l.etiqueta).map(({ p, a, b, etiqueta }): Pieza => ({
+      id: `e${p.m.n}`, tipo: "postura", a, b, w: etiqueta.length * LETRA + 20, h: 22, corta: { w: etiqueta.length * LETRA + 4, h: 16 },
+    })),
+  ];
+  for (const r of ROLES) {
+    const p = pos[r];
+    if (!p) continue;
+    const f: Forma[] = r === habla ? ["nombre", "abrev"] : estado(r, t, linea, rev) === "entregó" ? ["cuadro"] : ["abrev"];
+    formas[r] = f;
+    piezas.push({
+      id: `a${r}`, tipo: "rotulo", cruz: p, prioridad: r === habla ? 0 : f[0] === "cuadro" ? 2 : 1,
+      variantes: f.map((x) => (x === "cuadro" ? { w: 6, h: 6 } : { w: anchoRotulo(x === "nombre" ? NOMBRE[r] : ABREV[r]), h: ALTO_ROTULO })),
+    });
+  }
+  // Se reservan los controles flotantes y el centro de cada cruz (los brazos pueden cruzarse).
+  const cruces = ROLES.flatMap((r) => (pos[r] ? [{ x: pos[r][0] - 4, y: pos[r][1] - 4, w: 8, h: 8 }] : []));
+  const lugar = colocar(piezas, [...reservados(tam, t >= linea.dur - 0.01, mesa), ...cruces], { x: 0, y: 0, w: tam.w, h: tam.h });
+
+  // Los pines no se mueven por la mesa (están anclados al plano): se cuenta cuáles quedan debajo
+  // para avisar, y si alguno está en juego (nuevo, elegido, mirado o el que habla) la mesa se
+  // aclara mientras tanto.
+  const enJuego = new Set([...mirando, ...respuestas.filter((p) => t - p.t < PASO)].flatMap((p) => (p.obs ? [p.obs.id] : [])));
+  let debajo = 0;
+  let activo = false;
+  if (mesa) {
+    for (const x of pines) {
+      const c = lugar.get(`p${x.obs.id}`)?.caja;
+      if (!c || !chocan(c, mesa, 0)) continue;
+      debajo++;
+      if (elegida === x.obs.id || t - x.p.t < 2.5 || enJuego.has(x.obs.id)) activo = true;
+    }
+    const h = habla && pos[habla];
+    if (h && chocan({ x: h[0] - 12, y: h[1] - 12, w: 24, h: 24 }, mesa, 0)) activo = true;
+  }
+  useEffect(() => {
+    alBajoMesa?.({ pines: debajo, activo });
+  }, [alBajoMesa, debajo, activo]);
+
+  const pin = ({ p, obs, i, x, y }: (typeof pines)[number]) => {
+    const c = lugar.get(`p${obs.id}`)?.caja ?? { x: x + 14, y: y - 32 };
+    const nueva = t - p.t < 2.5;
+    const activa = elegida === obs.id;
+    return (
+      <button
+        key={obs.id}
+        type="button"
+        data-sobre-lienzo
+        onClick={() => alElegir(activa ? null : obs.id)}
+        className={cx("pointer-events-auto absolute grid h-6 min-w-6 cursor-pointer place-items-center px-1.5 font-mono text-meta font-medium text-sobre-claro ring-2", activa ? "ring-acento" : "ring-lienzo")}
+        style={{ left: c.x, top: c.y, background: TINTA[p.m.de] }}
+        aria-label={`Observación ${i}: ${obs.titulo}`}
+      >
+        {nueva && (
+          <span className="pointer-events-none absolute -inset-1.5 border" style={{ borderColor: TINTA[p.m.de], opacity: 1 - (t - p.t) / 2.5, transform: `scale(${1 + 0.3 * (1 - enfasis(Math.min(1, (t - p.t) / 0.6)))})` }} />
+        )}
+        {i}
+      </button>
+    );
+  };
+
+  const cruz = (r: Rol) => {
+    const p = pos[r];
+    if (!p) return null;
+    const entrego = estado(r, t, linea, rev) === "entregó";
+    // Cada agente es una cruz de registro (la firma del lienzo). Solo se mueve cuando llega un
+    // mensaje real.
+    return (
+      <svg key={r} width="25" height="25" viewBox="-12.5 -12.5 25 25" className="absolute left-0 top-0" aria-hidden
+        style={{ transform: `translate(${p[0] - 12.5}px, ${p[1] - 12.5}px)`, opacity: entrego ? 0.6 : 1 }}>
+        <circle r="5.5" fill="none" strokeWidth="1" style={{ stroke: TINTA[r] }} />
+        <path d="M0 -12v8M0 4v8M-12 0h8M4 0h8" strokeWidth="1" style={{ stroke: TINTA[r] }} />
+      </svg>
+    );
+  };
+
+  const pinElegido = pines.find((x) => x.obs.id === elegida);
+  const guiasRotulo = ROLES.flatMap((r) => {
+    const g = lugar.get(`a${r}`)?.guia;
+    return g ? [{ r, g }] : [];
+  });
+  const guiasPin = pines.flatMap((x) => {
+    const g = lugar.get(`p${x.obs.id}`)?.guia;
+    return g ? [{ x, g }] : [];
+  });
 
   return (
-    <>
-      <svg className="pointer-events-none absolute inset-0" width={tam.w} height={tam.h} aria-hidden>
-        {mirando.map((p) => {
-          const u = ubicar(p.obs, ex);
-          if (!u) return null;
-          const [x, y] = aPantalla(u[0], u[1]);
-          const k = enfasis(Math.min(1, (t - (p.t - VIAJE)) / VIAJE));
-          const s = 26 * (1.15 - 0.15 * k);
+    // isolate: las capas ordenan entre ellas y nada sale por encima de los controles de la escena.
+    <div className="pointer-events-none absolute inset-0 isolate">
+      {/* z 10 · líneas de respuesta */}
+      <svg className="absolute inset-0 z-10" width={tam.w} height={tam.h} aria-hidden>
+        {lineas.map(({ p, a, b, viva }) => {
+          const k = enfasis(Math.min(1, (t - p.t) / VUELO));
           const c = TINTA[p.m.de];
-          return (
-            <path key={`m${p.m.n}`} d={`M${x - s} ${y - s + 8}v-8h8M${x + s - 8} ${y - s}h8v8M${x + s} ${y + s - 8}v8h-8M${x - s + 8} ${y + s}h-8v-8`}
-              fill="none" strokeWidth={1.5} style={{ stroke: c }} />
-          );
-        })}
-        {respuestas.map((p) => {
-          // De quien responde al pin de la observación que responde.
-          const a = pos[p.m.de as Rol];
-          const u = ubicar(p.obs, ex);
-          const b = u ? aPantalla(u[0], u[1]) : undefined;
-          if (!a || !b) return null;
-          const dt = t - p.t;
-          const viva = dt < PASO; // la etiqueta vive hasta el mensaje siguiente: una a la vez
-          const k = enfasis(Math.min(1, dt / VUELO));
-          const c = TINTA[p.m.de];
-          const etiqueta = p.postura ? POSTURA[p.postura].toUpperCase() : "";
-          const [mx, my] = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
           return (
             <g key={`r${p.m.n}`} opacity={viva ? 1 : 0.22}>
               <line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} strokeDasharray="3 5" style={{ stroke: c }} />
               {k < 1 && <rect x={a[0] + (b[0] - a[0]) * k - 4} y={a[1] + (b[1] - a[1]) * k - 4} width={8} height={8} style={{ fill: c }} />}
-              {viva && p.postura && (
-                <g>
-                  <rect x={mx - etiqueta.length * 3.4 - 10} y={my - 11} width={etiqueta.length * 6.8 + 20} height={22} style={{ fill: "var(--color-lienzo)", stroke: TINTA_POSTURA[p.postura] }} />
-                  <text x={mx} y={my + 4} textAnchor="middle" className="rotulo" style={{ fill: TINTA_POSTURA[p.postura] }}>{etiqueta}</text>
-                </g>
-              )}
             </g>
           );
         })}
       </svg>
 
-      {/* Pines de observación */}
-      {vistas.map((p) => {
-        const u = ubicar(p.obs, ex);
-        if (!u || !p.obs) return null;
-        const [x, y] = aPantalla(u[0], u[1]);
-        const i = rev.observaciones.findIndex((o) => o.id === p.obs!.id) + 1;
-        const nueva = t - p.t < 2.5;
-        const activa = elegida === p.obs.id;
-        return (
-          <button
-            key={p.obs.id}
-            type="button"
-            data-sobre-lienzo
-            onClick={() => alElegir(activa ? null : p.obs!.id)}
-            className={cx("absolute grid h-5 min-w-6 cursor-pointer place-items-center px-1.5 font-mono text-rotulo font-medium text-sobre-claro ring-2", activa ? "ring-acento" : "ring-lienzo")}
-            style={{ left: x + 14, top: y - 30, background: TINTA[p.m.de] }}
-            aria-label={`Observación ${i}: ${p.obs.titulo}`}
-          >
-            {nueva && (
-              <span className="pointer-events-none absolute -inset-1.5 border" style={{ borderColor: TINTA[p.m.de], opacity: 1 - (t - p.t) / 2.5, transform: `scale(${1 + 0.3 * (1 - enfasis(Math.min(1, (t - p.t) / 0.6)))})` }} />
-            )}
-            {i}
-          </button>
-        );
-      })}
-
-      {/* Cada agente es una cruz de registro (la firma del lienzo) con su rótulo. Solo se mueve
-          cuando llega un mensaje real. */}
-      {ROLES.map((r) => {
-        const p = pos[r];
-        if (!p) return null;
-        const entrego = estado(r, t, linea, rev) === "entregó";
-        return (
-          <div key={r} className="pointer-events-none absolute left-0 top-0" style={{ transform: `translate(${p[0]}px, ${p[1]}px)`, opacity: entrego ? 0.6 : 1 }}>
-            <svg width="25" height="25" viewBox="-12.5 -12.5 25 25" className="absolute -left-3 -top-3" aria-hidden>
-              <circle r="5.5" fill="none" strokeWidth="1" style={{ stroke: TINTA[r] }} />
-              <path d="M0 -12v8M0 4v8M-12 0h8M4 0h8" strokeWidth="1" style={{ stroke: TINTA[r] }} />
-            </svg>
-            <span className="rotulo absolute left-3.5 top-2.5 flex items-center gap-1.5 whitespace-nowrap border border-borde-fuerte bg-lienzo px-2 py-1 text-texto">
-              <span className="size-2" style={{ background: TINTA[r] }} aria-hidden />
-              {NOMBRE[r]}
+      {/* z 20 · rótulos de agentes: activo con nombre y borde de su color; los demás abreviados */}
+      <div className="absolute inset-0 z-20">
+        <svg className="absolute inset-0" width={tam.w} height={tam.h} aria-hidden>
+          {guiasRotulo.map(({ r, g }) => (
+            <line key={r} x1={g[0]} y1={g[1]} x2={g[2]} y2={g[3]} strokeWidth={1} style={{ stroke: TINTA[r] }} opacity={0.6} />
+          ))}
+        </svg>
+        {ROLES.map((r) => {
+          const p = pos[r];
+          const l = lugar.get(`a${r}`);
+          const forma = formas[r]?.[l?.variante ?? 0];
+          if (!p || !l?.caja || !forma) return null;
+          const izq = l.caja.x < p[0];
+          const sitio = { left: izq ? l.caja.x + l.caja.w : l.caja.x, top: l.caja.y, transform: izq ? "translateX(-100%)" : undefined };
+          const cuadro = <span className="size-2 shrink-0" style={{ background: TINTA[r] }} aria-hidden />;
+          if (forma === "cuadro") {
+            return (
+              <span key={r} className="group pointer-events-auto absolute flex items-center opacity-50 transition-opacity duration-(--dur-corto) hover:opacity-100 motion-reduce:transition-none" style={sitio}>
+                <span className="size-1.5" style={{ background: TINTA[r] }} aria-hidden />
+                <span className="rotulo absolute left-3 top-1/2 hidden -translate-y-1/2 whitespace-nowrap border border-borde-fuerte bg-lienzo px-2 py-1 group-hover:block" style={{ ...TEXTO_PLANO, color: "var(--color-texto-2)" }}>
+                  {NOMBRE[r]}
+                </span>
+              </span>
+            );
+          }
+          const activo = forma === "nombre";
+          return (
+            <span key={r}
+              className={cx("group rotulo pointer-events-auto absolute flex items-center gap-1.5 whitespace-nowrap border bg-lienzo px-2 py-1 transition-opacity duration-(--dur-corto) motion-reduce:transition-none",
+                activo ? "opacity-100" : "border-borde-fuerte opacity-70 hover:opacity-100")}
+              style={{ ...sitio, ...TEXTO_PLANO, color: activo ? "var(--color-texto)" : "var(--color-texto-2)", borderColor: activo ? TINTA[r] : undefined }}>
+              {cuadro}
+              {activo ? NOMBRE[r] : (
+                <>
+                  <span className="group-hover:hidden">{ABREV[r]}</span>
+                  <span className="hidden group-hover:inline">{NOMBRE[r]}</span>
+                </>
+              )}
             </span>
-          </div>
-        );
-      })}
-    </>
+          );
+        })}
+      </div>
+
+      {/* z 30 · cursores: las cruces (la del que habla va con la jugada en foco) */}
+      <div className="absolute inset-0 z-30">{ROLES.filter((r) => r !== habla).map(cruz)}</div>
+
+      {/* z 40 · pines de observación */}
+      <div className="absolute inset-0 z-40">
+        {guiasPin.length > 0 && (
+          <svg className="absolute inset-0" width={tam.w} height={tam.h} aria-hidden>
+            {guiasPin.map(({ x, g }) => (
+              <line key={x.obs.id} x1={g[0]} y1={g[1]} x2={g[2]} y2={g[3]} strokeWidth={1} style={{ stroke: TINTA[x.p.m.de] }} />
+            ))}
+          </svg>
+        )}
+        {pines.filter((x) => x.obs.id !== elegida).map(pin)}
+      </div>
+
+      {/* z 50 · la jugada en foco */}
+      <div className="absolute inset-0 z-50">
+        <svg className="absolute inset-0" width={tam.w} height={tam.h} aria-hidden>
+          {mirando.map((p) => {
+            const u = ubicar(p.obs, ex);
+            if (!u) return null;
+            const [x, y] = aPantalla(u[0], u[1]);
+            const k = enfasis(Math.min(1, (t - (p.t - VIAJE)) / VIAJE));
+            const s = 26 * (1.15 - 0.15 * k);
+            return (
+              <path key={`m${p.m.n}`} d={`M${x - s} ${y - s + 8}v-8h8M${x + s - 8} ${y - s}h8v8M${x + s} ${y + s - 8}v8h-8M${x - s + 8} ${y + s}h-8v-8`}
+                fill="none" strokeWidth={1.5} style={{ stroke: TINTA[p.m.de] }} />
+            );
+          })}
+          {lineas.filter((l) => l.etiqueta && l.p.postura).map(({ p, etiqueta }) => {
+            const l = lugar.get(`e${p.m.n}`);
+            const c = l?.caja;
+            if (!c || !p.postura) return null;
+            // Forma corta: solo la palabra, con un halo del color del lienzo para leerse sobre el plano.
+            if (l.variante === 1) {
+              return (
+                <text key={`e${p.m.n}`} x={c.x + c.w / 2} y={c.y + c.h / 2 + 4} textAnchor="middle" className="rotulo"
+                  style={{ ...TEXTO_PLANO, fill: TINTA_POSTURA[p.postura], stroke: "var(--color-lienzo)", strokeWidth: 3, paintOrder: "stroke" }}>{etiqueta}</text>
+              );
+            }
+            return (
+              <g key={`e${p.m.n}`}>
+                <rect x={c.x} y={c.y} width={c.w} height={c.h} style={{ fill: "var(--color-lienzo)", stroke: TINTA_POSTURA[p.postura] }} />
+                <text x={c.x + c.w / 2} y={c.y + c.h / 2 + 4} textAnchor="middle" className="rotulo" style={{ ...TEXTO_PLANO, fill: TINTA_POSTURA[p.postura] }}>{etiqueta}</text>
+              </g>
+            );
+          })}
+        </svg>
+        {habla && cruz(habla)}
+        {pinElegido && pin(pinElegido)}
+      </div>
+    </div>
   );
 }
 

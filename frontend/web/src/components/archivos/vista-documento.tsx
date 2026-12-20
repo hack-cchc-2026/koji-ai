@@ -5,8 +5,10 @@ import { useState } from "react";
 import { urlDescarga } from "@/api/archivos";
 import type { Version } from "@/api/archivos-tipos";
 import { useDocumento, useProyecto } from "@/hooks/use-archivos";
-import { formatoBytes } from "@/lib/formato";
-import { boton, cx, FilasEsqueleto, IconoTipo, Insignia, MensajeError, Tarjeta } from "@/components/ui";
+import { useRevisiones } from "@/hooks/use-agentes";
+import { formatoBytes, hace } from "@/lib/formato";
+import { boton, cx, FilasEsqueleto, IconoRevision, IconoTipo, Insignia, MensajeError, Tarjeta } from "@/components/ui";
+import { Persona } from "@/components/estudios/comun";
 import { BotonReprocesar } from "./boton-reprocesar";
 import { LineaVersiones } from "./linea-versiones";
 import { Migas } from "./migas";
@@ -23,6 +25,7 @@ export function VistaDocumento({ pid, did, vistaInicial = "lienzo" }: { pid: str
   const [historialElegido, setHistorial] = useState<boolean | null>(null);
   const [vista, setVista] = useState<"lienzo" | "datos" | "revisiones">(vistaInicial);
   const [subir, setSubir] = useState(false);
+  const revisiones = useRevisiones(pid);
 
   if (error) {
     return (
@@ -37,6 +40,10 @@ export function VistaDocumento({ pid, did, vistaInicial = "lienzo" }: { pid: str
   const historial = historialElegido ?? (doc?.tipo !== "plano" && versiones.length > 1);
   // Más nueva primero (así llegan del backend).
   const version: Version | undefined = versiones.find((v) => v.id === elegida) ?? versiones[0];
+  // Revisiones de coordinación de este plano (de cualquiera de sus versiones) y de la versión a la vista.
+  const idsVersiones = new Set(versiones.map((v) => v.id));
+  const delPlano = (revisiones.data ?? []).filter((r) => idsVersiones.has(r.version_id));
+  const deEsta = delPlano.filter((r) => r.version_id === version?.id);
 
   return (
     <main className="mx-auto w-full max-w-pagina flex-1 space-y-5 px-4 py-6 sm:px-6">
@@ -45,22 +52,37 @@ export function VistaDocumento({ pid, did, vistaInicial = "lienzo" }: { pid: str
           <Migas
             items={[
               { texto: "Proyectos", href: "/" },
-              { rotulo: "Proy.", texto: proyecto?.nombre ?? "Proyecto", href: `/proyectos/${pid}` },
-              { rotulo: doc?.tipo === "norma" ? "Norma" : "Plano", texto: doc?.nombre ?? "…" },
+              { rotulo: "Proyecto", texto: proyecto?.nombre ?? "Proyecto", href: `/proyectos/${pid}` },
+              { rotulo: doc?.tipo === "norma" ? "Norma" : "Plano", texto: doc?.nombre ?? "…", icono: doc?.tipo },
             ]}
           />
+          {/* Identidad de la pantalla: esto es el documento entregado, no una revisión. */}
+          {doc && <p className="rotulo">{esPlano ? "Plano · dibujo entregado" : "Norma · texto normativo"}</p>}
           <h1 className="flex items-center gap-2 text-titulo-l font-semibold tracking-tight text-texto">
             {doc && <IconoTipo tipo={doc.tipo} className="size-5" />}
             {doc?.nombre ?? "Cargando documento…"}
           </h1>
-          {doc && (
-            <p className="flex flex-wrap items-center gap-2 text-cuerpo text-texto-2">
-              {doc.tipo === "plano" ? "Plano" : "Norma"}
+          {doc && version && (
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-meta text-texto-2">
+              <span className="font-mono text-texto">v{version.numero}</span>
+              {doc.n_versiones > 1 && <span className="text-texto-3">de {doc.n_versiones}</span>}
               {doc.alcance && <Insignia>{doc.alcance === "general" ? "General" : "Local"}</Insignia>}
-              <span>·</span>
-              <span>
-                <span className="font-mono text-texto">{doc.n_versiones}</span> {doc.n_versiones === 1 ? "versión" : "versiones"}
-              </span>
+              <span aria-hidden>·</span>
+              <span>subido por <Persona quien={version.subido_por.nombre} className="text-texto" /> {hace(version.subido_en)}</span>
+              {esPlano && revisiones.data && (
+                <>
+                  <span aria-hidden>·</span>
+                  {deEsta.length === 0 ? (
+                    <span className="text-texto-3">aún sin revisar con esta versión</span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5">
+                      <IconoRevision className="size-3.5 text-texto-2" />
+                      revisado {hace(deEsta[0].creado_en)} · <span className="font-mono">{deEsta[0].n_observaciones}</span>{" "}
+                      {deEsta[0].n_observaciones === 1 ? "observación" : "observaciones"}
+                    </span>
+                  )}
+                </>
+              )}
             </p>
           )}
         </div>
@@ -82,9 +104,9 @@ export function VistaDocumento({ pid, did, vistaInicial = "lienzo" }: { pid: str
       {esPlano && version && (
         <div className="flex items-end border-b border-borde" role="tablist" aria-label="Vista del plano">
           {([
-            ["lienzo", "Lienzo", "El dibujo y sus capas"],
-            ["datos", "Datos", "Lo que leyó el agente"],
-            ["revisiones", "Revisiones", "Lo que dijeron los agentes"],
+            ["lienzo", "Dibujo", "El dibujo entregado y sus capas"],
+            ["datos", "Lectura", "Qué leyó Muzubi del archivo: capas, recintos, textos y bloques"],
+            ["revisiones", "Revisiones", "Revisiones de coordinación: lo que encontraron los especialistas"],
           ] as const).map(([v, t, d]) => (
             <button key={v} type="button" role="tab" aria-selected={vista === v} onClick={() => {
                 setVista(v);
@@ -95,14 +117,28 @@ export function VistaDocumento({ pid, did, vistaInicial = "lienzo" }: { pid: str
                 window.history.replaceState(null, "", url);
               }}
               title={d}
-              className={cx("-mb-px border-b-2 px-4 py-2.5 text-cuerpo font-medium", vista === v ? "border-acento text-texto" : "border-transparent text-texto-2 hover:text-texto")}>
+              className={cx("-mb-px inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-cuerpo font-medium", vista === v ? "border-acento text-texto" : "border-transparent text-texto-2 hover:text-texto")}>
+              {v === "revisiones" && <IconoRevision className="size-3.5 text-current" />}
               {t}
+              {v === "revisiones" && delPlano.length > 0 && <span className="font-mono text-meta text-texto-3">{delPlano.length}</span>}
             </button>
           ))}
         </div>
       )}
 
-      {esPlano && vista === "revisiones" && version && <RevisionesDelPlano pid={pid} versiones={versiones} version={version} />}
+      {esPlano && vista === "revisiones" && version && (
+        <div className="space-y-4">
+          <div className="flex max-w-prose items-start gap-3">
+            <IconoRevision className="mt-0.5 size-5 shrink-0 text-texto-2" />
+            <p className="text-cuerpo text-texto-2">
+              <span className="font-medium text-texto">Revisiones de coordinación.</span> Cada una es aparte del plano: cuatro
+              especialistas revisan una versión contra las normas y dejan observaciones. El dibujo no cambia; lo que
+              encontraron se abre en la revisión.
+            </p>
+          </div>
+          <RevisionesDelPlano pid={pid} versiones={versiones} version={version} />
+        </div>
+      )}
 
       {doc && version && (!esPlano || vista !== "revisiones") && (
         <div className={cx("grid gap-5", historial && "lg:grid-cols-[320px_minmax(0,1fr)]")}>
@@ -122,7 +158,7 @@ export function VistaDocumento({ pid, did, vistaInicial = "lienzo" }: { pid: str
           <Tarjeta
             titulo={
               <span>
-                Qué ve el agente · <span className="font-mono">v{version.numero}</span>
+                {esPlano && vista === "lienzo" ? "Dibujo" : "Qué leyó Muzubi"} · <span className="font-mono">v{version.numero}</span>
               </span>
             }
             accion={

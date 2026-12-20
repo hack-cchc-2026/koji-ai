@@ -33,14 +33,12 @@ export function PildoraEstudio({ estado }: { estado: Estudio["estado"] }) {
   );
 }
 
-const CONFIANZA: Record<Confianza, string> = {
-  alta: "bg-ok-fondo text-ok ring-ok-borde",
-  media: "bg-aviso-fondo text-aviso ring-aviso-borde",
-  baja: "bg-superficie-2 text-texto-2 ring-borde",
-};
-
-export function PildoraConfianza({ confianza }: { confianza: Confianza }) {
-  return <span className={cx("px-1.5 py-0.5 font-mono text-rotulo font-medium uppercase ring-1 ring-inset", CONFIANZA[confianza])}>{confianza}</span>;
+/**
+ * La confianza va como texto tenue, sin color: en el resto de Muzubi el color de una etiqueta
+ * ("ALTA" en coral) habla de gravedad, y aquí no se debe confundir con eso.
+ */
+export function TextoConfianza({ confianza, className }: { confianza: Confianza; className?: string }) {
+  return <span className={cx("text-meta text-texto-3", className)}>confianza {confianza}</span>;
 }
 
 /** Duración "12 min 4 s". */
@@ -48,3 +46,40 @@ export function duracion(s: number): string {
   const m = Math.floor(s / 60);
   return m ? `${m} min ${s % 60} s` : `${s} s`;
 }
+
+const mayuscula = (s: string) => s.charAt(0).toLocaleUpperCase("es-CL") + s.slice(1);
+
+/**
+ * Nombre legible de una persona. Un correo se convierte en "Nombre I.": de
+ * "cristobal.sepulveda07@gmail.com" sale "Cristobal S."; sin separador, solo el nombre.
+ */
+export function nombrePersona(quien: string): string {
+  if (!quien.includes("@")) return quien;
+  const partes = quien.slice(0, quien.indexOf("@")).replace(/\d+/g, " ").split(/[._\-+\s]+/).filter(Boolean);
+  if (partes.length === 0) return quien;
+  const [nombre, apellido] = partes;
+  return apellido ? `${mayuscula(nombre)} ${apellido.charAt(0).toLocaleUpperCase("es-CL")}.` : mayuscula(nombre);
+}
+
+/** Nombre visible de una persona (nunca el correo). El correo completo va en `title`. */
+export function Persona({ quien, className }: { quien: string; className?: string }) {
+  const nombre = nombrePersona(quien);
+  return (
+    <span className={className} title={quien}>
+      {nombre}
+    </span>
+  );
+}
+
+/** Solo la última carpeta de una ruta de disco; la ruta completa va en `title`. */
+export function Carpeta({ ruta, className }: { ruta: string; className?: string }) {
+  const partes = ruta.split(/[\\/]+/).filter(Boolean);
+  return (
+    <span className={className} title={ruta}>
+      {partes.at(-1) ?? ruta}
+    </span>
+  );
+}
+
+/** "1 proyecto" / "3 proyectos". */
+export const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`;

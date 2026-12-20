@@ -43,7 +43,7 @@ export function VistaComparar({ pid, did, a, b }: { pid: string; did: string; a:
         <Tarjeta>
           <p className="p-4 text-cuerpo text-texto-2">
             Este documento tiene una sola versión. Sube otra con el mismo nombre para comparar.{" "}
-            <Link href={`/proyectos/${pid}`} className="text-acento hover:underline">
+            <Link href={`/proyectos/${pid}`} className="enlace">
               Ir al proyecto
             </Link>
           </p>

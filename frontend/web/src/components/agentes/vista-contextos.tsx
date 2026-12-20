@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 
 import { generarContexto, guardarContexto, NOMBRE } from "@/api/agentes";
 import type { Contexto, Rol } from "@/api/agentes-tipos";
@@ -9,17 +9,11 @@ import { useContextos } from "@/hooks/use-agentes";
 import { useProyecto } from "@/hooks/use-archivos";
 import { Migas } from "@/components/archivos/migas";
 import { hace } from "@/lib/formato";
-import { boton, campo, cx, FilasEsqueleto, MensajeError, Tarjeta } from "@/components/ui";
+import { boton, campo, cx, EstadoVacio, FilasEsqueleto, MensajeError } from "@/components/ui";
+import { Persona, plural } from "@/components/estudios/comun";
+import { cuentaCriterios, fichaDesdeMarkdown, separar } from "@/lib/ficha";
 import { COLOR } from "./estado";
-
-/** Bloques de criterios aprobados desde un estudio (los escribe koji-ai-agentes, aplicaciones.ts). */
-const BLOQUE = /<!-- estudio:([\w-]+) -->[\s\S]*?<!-- \/estudio:\1 -->/g;
-
-/** Separa el texto editable de los bloques de estudios, que se muestran aparte y se conservan al guardar. */
-function separar(md: string) {
-  const bloques = [...md.matchAll(BLOQUE)].map((m) => ({ id: m[1], texto: m[0].replace(/<!--[^>]*-->/g, "").trim() , crudo: m[0] }));
-  return { propio: md.replace(BLOQUE, "").trim(), bloques };
-}
+import { FichaContexto } from "./ficha-contexto";
 
 /**
  * El contexto .md de cada especialista en el proyecto: una lista a la izquierda y el editor del que
@@ -57,7 +51,7 @@ export function VistaContextos({ pid }: { pid: string }) {
       </div>
       {error && (
         <MensajeError error={error} servicio="agentes">
-          <button type="button" onClick={() => mutate()} className="font-medium text-acento hover:underline">Reintentar</button>
+          <button type="button" onClick={() => mutate()} className="enlace font-medium">Reintentar</button>
           <span className="text-texto-2">Los contextos se generan al iniciar una revisión; sin el servicio de agentes no se pueden mostrar.</span>
         </MensajeError>
       )}
@@ -77,7 +71,7 @@ export function VistaContextos({ pid }: { pid: string }) {
                       {rol === abierto && sucio && <span className="text-meta font-normal text-aviso">· sin guardar</span>}
                     </span>
                     <span className="mt-0.5 block text-meta text-texto-3">
-                      {contexto ? `${hace(contexto.actualizado_en)}${contexto.actualizado_por ? ` · ${contexto.actualizado_por}` : ""}` : "Sin contexto"}
+                      {contexto ? resumenContexto(contexto) : "Sin contexto"}
                     </span>
                   </button>
                 </li>
@@ -94,22 +88,34 @@ export function VistaContextos({ pid }: { pid: string }) {
   );
 }
 
+type Pestana = "ficha" | "texto";
+const PESTANAS: [Pestana, string][] = [["ficha", "Ficha"], ["texto", "Texto que lee el agente"]];
+
+/**
+ * El especialista abierto, en dos pestañas sobre el mismo contenido: la Ficha (el markdown leído
+ * como la ficha de una persona) y el Texto que lee el agente, que es donde se edita. Encabezado y
+ * pie no se mueven al cambiar de pestaña.
+ */
 function EditorContexto({ pid, rol, contexto, alCambiar, alGuardar }: {
   pid: string; rol: Rol; contexto: Contexto | null; alCambiar: (sucio: boolean) => void; alGuardar: () => void;
 }) {
   const { propio, bloques } = separar(contexto?.markdown ?? "");
   const [texto, setTexto] = useState(propio);
+  const [pestana, setPestana] = useState<Pestana>("ficha");
   const [ocupado, setOcupado] = useState<"generando" | "guardando" | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const tabs = useRef<(HTMLButtonElement | null)[]>([]);
   const cambiado = texto !== propio;
+  // La ficha se lee del texto en pantalla: si se edita, la ficha ya lo muestra.
+  const completo = [texto.trim(), ...bloques.map((b) => b.crudo)].filter(Boolean).join("\n\n");
+  const ficha = fichaDesdeMarkdown(completo);
 
   const hacer = async (que: "generando" | "guardando") => {
     if (que === "generando" && contexto && !window.confirm("Regenerar reemplaza el texto actual por uno nuevo desde las normas. Los criterios de la empresa se conservan. ¿Seguir?")) return;
     setOcupado(que);
     setError(null);
     try {
-      const md = [texto.trim(), ...bloques.map((b) => b.crudo)].filter(Boolean).join("\n\n");
-      await (que === "generando" ? generarContexto(pid, rol) : guardarContexto(pid, rol, md));
+      await (que === "generando" ? generarContexto(pid, rol) : guardarContexto(pid, rol, completo));
       alGuardar();
     } catch (e) {
       setError(e);
@@ -118,55 +124,116 @@ function EditorContexto({ pid, rol, contexto, alCambiar, alGuardar }: {
     }
   };
 
-  return (
-    <div className="min-w-0 space-y-5">
-      <Tarjeta
-        titulo={
-          <span className="flex items-center gap-2">
-            <span className={cx("size-2", COLOR[rol])} aria-hidden />
-            {NOMBRE[rol]}
-          </span>
-        }
-        accion={
-          <div className="flex gap-2">
-            <button className={boton.secundario} onClick={() => hacer("generando")} disabled={ocupado !== null}>
-              {ocupado === "generando" ? "Generando…" : contexto ? "Regenerar" : "Generar desde normas"}
-            </button>
-            <button className={boton.primario} onClick={() => hacer("guardando")} disabled={ocupado !== null || !texto.trim() || !cambiado}>
-              {ocupado === "guardando" ? "Guardando…" : "Guardar"}
-            </button>
-          </div>
-        }
-      >
-        <div className="space-y-2 p-4">
-          <textarea
-            className={`${campo} h-120 resize-y font-mono text-meta`}
-            value={texto}
-            onChange={(e) => { setTexto(e.target.value); alCambiar(e.target.value !== propio); }}
-            placeholder="Sin contexto todavía. Genéralo desde las normas del proyecto o escríbelo aquí."
-          />
-          {contexto && contexto.fuentes.length > 0 && (
-            <p className="text-meta text-texto-2">Fuentes: {contexto.fuentes.join(", ")}.</p>
-          )}
-          {error != null && <MensajeError error={error} servicio="agentes" />}
-        </div>
-      </Tarjeta>
-      <Tarjeta titulo={`Criterios de la empresa · ${bloques.length}`}>
-        {bloques.length === 0 ? (
-          <p className="px-4 py-3 text-meta text-texto-2">
-            Ninguno. Entran solo cuando una persona los aprueba en un <Link className="text-acento hover:underline" href="/estudios">estudio de proyectos</Link>.
-          </p>
-        ) : (
-          <ul className="divide-y divide-borde">
-            {bloques.map((b) => (
-              <li key={b.id} className="space-y-2 px-4 py-3">
-                <Link href={`/estudios/${b.id}`} className="rotulo text-acento hover:underline">Estudio {b.id}</Link>
-                <pre className="whitespace-pre-wrap font-mono text-meta text-texto-2">{b.texto}</pre>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Tarjeta>
-    </div>
+  // Flechas entre pestañas (patrón de pestañas de ARIA).
+  const teclas = (e: KeyboardEvent, i: number) => {
+    const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (!d) return;
+    e.preventDefault();
+    const n = (i + d + PESTANAS.length) % PESTANAS.length;
+    setPestana(PESTANAS[n][0]);
+    tabs.current[n]?.focus();
+  };
+
+  const generar = (
+    <button type="button" className={boton.secundario} onClick={() => hacer("generando")} disabled={ocupado !== null}>
+      {ocupado === "generando" ? "Generando…" : contexto ? "Regenerar desde normas" : "Generar desde normas"}
+    </button>
   );
+
+  return (
+    <section className="min-w-0 border border-borde bg-superficie" aria-labelledby={`titulo-${rol}`}>
+      <header className="space-y-4 px-6 pt-5">
+        <h2 id={`titulo-${rol}`} className="flex items-center gap-2 text-titulo-s font-semibold text-texto">
+          <span className={cx("size-2.5", COLOR[rol])} aria-hidden />
+          Especialista {NOMBRE[rol].toLocaleLowerCase("es-CL")}
+          {cambiado && <span className="text-meta font-normal text-aviso">· cambios sin guardar</span>}
+        </h2>
+        <div role="tablist" aria-label="Vista del especialista" className="-mx-6 flex border-b border-borde px-6">
+          {PESTANAS.map(([v, t], i) => (
+            <button key={v} ref={(el) => { tabs.current[i] = el; }} type="button" role="tab" id={`tab-${rol}-${v}`}
+              aria-selected={pestana === v} aria-controls={`panel-${rol}-${v}`} tabIndex={pestana === v ? 0 : -1}
+              onClick={() => setPestana(v)} onKeyDown={(e) => teclas(e, i)}
+              className={cx("-mb-px border-b-2 px-4 py-2.5 text-cuerpo font-medium first:-ml-4", pestana === v ? "border-acento text-texto" : "border-transparent text-texto-2 hover:text-texto")}>
+              {t}
+            </button>
+          ))}
+        </div>
+      </header>
+
+      <div className="min-h-120 px-6 py-6">
+        {pestana === "ficha" ? (
+          <div role="tabpanel" id={`panel-${rol}-ficha`} aria-labelledby={`tab-${rol}-ficha`}>
+            {completo ? (
+              <FichaContexto ficha={ficha} />
+            ) : (
+              <EstadoVacio titulo="Este especialista todavía no tiene contexto">
+                Se genera desde las normas del proyecto; después lo puedes ajustar en «Texto que lee el agente».
+              </EstadoVacio>
+            )}
+            {!completo && <div className="flex justify-center">{generar}</div>}
+          </div>
+        ) : (
+          <div role="tabpanel" id={`panel-${rol}-texto`} aria-labelledby={`tab-${rol}-texto`} className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-meta text-texto-2">Esto es exactamente lo que recibe el agente. Lo que cambies aquí lo usa en la próxima revisión.</p>
+              <div className="flex gap-2">
+                {generar}
+                {cambiado && (
+                  <button type="button" className={boton.primario} onClick={() => hacer("guardando")} disabled={ocupado !== null || !texto.trim()}>
+                    {ocupado === "guardando" ? "Guardando…" : "Guardar"}
+                  </button>
+                )}
+              </div>
+            </div>
+            <textarea
+              aria-label={`Texto del especialista ${NOMBRE[rol].toLocaleLowerCase("es-CL")}`}
+              className={`${campo} h-120 resize-y px-4 py-3 font-mono text-meta leading-relaxed`}
+              value={texto}
+              onChange={(e) => { setTexto(e.target.value); alCambiar(e.target.value !== propio); }}
+              placeholder="Sin contexto todavía. Genéralo desde las normas del proyecto o escríbelo aquí."
+            />
+            {bloques.length > 0 && (
+              <div className="space-y-2">
+                <p className="rotulo">Criterios de la empresa · también los lee el agente</p>
+                {bloques.map((b) => (
+                  <div key={b.id} className="space-y-2 border border-borde bg-fondo p-4">
+                    <Link href={`/estudios/${b.id}`} className="enlace text-meta font-medium">Cambiar desde el estudio {b.id} →</Link>
+                    <pre className="max-h-60 overflow-auto whitespace-pre-wrap font-mono text-meta text-texto-2">{b.texto}</pre>
+                  </div>
+                ))}
+                <p className="text-meta text-texto-3">Se aprueban en Estudios y se conservan al guardar o regenerar.</p>
+              </div>
+            )}
+          </div>
+        )}
+        {error != null && <MensajeError error={error} servicio="agentes" className="mt-4" />}
+      </div>
+
+      {contexto && (
+        <footer className="flex flex-wrap gap-x-2 gap-y-1 border-t border-borde px-6 py-4 text-meta text-texto-3">
+          {contexto.fuentes.filter((f) => !f.startsWith("estudio: ")).length > 0 && (
+            <span>Fuente: {contexto.fuentes.filter((f) => !f.startsWith("estudio: ")).join(", ")} ·</span>
+          )}
+          <span>
+            Actualizado
+            {contexto.actualizado_por && <> por <Persona quien={contexto.actualizado_por} className="text-texto-2" /></>}
+            {" "}{cuando(contexto.actualizado_en)}
+          </span>
+        </footer>
+      )}
+    </section>
+  );
+}
+
+/** "hace 42 minutos", "recién" o "el 12 dic.". */
+function cuando(iso: string) {
+  const h = hace(iso);
+  return /^(hace|recién|en )/.test(h) ? h : `el ${h}`;
+}
+
+/** Lista lateral: cuántas normas y cuántos criterios de la empresa lee el especialista. */
+function resumenContexto(c: Contexto) {
+  const normas = c.fuentes.filter((f) => !f.startsWith("estudio: ")).length;
+  const criterios = cuentaCriterios(fichaDesdeMarkdown(c.markdown));
+  return `${plural(normas, "norma", "normas")} · ${plural(criterios, "criterio", "criterios")}`;
 }

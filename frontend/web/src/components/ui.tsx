@@ -24,14 +24,16 @@ export function Tarjeta({
   accion,
   children,
   className,
+  id,
 }: {
   titulo?: ReactNode;
   accion?: ReactNode;
   children: ReactNode;
   className?: string;
+  id?: string;
 }) {
   return (
-    <section className={cx("border border-borde bg-superficie", className)}>
+    <section id={id} className={cx("border border-borde bg-superficie", className)}>
       {titulo && (
         <header className="flex min-h-10 items-center justify-between gap-2 border-b border-borde px-4 py-2">
           <h2 className="rotulo">{titulo}</h2>
@@ -114,6 +116,19 @@ export function IconoTipo({ tipo, className }: { tipo: TipoDocumento; className?
   );
 }
 
+/**
+ * Ícono de revisión de coordinación: dos círculos que se cruzan (dos especialidades que se
+ * encuentran). Distingue una revisión (hallazgos) de un plano (dibujo) en títulos, migas y listas.
+ */
+export function IconoRevision({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 16 16" className={cx("size-4 text-texto", className)} aria-hidden fill="none" stroke="currentColor" strokeWidth="1.3">
+      <circle cx="6" cy="8" r="4.5" />
+      <circle cx="10" cy="8" r="4.5" />
+    </svg>
+  );
+}
+
 export function Esqueleto({ className }: { className?: string }) {
   return <div className={cx("esqueleto", className)} aria-hidden />;
 }
@@ -146,7 +161,7 @@ export function MensajeError({ error, className, servicio = "archivos", children
   const propio = !caido && error instanceof Error && !!error.message && !/^HTTP \d+$/.test(error.message);
   const texto = propio ? (error as Error).message : `${SERVICIO[servicio]} Vuelve a intentar en un momento; si sigue, avisa al equipo.`;
   return (
-    <div role="alert" className={cx("space-y-2 border border-peligro-borde bg-peligro-fondo px-3 py-2 text-cuerpo", className)}>
+    <div role="alert" className={cx("space-y-2 border border-peligro-borde bg-peligro-fondo px-4 py-3 text-cuerpo", className)}>
       <p className="text-peligro">{texto}</p>
       {children && <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-meta">{children}</div>}
     </div>
