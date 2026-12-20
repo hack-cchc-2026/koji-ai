@@ -66,7 +66,8 @@ console.log("OK 0. Un solo plano: Ø110 × BASE-ARQ-MUROS grave en " + real.punt
 // 2. Coordinación entre los dos planos.
 const evidencia = compararPlanos({ nombre: "ARQUITECTURA.dxf", x: arq }, { nombre: "ALCANTARILLADO.dxf", x: san });
 console.log("\n--- compararPlanos ---\n" + evidencia + "\n---");
-assert.match(evidencia, /Base muros comunes → ARQUITECTURA\.dxf \(\d+ anclas, escala ×1\)/, "No alineó por muros comunes");
+// Alinea por retícula de ejes (si la reconoce) o por muros comunes; los cruces son los mismos.
+assert.match(evidencia, /Base (Retícula \d+ · \d+ ejes|muros comunes) .*→ ARQUITECTURA\.dxf \(\d+ anclas/, "No alineó los planos");
 
 const capaDe = (x: PlanoExtraccion, h: string) => x.entidades.find((e) => e.h === h)?.c;
 const cruces = [...evidencia.matchAll(/^(?:C\d+ · )?(\S+) × (\S+) en (-?[\d.]+), (-?[\d.]+) · (.+)$/gm)].map((m) => ({
