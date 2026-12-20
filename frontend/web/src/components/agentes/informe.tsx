@@ -6,15 +6,15 @@ import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import { enCurso, NOMBRE } from "@/api/agentes";
 import type { Observacion, Postura, Revision, Rol } from "@/api/agentes-tipos";
 import { DUR, EASE } from "@/lib/movimiento";
-import { cx, Tarjeta } from "@/components/ui";
+import { campo, cx, Tarjeta } from "@/components/ui";
 import { SEVERIDAD } from "./estado";
 import { POSTURA } from "./mesa-revision";
 import { AccionesDecision, ResumenDecision, SelloDecision } from "./decision";
 import { describirId, especialidadDeId } from "./disciplinas";
 import { estructurarConclusion, type LineaConclusion } from "./conclusion-estructurada";
 import { IconoEspecialidad } from "./icono-especialidad";
-import { chipFiltro, exportarCsv, SinContraste, TINTA_POSTURA, Traza } from "./observaciones";
-import type { HastaAhora, Linea } from "./reproduccion";
+import { chipFiltro, exportarCsv, filtrarObservaciones, SIN_FILTRO, SinContraste, TINTA_POSTURA, Traza } from "./observaciones";
+import { type HastaAhora, type Linea, ORDEN_GRAVEDAD } from "./reproduccion";
 
 // ---------- Informe: el resultado, sin animación ----------
 
@@ -282,7 +282,7 @@ const APILADA = "order-2 basis-full";
 const POSTURA_CORTA: Record<Postura, string> = { de_acuerdo: "de acuerdo", objeta: "objeta", interferencia: "interfiere" };
 
 /** Debajo de la escena: la tabla de observaciones con su trazabilidad y, plegado, quién respondió a quién. */
-export function InformeDetalle({ ahora, rev, linea, t, alVer, alIr, plano, pid, abierta, setAbierta, alAbrirDecision, alActualizar }: {
+export function InformeDetalle({ ahora, rev, linea, t, alVer, alIr, plano, pid, abierta, setAbierta, alAbrirDecision, alActualizar, enPlano }: {
   ahora: HastaAhora; rev: Revision; linea: Linea; t: number; alVer: (obs?: string) => void;
   pid: string; abierta: string | null; setAbierta: (id: string | null) => void;
   alIr: (t: number) => void; plano: string;
@@ -290,18 +290,31 @@ export function InformeDetalle({ ahora, rev, linea, t, alVer, alIr, plano, pid, 
   alAbrirDecision: (id: string, desde: HTMLElement) => void;
   /** Recibe la revisión con la decisión deshecha (misma acción que en la lista). */
   alActualizar?: (r: Revision) => void;
+  /** ¿Tiene pin en el plano? Sin ubicación, la fila lo dice en vez de ofrecer "Ver en el plano". */
+  enPlano?: (o: Observacion) => boolean;
 }) {
   const [severidad, setSeveridad] = useState<Observacion["severidad"] | null>(null);
   const [rol, setRol] = useState<Rol | null>(null);
-  const { obs, respuestas, cuenta, fin } = ahora;
+  const { respuestas, fin } = ahora;
+  // Al final, la tabla lista todas las observaciones de la revisión, también las que no aparecen
+  // en la reproducción (p. ej. las que no tienen un mensaje propio en el hilo).
+  const obs = fin && ahora.obs.length < rev.observaciones.length
+    ? [...rev.observaciones].sort((a, b) => ORDEN_GRAVEDAD[a.severidad] - ORDEN_GRAVEDAD[b.severidad])
+    : ahora.obs;
+  const cuenta = { alta: 0, media: 0, baja: 0 };
+  for (const o of obs) cuenta[o.severidad]++;
   const [pendientes, setPendientes] = useState(false);
   // Las de baja gravedad (casi siempre "falta el plano de la otra especialidad") van plegadas
   // si hay algo más importante: así lo primero que se lee son las interferencias y lo grave.
-  const [verBajas, setVerBajas] = useState(false);
+  // Parten a la vista: la tabla lista todas; plegarlas es opcional.
+  const [verBajas, setVerBajas] = useState(true);
+  // La misma búsqueda que la lista junto al plano (todas las palabras, sin tildes ni mayúsculas).
+  const [texto, setTexto] = useState("");
+  const buscadas = new Set(filtrarObservaciones(obs, { ...SIN_FILTRO, texto }).map((o) => o.id));
   const plegarBajas = !verBajas && severidad !== "baja" && cuenta.baja > 0 && cuenta.alta + cuenta.media > 0;
   // La observación abierta nunca se esconde por un filtro.
-  const lista = obs.filter((o) => o.id === abierta || (!severidad || o.severidad === severidad) && (!rol || o.rol === rol) && (!pendientes || !o.decision) && !(plegarBajas && o.severidad === "baja"));
-  const bajasOcultas = plegarBajas ? obs.filter((o) => o.severidad === "baja" && (!rol || o.rol === rol) && (!pendientes || !o.decision)).length : 0;
+  const lista = obs.filter((o) => o.id === abierta || buscadas.has(o.id) && (!severidad || o.severidad === severidad) && (!rol || o.rol === rol) && (!pendientes || !o.decision) && !(plegarBajas && o.severidad === "baja"));
+  const bajasOcultas = plegarBajas ? obs.filter((o) => o.severidad === "baja" && buscadas.has(o.id) && (!rol || o.rol === rol) && (!pendientes || !o.decision)).length : 0;
   const sinDecidir = obs.filter((o) => !o.decision).length;
   // Abrir o plegar filas cambia la altura de lo que está arriba: se guarda dónde estaba lo que se
   // tocó y, ya con la tabla nueva, se corrige el scroll para que siga bajo el cursor.
@@ -326,6 +339,11 @@ export function InformeDetalle({ ahora, rev, linea, t, alVer, alIr, plano, pid, 
         titulo={`Observaciones y su trazabilidad · ${lista.length}${lista.length !== obs.length ? ` de ${obs.length}` : ""} · ${sinDecidir === 0 ? "todas decididas" : `${sinDecidir} sin decidir`}`}
         accion={<button type="button" onClick={() => exportarCsv(rev)} className="text-meta text-acento hover:underline">Exportar CSV</button>}
       >
+        <div className="border-b border-borde px-4 pt-3" role="search" aria-label="Buscar en la tabla">
+          <input type="search" value={texto} onChange={(e) => setTexto(e.target.value)} aria-label="Buscar observaciones"
+            placeholder={rev.observaciones.some((o) => o.categoria3d) ? "Buscar por título, ID, recinto o GUID" : "Buscar por título, texto, ID o recinto"}
+            className={cx(campo, "w-full max-w-md px-2 py-1 text-meta")} />
+        </div>
         <div className="flex flex-wrap items-center gap-1.5 border-b border-borde px-4 py-2">
           {(["alta", "media", "baja"] as const).map((sv) => (
             <button key={sv} type="button" aria-pressed={severidad === sv} disabled={cuenta[sv] === 0 && severidad !== sv} onClick={() => setSeveridad(severidad === sv ? null : sv)}
@@ -401,7 +419,9 @@ export function InformeDetalle({ ahora, rev, linea, t, alVer, alIr, plano, pid, 
                   <td className={cx(CELDA, APILADA, "min-w-0 overflow-hidden")}>
                     <SelloDecision rev={rev} o={o} apilado />
                   </td>
-                  <td className={cx(CELDA, "order-1 ml-auto text-right")}><button type="button" onClick={(e) => { e.stopPropagation(); alVer(o.id); }} className="whitespace-nowrap text-acento hover:underline" title="Ver en el plano, junto a la lista">Ver en el plano</button></td>
+                  <td className={cx(CELDA, "order-1 ml-auto text-right")}>{enPlano && !enPlano(o)
+                    ? <span className="whitespace-nowrap text-texto-3" title="Esta observación no nombra un lugar que se pueda marcar en el plano">Sin ubicación</span>
+                    : <button type="button" onClick={(e) => { e.stopPropagation(); alVer(o.id); }} className="whitespace-nowrap text-acento hover:underline" title="Ver en el plano, junto a la lista">Ver en el plano</button>}</td>
                 </tr>
                 {abierta === o.id && (
                   <tr className="block bg-superficie-2 @min-[66rem]:table-row">
