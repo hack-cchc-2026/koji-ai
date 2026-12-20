@@ -158,10 +158,12 @@ export function Conclusion({ ahora, rev, alVer }: { ahora: HastaAhora; rev: Revi
 }
 
 /** Debajo de la escena: la tabla de observaciones con su trazabilidad y, plegado, quién respondió a quién. */
-export function InformeDetalle({ ahora, rev, linea, t, alVer, alIr, plano, pid, abierta, setAbierta, ejemplo, alDecidir }: {
+export function InformeDetalle({ ahora, rev, linea, t, alVer, alIr, plano, pid, abierta, setAbierta, ejemplo, alDecidir, pedido, alAtender }: {
   ahora: HastaAhora; rev: Revision; linea: Linea; t: number; alVer: (obs?: string) => void;
   pid: string; abierta: string | null; setAbierta: (id: string | null) => void;
   alIr: (t: number) => void; plano: string; ejemplo: boolean; alDecidir: (r: Revision) => void;
+  /** Pedido de decidir una observación desde la lista lateral (`n` distingue pedidos repetidos). */
+  pedido?: { id: string; n: number } | null; alAtender?: () => void;
 }) {
   const [severidad, setSeveridad] = useState<Observacion["severidad"] | null>(null);
   const [rol, setRol] = useState<Rol | null>(null);
@@ -171,7 +173,8 @@ export function InformeDetalle({ ahora, rev, linea, t, alVer, alIr, plano, pid, 
   // si hay algo más importante: así lo primero que se lee son las interferencias y lo grave.
   const [verBajas, setVerBajas] = useState(false);
   const plegarBajas = !verBajas && severidad !== "baja" && cuenta.baja > 0 && cuenta.alta + cuenta.media > 0;
-  const lista = obs.filter((o) => (!severidad || o.severidad === severidad) && (!rol || o.rol === rol) && (!pendientes || !o.decision) && !(plegarBajas && o.severidad === "baja"));
+  // La observación abierta nunca se esconde por un filtro: si se pidió decidirla, su formulario debe existir.
+  const lista = obs.filter((o) => o.id === abierta || (!severidad || o.severidad === severidad) && (!rol || o.rol === rol) && (!pendientes || !o.decision) && !(plegarBajas && o.severidad === "baja"));
   const bajasOcultas = plegarBajas ? obs.filter((o) => o.severidad === "baja" && (!rol || o.rol === rol) && (!pendientes || !o.decision)).length : 0;
   const sinDecidir = obs.filter((o) => !o.decision).length;
 
@@ -247,7 +250,8 @@ export function InformeDetalle({ ahora, rev, linea, t, alVer, alIr, plano, pid, 
                     <td colSpan={8} className="px-4 pb-4 pt-1">
                       <div className="space-y-3">
                         <Traza rev={rev} o={o} linea={linea} t={t} plano={plano} alIr={alIr} pid={pid} />
-                        <FormularioDecision key={o.decision ?? "nueva"} rev={rev} o={o} ejemplo={ejemplo} alDecidir={alDecidir} />
+                        <FormularioDecision key={o.decision ?? "nueva"} rev={rev} o={o} ejemplo={ejemplo} alDecidir={alDecidir}
+                          pedido={pedido?.id === o.id ? pedido.n : undefined} alAtender={alAtender} />
                       </div>
                     </td>
                   </tr>

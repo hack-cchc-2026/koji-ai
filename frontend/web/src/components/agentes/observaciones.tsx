@@ -8,7 +8,7 @@ import type { Autor, Observacion, Postura, Revision } from "@/api/agentes-tipos"
 import { useBusquedaNormas } from "@/hooks/use-archivos";
 import { articuloCitado } from "@/lib/cad";
 import { cx } from "@/components/ui";
-import { SelloDecision, textoDecision } from "./decision";
+import { ResumenDecision, textoDecision } from "./decision";
 import { COLOR, SEVERIDAD } from "./estado";
 import { POSTURA } from "./mesa-revision";
 import type { Linea } from "./reproduccion";
@@ -19,8 +19,13 @@ export function Punto({ autor, className }: { autor: Autor; className?: string }
   return <span className={cx("inline-block size-2 shrink-0", COLOR[autor], className)} aria-hidden />;
 }
 
-export function TarjetaObservacion({ rev, o, activa, t, linea, alElegir, pid, alDecidir, alConsultar }: {
-  rev: Revision; o: Observacion; activa: boolean; t: number; linea: Linea; alElegir: () => void; pid: string; alDecidir: () => void; alConsultar?: (r:Revision)=>void;
+export function TarjetaObservacion({ rev, o, activa, t, linea, alElegir, pid, alDecidir, alVerDecision, alConsultar }: {
+  rev: Revision; o: Observacion; activa: boolean; t: number; linea: Linea; alElegir: () => void; pid: string;
+  /** Abre el formulario de decisión de esta observación y lo lleva a la vista. */
+  alDecidir: () => void;
+  /** Lleva a la traza de la observación, con su decisión. */
+  alVerDecision: () => void;
+  alConsultar?: (r:Revision)=>void;
 }) {
   const [consultando,setConsultando]=useState(false);
   const [aviso,setAviso]=useState("");
@@ -84,9 +89,12 @@ export function TarjetaObservacion({ rev, o, activa, t, linea, alElegir, pid, al
           ))}
         </ul>
       )}
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-        <SelloDecision rev={rev} o={o} />
-        <button type="button" onClick={alDecidir} className="text-meta text-acento hover:underline">{o.decision ? "Ver decisión" : "Decidir"}</button>
+      <div className="flex items-start justify-between gap-3 pt-1">
+        <ResumenDecision rev={rev} o={o} />
+        <span className="flex shrink-0 items-center gap-3 text-meta">
+          {o.decision && <button type="button" onClick={alVerDecision} className="text-texto-2 hover:text-texto hover:underline">Ver traza</button>}
+          <button type="button" onClick={alDecidir} className="font-medium text-acento hover:underline">{o.decision ? "Editar" : "Decidir"}</button>
+        </span>
       </div>
     </li>
   );
