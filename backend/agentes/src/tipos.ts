@@ -37,6 +37,7 @@ export interface Respuesta {
 
 export interface Observacion {
   posicion?: number[];
+  controlCAD?: {doc:string;handles:string[]};
   categoria3d?: "Conflictos 3D" | "Requieren verificación" | "Descartados";
   elementos?: {guid:string;clase:string;handle:string}[];
   id: string; // "ele-1", "gas-3"...
@@ -80,7 +81,8 @@ export interface AgenteEnRevision {
 }
 
 export interface Revision {
-  modelo3d?: {docs:import("./modelo-3d").Documento3d[];altura?:number;anclas:Record<string,number[]>};
+  auditoriaCAD?: {fecha:string; hallazgo:string; informe:string; cambios?:{guid:string; nuevo:string; antes:number[]; despues:number[]}[]; retirados?:Observacion[]}[];
+  modelo3d?: {cotas?:import("./relectura-cad").CotaCAD[];docs:import("./modelo-3d").Documento3d[];altura?:number;anclas:Record<string,number[]>};
   id: string;
   proyecto_id: string;
   version_id: string;

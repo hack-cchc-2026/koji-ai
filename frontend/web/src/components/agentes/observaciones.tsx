@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
-import { NOMBRE, consultarModelo } from "@/api/agentes";
+import { NOMBRE, consultarModelo, revisarPlanoCAD } from "@/api/agentes";
 import type { Autor, Observacion, Postura, Revision } from "@/api/agentes-tipos";
 import { useBusquedaNormas } from "@/hooks/use-archivos";
 import { articuloCitado } from "@/lib/cad";
@@ -24,13 +24,14 @@ export function TarjetaObservacion({ rev, o, activa, t, linea, alElegir, pid, al
 }) {
   const [consultando,setConsultando]=useState(false);
   const [aviso,setAviso]=useState("");
-  async function consultar(){
+  async function consultar(soloCAD=false){
     setConsultando(true);
     setAviso("");
     try {
-      const nueva=await consultarModelo(rev.id,o.id);
+      const nueva=await (soloCAD?revisarPlanoCAD:consultarModelo)(rev.id,o.id);
       alConsultar?.(nueva);
-      if((nueva.observaciones.find(x=>x.id===o.id)?.respuestas.length??0)<2) setAviso("Consulta incompleta. Revisa el registro antes de reintentar.");
+      const vigente = nueva.observaciones.find(x => x.id === o.id);
+      if (!soloCAD && vigente && vigente.respuestas.length < 2) setAviso("Consulta incompleta. Revisa el registro antes de reintentar.");
     } catch(e) {setAviso(e instanceof Error?e.message:"No se pudo consultar la mesa.");}
     finally {setConsultando(false);}
   }
@@ -63,11 +64,12 @@ export function TarjetaObservacion({ rev, o, activa, t, linea, alElegir, pid, al
       <p className="max-w-prose text-cuerpo text-texto-2">{o.detalle}</p>
       {o.norma && <p className="text-meta text-texto-2">Norma: <NormaCitada pid={pid} norma={o.norma} /></p>}
       {!o.categoria3d && o.respuestas.length === 0 && t >= linea.dur - 0.01 && <SinContraste />}
-      {o.categoria3d && activa && !o.decision && alConsultar && o.respuestas.length<2 && <div className="space-y-1 text-meta">
-        <button type="button" className="font-medium text-acento hover:underline" disabled={consultando} onClick={consultar}>
+      {o.categoria3d && activa && !o.decision && alConsultar && <div className="space-y-1 text-meta">
+        <button type="button" className="block font-medium text-acento hover:underline" disabled={consultando} onClick={()=>consultar(true)}>Revisar CAD y recalcular</button>
+        {o.respuestas.length<2 && <button type="button" className="font-medium text-acento hover:underline" disabled={consultando} onClick={()=>consultar()}>
           {consultando?"Consultando…":"Consultar a arquitectura y sanitaria"}
-        </button>
-        <p>Usa el presupuesto de agentes. El coordinador decide.</p>
+        </button>}
+        <p>La revisión CAD se hace sin consumir tokens. Solo la consulta a especialistas usa el presupuesto de agentes.</p>
         {aviso && <p role="status">{aviso}</p>}
       </div>}
       {respuestas.length > 0 && (
