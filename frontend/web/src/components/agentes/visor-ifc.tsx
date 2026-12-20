@@ -78,6 +78,13 @@ interface Props {
   plano?: string;
   /** Alto del visor: fijo en una tarjeta, o "h-full" dentro de la escena. */
   alto?: string;
+  /**
+   * Todas las observaciones de la revisión (sin filtro): así cada una tiene su pin aunque la
+   * escena se arme con un filtro puesto. Sin esto, solo las de `observaciones`.
+   */
+  todas?: Observacion[];
+  /** Avisa qué observaciones quedaron con pin en el modelo (las demás no tienen dónde ir en 3D). */
+  alPines?: (ids: ReadonlySet<string>) => void;
 }
 
 interface Escena {
@@ -146,7 +153,7 @@ function CuerpoFicha({ texto }: { texto: string }) {
   );
 }
 
-export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, alto = "h-140" }: Props) {
+export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, alto = "h-140", todas, alPines }: Props) {
   const caja = useRef<HTMLDivElement>(null);
   const escena = useRef<Escena | null>(null);
   const elegir = useRef(onSeleccion);
@@ -157,6 +164,12 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
   const [pisos, setPisos] = useState<string[]>([]);
   const [piso, setPiso] = useState<string | null>(null);
   const [lista, setLista] = useState(false);
+  // Qué observaciones tienen pin en el modelo (null: el modelo todavía no se arma).
+  const [conPin, setConPin] = useState<ReadonlySet<string> | null>(null);
+  const avisarPines = useRef(alPines);
+  useEffect(() => {
+    avisarPines.current = alPines;
+  }, [alPines]);
   const panelLista = useRef<HTMLUListElement>(null);
   // Al abrir la lista, el foco entra en ella (en la elegida, si hay): se recorre con Tab y se cierra con Esc.
   useEffect(() => {
@@ -187,13 +200,13 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
   const severidades = useRef(new Map<string, string>());
   const obsRef = useRef(new Map<string, Observacion>());
   useEffect(() => {
-    for (const o of observaciones) {
+    for (const o of [...(todas ?? []), ...observaciones]) {
       roles.current.set(o.id, o.rol);
       obsRef.current.set(o.id, o);
       titulos.current.set(o.id, o.titulo);
       severidades.current.set(o.id, o.severidad);
     }
-  }, [observaciones]);
+  }, [observaciones, todas]);
 
   useEffect(() => {
     const el = caja.current!;
@@ -368,6 +381,9 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
         else if (o.ubicacion?.x != null && o.ubicacion?.y != null) puntosPin.set(o.id, [o.ubicacion.x, 1.2, -o.ubicacion.y]);
       }
       for (const [x, y, z] of puntosPin.values()) todo.expandByPoint(new THREE.Vector3(x, y, z));
+      const idsPin: ReadonlySet<string> = new Set(puntosPin.keys());
+      setConPin(idsPin);
+      avisarPines.current?.(idsPin);
       if (todo.isEmpty()) todo.setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3(10, 3, 10));
 
       const centro = todo.getCenter(new THREE.Vector3());
@@ -861,7 +877,9 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
                 </div>
                 {elegida.detalle && <div style={linea(2)} className="ficha-linea"><CuerpoFicha key={elegida.id} texto={elegida.detalle} /></div>}
                 <div style={linea(3)} className="ficha-linea grid gap-2 border-t border-borde pt-3">
-                  {elementos.length > 0 ? (
+                  {conPin && !conPin.has(elegida.id) ? (
+                    <p className="text-meta text-texto-2"><span className="text-texto">Sin ubicación en el modelo 3D.</span> No trae un punto que se pueda marcar en la maqueta: se revisa en el plano 2D o en su recinto.</p>
+                  ) : elementos.length > 0 ? (
                     <div className="grid gap-0.5">
                       <p className="rotulo">Elementos en el punto</p>
                       {elementos.map((e, i) => (

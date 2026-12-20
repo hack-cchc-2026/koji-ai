@@ -4,9 +4,10 @@ import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { type KeyboardEvent as EventoTecla, type MouseEvent as EventoRaton, type PointerEvent as EventoPuntero, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
+import { Fragment, type KeyboardEvent as EventoTecla, type MouseEvent as EventoRaton, type PointerEvent as EventoPuntero, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
-import { detenerRevision, enCurso, NOMBRE, ROLES, urlIfc } from "@/api/agentes";
+import { detenerRevision, enCurso, ROLES, urlIfc } from "@/api/agentes";
 import type { Autor, Revision, Rol } from "@/api/agentes-tipos";
 import type { Documento, PlanoExtraccion } from "@/api/archivos-tipos";
 import { useContextos, useRevision } from "@/hooks/use-agentes";
@@ -27,8 +28,9 @@ import { VistaV2 } from "./correccion";
 import { HojaDecision } from "./decision";
 import { Conclusion, InformeDetalle } from "./informe";
 import { ChipsLectura, TextoLectura } from "./lectura";
-import { BarraFiltros, filtrando, filtrarObservaciones, type FiltroObs, SIN_FILTRO, TarjetaObservacion } from "./observaciones";
-import { capasDeRol } from "./disciplinas";
+import { BarraFiltros, chipFiltro, filtrando, filtrarObservaciones, type FiltroObs, SIN_FILTRO, TarjetaObservacion } from "./observaciones";
+import { capasDeRol, NOMBRE_ESPECIALIDAD } from "./disciplinas";
+import { IconoEspecialidad } from "./icono-especialidad";
 import { conObs, leerEnlace } from "./enlace-revision";
 import { activos, armarLinea, hastaAhora, llegada, ORDEN_GRAVEDAD, ubicarObs } from "./reproduccion";
 
@@ -134,6 +136,32 @@ export function VistaRevision({ pid, rid }: { pid: string; rid: string }) {
 
 const nada = () => () => {};
 
+/**
+ * Marca, en la tarjeta de una observación, si tiene pin en el modelo 3D (un cubo pequeño) o, al
+ * elegirla, que no tiene ubicación en el modelo. Se dibuja junto a su ID, dentro de la tarjeta.
+ */
+function MarcaModelo({ id, conPin, activa }: { id: string; conPin: boolean; activa: boolean }) {
+  const destino = useSyncExternalStore(
+    nada,
+    () => document.getElementById(`obs-${id}`)?.querySelector<HTMLElement>(":scope > button > span > span:first-child") ?? null,
+    () => null,
+  );
+  if (!destino || (!conPin && !activa)) return null;
+  return createPortal(
+    conPin ? (
+      <span className="inline-flex items-center text-texto-2" title="Tiene pin en el modelo 3D">
+        <svg viewBox="0 0 12 12" className="size-3" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" aria-hidden>
+          <path d="M6 1.25 10.5 3.6v4.8L6 10.75 1.5 8.4V3.6zM1.5 3.6 6 6l4.5-2.4M6 6v4.75" />
+        </svg>
+        <span className="sr-only">, con pin en el modelo 3D</span>
+      </span>
+    ) : (
+      <span className="text-meta text-texto-3">· sin ubicación en el modelo 3D</span>
+    ),
+    destino,
+  );
+}
+
 function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: {
   pid: string; rid: string; rev: Revision; ex: PlanoExtraccion | undefined; ejemplo: boolean;
   proyecto: { nombre: string; documentos: Documento[] } | undefined; alDetener: () => void; alDecidir: (r: Revision) => void;
@@ -154,7 +182,9 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
   const router = useRouter();
   const ruta = usePathname();
   const [enlace] = useState(() => leerEnlace(params, { ids: rev.observaciones.map((o) => o.id), con3d, conPlano: !!ex }));
-  const [grande, setGrande] = useState<"plano" | "modelo" | "mesa">(enlace.vista ?? (con3d && MODELO_3D_PRINCIPAL ? "modelo" : "plano"));
+  // Qué va en grande: el plano (con la mesa flotante encima) o el modelo 3D. La mesa ya no tiene
+  // vista propia: un enlace antiguo con ?vista=mesa abre el plano.
+  const [grande, setGrande] = useState<"plano" | "modelo">(enlace.vista === "modelo" ? "modelo" : enlace.vista ? "plano" : con3d && MODELO_3D_PRINCIPAL ? "modelo" : "plano");
   // Con el plano en grande, la mesa chica se puede plegar a su barra para despejar el plano.
   // Parte plegada para no tapar el plano; se abre sola al reproducir.
   const [mesaPlegada, setMesaPlegada] = useState(true);
@@ -261,7 +291,24 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
   const conPlano = !!ex;
   // La reproducción ocurre sobre el plano y la mesa: si se estaba viendo el 3D, se vuelve a ellos.
   const salirDelModelo = () => {
-    if (grande === "modelo") setGrande(conPlano ? "plano" : "mesa");
+    if (grande === "modelo") setGrande("plano");
+  };
+  // ---- 3D: qué observaciones tienen pin en el modelo (las demás no tienen dónde ir) ----
+  const en3d = con3d && grande === "modelo";
+  const [pines3d, setPines3d] = useState<ReadonlySet<string> | null>(null);
+  /** Elegir en la lista: con el 3D a la vista y pin en el modelo, la página deja el visor a la vista. */
+  const elegirDesdeLista = (id: string | null) => {
+    setElegida(id);
+    if (!id || !en3d || !pines3d?.has(id)) return;
+    requestAnimationFrame(() => {
+      // El visor con su reproductor (la columna entera), no solo el visor.
+      const b = escena.current?.parentElement?.getBoundingClientRect();
+      if (!b) return;
+      // Bajo la barra de navegación; si el visor es más alto que la ventana, que se vea su parte de arriba.
+      const arriba = 72;
+      const dy = b.top < arriba ? b.top - arriba : b.bottom > window.innerHeight ? Math.min(b.bottom - window.innerHeight + 16, b.top - arriba) : 0;
+      if (Math.abs(dy) > 1) window.scrollBy({ top: dy, behavior: movimientoReducido() ? "auto" : "smooth" });
+    });
   };
   const reproducir = () => {
     setMesaPlegada(false);
@@ -522,19 +569,22 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
             desmonta): la reproducción, la mesa y el encuadre siguen donde estaban al volver. */}
         <div className={cx("space-y-3", vista === "tabla" && "hidden")}>
       <div className="grid border border-borde bg-superficie lg:h-[max(520px,calc(100vh-300px))] lg:grid-cols-[minmax(0,1fr)_360px]">
+        {/* La escena y, pegado bajo ella, el reproductor: se ven juntos. Si el panel es más alto que la
+            ventana, el reproductor queda fijo al borde inferior mientras la escena está a la vista. */}
+        <div className="flex min-h-0 min-w-0 flex-col">
         {/* isolate: lo que flota sobre la escena nunca pasa por encima de la barra de navegación */}
-        <div ref={escena} className="lienzo relative isolate min-h-120 overflow-hidden data-marcado:outline-2 data-marcado:-outline-offset-2 data-marcado:outline-acento">
+        <div ref={escena} className="lienzo relative isolate min-h-120 flex-1 overflow-hidden data-marcado:outline-2 data-marcado:-outline-offset-2 data-marcado:outline-acento lg:min-h-0">
           {con3d && grande === "modelo" && (
             <div className="absolute inset-0">
               <VisorIfc key={enlaceIfc} url={enlaceIfc} plano={rev.plano} alto="h-full"
                 observaciones={filtro && filtro !== "orquestador" ? rev.observaciones.filter((o) => o.rol === filtro) : rev.observaciones}
+                todas={rev.observaciones} alPines={setPines3d}
                 seleccion={elegida} onSeleccion={setElegida} />
             </div>
           )}
-          {/* El plano: grande, o chico abajo a la derecha cuando la mesa está en grande */}
+          {/* El plano, en grande (con el 3D a la vista, solo se esconde: no pierde el encuadre) */}
           {conPlano && (
-            <motion.div layout transition={transicion}
-              className={cx("absolute", grande === "plano" ? "inset-0" : grande === "modelo" ? "hidden" : "bottom-3 right-3 z-20 h-52 w-80 border border-borde-fuerte")}>
+            <div className={cx("absolute inset-0", grande === "modelo" && "hidden")}>
               <LienzoCad
                 entidades={ex.entidades}
                 capas={ex.capas.map((c) => ({ nombre: c.nombre, color: colorAci(c.color), entidades: c.entidades }))}
@@ -544,21 +594,20 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
                 titulo="Plano · gris base · en color, las capas de quien trabaja"
                 capasAbiertas={false}
                 alto="h-full border-0"
-                compacto={grande === "mesa"}
                 mapaAbierto={false}
                 capa={capa}
-                reserva={grande === "plano" ? RESERVA_MESA : undefined}
+                reserva={RESERVA_MESA}
                 resaltes={resaltes}
               />
-            </motion.div>
+            </div>
           )}
-          {/* La mesa: chica abajo a la izquierda, o en grande. Flotante va sobre todo lo del lienzo
+          {/* La mesa: chica y flotante sobre el plano (sin plano, ocupa la escena). Flotante va sobre todo lo del lienzo
               (selector de vista y "Reproducir la revisión"): lo que la persona movió nunca queda tapado.
               Solo la tarjeta de contexto, que se abre desde la mesa, va por encima. */}
           <motion.div ref={mesaRef} layout={!arrastre} transition={transicion}
             data-sobre-lienzo={flotante || undefined}
             style={cajaMesa ? { left: cajaMesa.x, top: cajaMesa.y } : undefined}
-            className={cx("absolute flex flex-col border-borde-fuerte bg-lienzo", flotante ? "z-40" : "z-10", grande === "modelo" ? "hidden" : !conPlano ? "inset-0 border-0 p-6" : grande === "mesa" ? "inset-0 border-0 px-6 pt-6 pb-58" : cx("border transition-opacity duration-(--dur-corto) motion-reduce:transition-none", mesaPlegada ? "w-max max-w-[min(28rem,calc(100%-1rem))]" : "h-64 w-76", !cajaMesa && "bottom-11 left-12", bajoMesa.activo && !arrastre && "opacity-35 hover:opacity-100"))}>
+            className={cx("absolute flex flex-col border-borde-fuerte bg-lienzo", flotante ? "z-40" : "z-10", grande === "modelo" ? "hidden" : !conPlano ? "inset-0 border-0 p-6" : cx("border transition-opacity duration-(--dur-corto) motion-reduce:transition-none", mesaPlegada ? "w-max max-w-[min(28rem,calc(100%-1rem))]" : "h-64 w-76", !cajaMesa && "bottom-11 left-12", bajoMesa.activo && !arrastre && "opacity-35 hover:opacity-100"))}>
             {flotante && (
               <div className={cx("flex touch-none select-none items-center whitespace-nowrap", !mesaPlegada && "border-b border-borde", arrastre ? "cursor-grabbing" : "cursor-grab")}
                 onPointerDown={tomarMesa} onPointerMove={moverMesa} onPointerUp={soltarMesa} onPointerCancel={soltarMesa} onClickCapture={clicMesa}>
@@ -577,31 +626,28 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
                   <span className="min-w-0 truncate">{bajoMesa.pines > 0 ? "Mesa" : "Mesa · quién habla con quién"}</span>
                   {bajoMesa.pines > 0 && <span className="shrink-0 normal-case tracking-normal text-aviso">· {bajoMesa.pines} {bajoMesa.pines === 1 ? "pin" : "pines"} debajo</span>}
                 </button>
-                <button type="button" onClick={() => setGrande("mesa")} title="Ver la mesa en grande" aria-label="Ver la mesa en grande"
-                  className="grid size-7 place-items-center text-texto-3 hover:text-texto">
-                  <svg viewBox="0 0 12 12" className="size-3" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden><path d="M7 1.5h3.5V5M5 10.5H1.5V7M10.5 1.5 7 5M1.5 10.5 5 7" /></svg>
-                </button>
               </div>
             )}
-            <div className={cx("min-h-0 flex-1", (grande === "mesa" || !conPlano) && "mx-auto w-full max-w-3xl", flotante && mesaPlegada && "hidden")}>
+            <div className={cx("min-h-0 flex-1", !conPlano && "mx-auto w-full max-w-3xl", flotante && mesaPlegada && "hidden")}>
               <Mesa rev={rev} linea={linea} t={r.t} pulso={r.pulso} filtro={filtro} alFiltrar={setFiltro}
                 alContexto={(rol, x, y) => {
-                  const b = escena.current?.getBoundingClientRect();
+                  // El visor con su reproductor (la columna entera), no solo el visor.
+      const b = escena.current?.parentElement?.getBoundingClientRect();
                   if (b) setCtx({ rol, x: Math.min(b.width - 330, Math.max(8, x - b.left + 10)), y: Math.min(b.height - 330, Math.max(8, y - b.top - 10)) });
                 }} />
             </div>
           </motion.div>
           {!conPlano && grande === "plano" && !con3d && <p className="absolute bottom-3 left-3 z-20 text-meta text-texto-3">Cargando el plano…</p>}
-          {/* Qué va en grande: el plano (como en CAD) o la mesa de agentes */}
-          <div className="absolute right-3 top-3 z-30 flex border border-borde-fuerte bg-lienzo" role="group" aria-label="Qué ver en grande" data-sobre-lienzo>
-            {((con3d ? (MODELO_3D_PRINCIPAL ? ["modelo", "plano", "mesa"] : ["plano", "mesa", "modelo"]) : ["plano", "mesa"]) as ("plano" | "modelo" | "mesa")[]).map((v) => (
+          {/* Qué va en grande: el plano (como en CAD) o, si hay, el modelo 3D */}
+          {con3d && <div className="absolute right-3 top-3 z-30 flex border border-borde-fuerte bg-lienzo" role="group" aria-label="Qué ver en grande" data-sobre-lienzo>
+            {((MODELO_3D_PRINCIPAL ? ["modelo", "plano"] : ["plano", "modelo"]) as ("plano" | "modelo")[]).map((v) => (
               <button key={v} type="button" aria-pressed={grande === v} onClick={() => setGrande(v)} disabled={v === "plano" && !conPlano}
                 title={v === "plano" && !conPlano ? "El plano de esta revisión no está disponible" : undefined}
                 className={cx("rotulo px-3 py-1.5 disabled:opacity-40", grande === v ? "bg-acento-fondo text-acento" : "hover:text-texto")}>
-                {v === "modelo" ? <>Modelo 3D{!MODELO_3D_PRINCIPAL && <span className="text-texto-3"> · beta</span>}</> : v === "plano" ? "Plano 2D" : "Mesa de especialistas"}
+                {v === "modelo" ? <>Modelo 3D{!MODELO_3D_PRINCIPAL && <span className="text-texto-3"> · beta</span>}</> : "Plano 2D"}
               </button>
             ))}
-          </div>
+          </div>}
           {/* Llamado claro a reproducir cuando la escena está quieta al final */}
           {!r.jugando && r.t >= linea.dur - 0.01 && !vivo && grande !== "modelo" && (
             <button type="button" onClick={() => { r.ir(0); reproducir(); }} data-sobre-lienzo
@@ -619,6 +665,10 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
                 ctx={contextos?.find((c) => c.rol === ctx.rol)?.contexto} alCerrar={() => setCtx(null)} />
             )}
           </AnimatePresence>
+        </div>
+        <div className="sticky bottom-0 z-10" title="Tiempo comprimido: avanza de mensaje en mensaje, en el orden real, y la revisión completa dura entre 60 y 90 s a 1×. Espacio reproduce o pausa · flechas avanzan de mensaje en mensaje · Fin va al final · clic en un mensaje para ir a ese momento.">
+          <LineaTiempo className="border-x-0 border-b-0 border-borde-fuerte" linea={linea} r={{ ...r, jugar: reproducir }} vivo={vivo} en3d={grande === "modelo"} />
+        </div>
         </div>
 
         <aside ref={lateral} className="flex min-h-0 flex-col border-t border-borde data-marcado:outline-2 data-marcado:-outline-offset-2 data-marcado:outline-acento lg:border-l lg:border-t-0" aria-label="Registro y observaciones">
@@ -646,10 +696,15 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
           {pestana === "observaciones" && lectura ? (
             <TextoLectura rid={rid} rol={lectura} alCerrar={cerrarLectura} />
           ) : (<>
+          {/* La especialidad es un solo filtro para el registro, la lista y la mesa: se ve y se quita desde cualquier pestaña. */}
           {pestana === "hilo" && filtro && (
-            <div className="flex items-center justify-between border-b border-borde px-4 py-3 text-meta text-texto-2">
-              <span className="flex items-center gap-2"><span className="size-2" style={{ background: TINTA[filtro] }} aria-hidden />Solo {NOMBRE[filtro]}</span>
-              <button type="button" className="text-acento hover:underline" onClick={() => setFiltro(null)}>Ver todos</button>
+            <div className="flex items-center gap-2 border-b border-borde px-4 py-2.5 text-meta text-texto-2" role="status">
+              <span>Filtrado por:</span>
+              <button type="button" className={chipFiltro(true)} onClick={() => setFiltro(null)} aria-label={`Quitar el filtro: ${NOMBRE_ESPECIALIDAD[filtro]}`} title="Quitar el filtro (también se quita en Observaciones)">
+                <IconoEspecialidad esp={filtro} />
+                {NOMBRE_ESPECIALIDAD[filtro]}
+                <svg viewBox="0 0 10 10" className="size-2" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden><path d="m2 2 6 6M8 2 2 8" /></svg>
+              </button>
             </div>
           )}
           <div className="min-h-0 flex-1 overflow-auto">
@@ -665,19 +720,19 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
             ) : (
               <ul>
                 {visibles.map((o) => (
-                  <TarjetaObservacion key={o.id} rev={rev} o={o} activa={elegida === o.id} t={r.t} linea={linea} alElegir={() => setElegida(elegida === o.id ? null : o.id)}
-                    pid={pid} alConsultar={alDecidir} alDecidir={(desde) => abrirDecision(o.id, desde)} plano={nombrePlano} alIr={irAlMomento}
-                    ubicada={ex ? ubicarObs(o, ex) : undefined} />
+                  <Fragment key={o.id}>
+                    <TarjetaObservacion rev={rev} o={o} activa={elegida === o.id} t={r.t} linea={linea} alElegir={() => elegirDesdeLista(elegida === o.id ? null : o.id)}
+                      pid={pid} alConsultar={alDecidir} alDecidir={(desde) => abrirDecision(o.id, desde)} plano={nombrePlano} alIr={irAlMomento}
+                      // Con el 3D a la vista, lo que importa es si tiene pin en el modelo (lo marca MarcaModelo), no en el plano.
+                      ubicada={ex && !en3d ? ubicarObs(o, ex) : undefined} />
+                    {en3d && pines3d && <MarcaModelo id={o.id} conPin={pines3d.has(o.id)} activa={elegida === o.id} />}
+                  </Fragment>
                 ))}
               </ul>
             )}
           </div>
           </>)}
         </aside>
-      </div>
-
-      <div title="Tiempo comprimido: avanza de mensaje en mensaje, en el orden real, y la revisión completa dura entre 60 y 90 s a 1×. Espacio reproduce o pausa · flechas avanzan de mensaje en mensaje · Fin va al final · clic en un mensaje para ir a ese momento.">
-        <LineaTiempo linea={linea} r={{ ...r, jugar: reproducir }} vivo={vivo} en3d={grande === "modelo"} />
       </div>
         </div>
 
