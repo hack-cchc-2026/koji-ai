@@ -314,11 +314,14 @@ deploy, porque el Worker tiene que existir).
 
 | Worker | URL |
 |---|---|
-| `koji-ai-web` | https://muzubi.win |
+| `koji-ai-web` | https://muzubi.win (login con Google) |
 | `koji-ai-api` | sin URL pública; se accede por `/api/*` en la URL de la web |
 | `koji-ai-files` | sin URL pública; se accede por `/api/archivos/*` en la URL de la web |
 | `koji-ai-agentes` | sin URL pública; se accede por `/api/agentes/*` en la URL de la web y desde el MCP |
-| `koji-ai-mcp` | https://mcp.muzubi.win/mcp (sin autenticación por ahora) |
+| `koji-ai-mcp` | https://mcp.muzubi.win/mcp (OAuth con Google, las mismas cuentas de la web) |
+
+Todo pide iniciar sesión: la web y el MCP usan las mismas cuentas de Google, habilitadas en
+`/admin`.
 
 El MCP y sus tools: [backend/mcp/README.md](backend/mcp/README.md).
 
