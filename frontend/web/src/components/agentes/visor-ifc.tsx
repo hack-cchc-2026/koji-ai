@@ -8,7 +8,7 @@ import { IfcAPI } from "web-ifc";
 
 import type { Observacion, Rol } from "@/api/agentes-tipos";
 import { errorDeRespuesta } from "@/api/client";
-import { cx, MensajeError } from "@/components/ui";
+import { MensajeError } from "@/components/ui";
 import { leerModelo } from "@/lib/ifc";
 
 /**
@@ -19,12 +19,16 @@ import { leerModelo } from "@/lib/ifc";
  * Se carga con next/dynamic (sin SSR): three y web-ifc no entran al resto de la app.
  */
 
-type Estado = { fase: "cargando" } | { fase: "error"; error: Error } | { fase: "listo"; recintos: number; muros: number; trazos: number };
+type Estado = { fase: "cargando" } | { fase: "error"; error: Error } | { fase: "listo"; recintos: number; muros: number; trazos: number; tuberias: number };
 
 /** Grupos de la leyenda: cada uno se puede ocultar, como los filtros de Navisworks. */
-type Grupo = "muros" | "recintos" | "estructura" | "sanitario" | "electrico" | "arquitectura" | "otros";
+type Grupo = "muros" | "vigas" | "aguaFria" | "aguaCaliente" | "alcantarillado" | "recintos" | "estructura" | "sanitario" | "electrico" | "arquitectura" | "otros";
 const GRUPOS: { id: Grupo; nombre: string; token: string }[] = [
-  { id: "muros", nombre: "Muros estructurales", token: "borde-fuerte" },
+  { id: "muros", nombre: "Muros", token: "borde-fuerte" },
+  { id: "vigas", nombre: "Vigas", token: "texto-2" },
+  { id: "aguaFria", nombre: "Agua fría", token: "agente-sanitario" },
+  { id: "aguaCaliente", nombre: "Agua caliente", token: "agente-gas" },
+  { id: "alcantarillado", nombre: "Alcantarillado", token: "agente-arquitecto" },
   { id: "recintos", nombre: "Recintos (piso)", token: "borde" },
   { id: "sanitario", nombre: "Sanitario · cañerías", token: "agente-sanitario" },
   { id: "electrico", nombre: "Eléctrico · circuitos", token: "agente-electrico" },
@@ -33,7 +37,14 @@ const GRUPOS: { id: Grupo; nombre: string; token: string }[] = [
   { id: "otros", nombre: "Otros trazos", token: "texto-2" },
 ];
 /** A qué disciplina pertenece una capa CAD (prefijos chilenos S-, EL-, E-, A- y nombres comunes). */
-function grupoDeCapa(capa: string): Exclude<Grupo, "muros" | "recintos"> {
+/** Red de un tramo de tubería del modelo 3D, por su capa CAD. */
+function redDeCapa(capa: string): "aguaFria" | "aguaCaliente" | "alcantarillado" {
+  const c = capa.toLowerCase();
+  if (/caliente|hot|\bacs?\b|s-ap-cal/.test(c)) return "aguaCaliente";
+  if (/alcantar|desag|sewer|dren|^s-alc/.test(c)) return "alcantarillado";
+  return "aguaFria";
+}
+function grupoDeCapa(capa: string): "estructura" | "sanitario" | "electrico" | "arquitectura" | "otros" {
   const c = capa.toLowerCase();
   if (/^s-|alcantar|agua|sanit|tuber|cañer|caner|desag/.test(c)) return "sanitario";
   if (/^el-|electr|circ|alumb|enchuf|lumin|tabler/.test(c)) return "electrico";
@@ -42,13 +53,16 @@ function grupoDeCapa(capa: string): Exclude<Grupo, "muros" | "recintos"> {
   return "otros";
 }
 const NOMBRE_GRUPO: Record<string, string> = {
+  aguaFria: "Tubería de agua fría", aguaCaliente: "Tubería de agua caliente", alcantarillado: "Tubería de alcantarillado",
   sanitario: "Cañería sanitaria", electrico: "Circuito eléctrico", estructura: "Elemento de estructura",
   arquitectura: "Trazo de arquitectura", otros: "Trazo CAD",
 };
-const SEVERIDAD: Record<string, string> = { alta: "Grave", media: "Media", baja: "Leve" };
+const SEVERIDAD: Record<string, string> = { alta: "Alta", media: "Media", baja: "Baja" };
+/** Color del pin por gravedad: lo grave se reconoce sin hacer clic. */
+const TOKEN_SEVERIDAD: Record<string, string> = { alta: "peligro", media: "aviso", baja: "texto-2" };
 
 /** Lo que se encontró en el punto de la interferencia elegida. */
-interface Hallazgo { id: string; muros: number; capas: string[]; recinto: string | null; x: number; y: number; z: number }
+interface Hallazgo { id: string; muros: string[]; capas: { capa: string; grupo: string }[]; porGuid: boolean; x: number; y: number; z: number }
 
 interface Props {
   url: string;
@@ -56,10 +70,10 @@ interface Props {
   observaciones: Observacion[];
   seleccion: string | null;
   onSeleccion: (id: string | null) => void;
-  /** Alto del visor; por defecto h-140. */
-  className?: string;
   /** Nombre del plano del que sale el modelo, para decir de dónde emerge el 3D. */
   plano?: string;
+  /** Alto del visor: fijo en una tarjeta, o "h-full" dentro de la escena. */
+  alto?: string;
 }
 
 interface Escena {
@@ -67,9 +81,13 @@ interface Escena {
   mostrar: (visibles: Set<string>, seleccion: string | null) => void;
   /** Muestra u oculta un grupo de la leyenda. */
   grupo: (g: Grupo, visible: boolean) => void;
+  /** Vuelve la cámara a la vista inicial del modelo. */
+  general: () => void;
+  /** Muestra solo un piso (null = todos). */
+  piso: (nombre: string | null) => void;
 }
 
-export function VisorIfc({ url, observaciones, seleccion, onSeleccion, className = "h-140", plano }: Props) {
+export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, alto = "h-140" }: Props) {
   const caja = useRef<HTMLDivElement>(null);
   const escena = useRef<Escena | null>(null);
   const elegir = useRef(onSeleccion);
@@ -77,6 +95,8 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, className
   const [conteo, setConteo] = useState<Partial<Record<Grupo, number>>>({});
   const [ocultos, setOcultos] = useState<Set<Grupo>>(new Set());
   const [hallazgo, setHallazgo] = useState<Hallazgo | null>(null);
+  const [pisos, setPisos] = useState<string[]>([]);
+  const [piso, setPiso] = useState<string | null>(null);
   const obsPorId = new Map(observaciones.map((o) => [o.id, o]));
   const elegida = seleccion ? obsPorId.get(seleccion) : undefined;
 
@@ -88,9 +108,11 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, className
   const roles = useRef(new Map<string, Rol>());
   const titulos = useRef(new Map<string, string>());
   const severidades = useRef(new Map<string, string>());
+  const obsRef = useRef(new Map<string, Observacion>());
   useEffect(() => {
     for (const o of observaciones) {
       roles.current.set(o.id, o.rol);
+      obsRef.current.set(o.id, o);
       titulos.current.set(o.id, o.titulo);
       severidades.current.set(o.id, o.severidad);
     }
@@ -118,9 +140,8 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, className
       // Al elegir una observación, el resto pasa a fantasma y su recinto queda destacado.
       const cara = new THREE.MeshLambertMaterial({ color: color("borde"), transparent: true, opacity: 0.95, side: THREE.DoubleSide });
       const arista = new THREE.LineBasicMaterial({ color: color("texto-2"), transparent: true, opacity: 0.6 });
-      const caraElegida = new THREE.MeshLambertMaterial({ color: color("acento"), transparent: true, opacity: 0.9, side: THREE.DoubleSide });
       const recintos: THREE.Mesh[] = [];
-      const objetos: Record<Grupo, THREE.Object3D[]> = { muros: [], recintos: [], estructura: [], sanitario: [], electrico: [], arquitectura: [], otros: [] };
+      const objetos: Record<Grupo, THREE.Object3D[]> = { muros: [], vigas: [], aguaFria: [], aguaCaliente: [], alcantarillado: [], recintos: [], estructura: [], sanitario: [], electrico: [], arquitectura: [], otros: [] };
       for (const rec of modelo.recintos) {
         const g = new THREE.BufferGeometry();
         g.setAttribute("position", new THREE.BufferAttribute(rec.posiciones, 3));
@@ -139,6 +160,10 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, className
 
       // Muros de estructura: el volumen sólido de la maqueta.
       const muros: THREE.Mesh[] = [];
+      // Índice GlobalId → malla: una interferencia puede nombrar exactamente sus dos elementos.
+      const porGuid = new Map<string, { malla: THREE.Mesh; clase: "muro" | "viga" | "tuberia"; capa: string; grupo: Grupo; eje?: { a: THREE.Vector3; b: THREE.Vector3 } }>();
+      const porPiso = new Map<string, THREE.Object3D[]>();
+      const enPiso = (piso: string, ...o: THREE.Object3D[]) => { if (piso) porPiso.set(piso, [...(porPiso.get(piso) ?? []), ...o]); };
       const muro = new THREE.MeshLambertMaterial({ color: color("borde-fuerte"), transparent: true, opacity: 1 });
       const aristaMuro = new THREE.LineBasicMaterial({ color: color("texto"), transparent: true, opacity: 0.85 });
       for (const mu of modelo.muros) {
@@ -149,18 +174,69 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, className
         g.computeVertexNormals();
         const mm = new THREE.Mesh(g, muro);
         const am = new THREE.LineSegments(new THREE.EdgesGeometry(g), aristaMuro);
+        mm.userData.capa = mu.capa;
         muros.push(mm);
         objetos.muros.push(mm, am);
+        enPiso(mu.piso, mm, am);
         scene.add(mm, am);
         g.computeBoundingBox();
         todo.union(g.boundingBox!);
+        if (mu.guid) porGuid.set(mu.guid, { malla: mm, clase: "muro", capa: mu.capa, grupo: "muros" });
+      }
+      // Vigas como sólidos; tuberías como sólido más su eje, que es lo que se ve a escala de edificio
+      // (un tubo de 25 mm desaparece) y lo que se usa para encontrar cruces.
+      const ejes: { a: THREE.Vector3; b: THREE.Vector3; grupo: Grupo; capa: string; piso: string }[] = [];
+      const ejesPorGrupo = new Map<Grupo, number[]>();
+      const malla = (pz: (typeof modelo.vigas)[number]) => {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute("position", new THREE.BufferAttribute(pz.posiciones, 3));
+        g.setIndex(new THREE.BufferAttribute(pz.indices, 1));
+        g.applyMatrix4(new THREE.Matrix4().fromArray(pz.matriz));
+        g.computeVertexNormals();
+        g.computeBoundingBox();
+        todo.union(g.boundingBox!);
+        return g;
+      };
+      const viga = new THREE.MeshLambertMaterial({ color: color("texto-2"), transparent: true });
+      for (const v of modelo.vigas) {
+        const mv = new THREE.Mesh(malla(v), viga);
+        muros.push(mv);
+        mv.userData.capa = v.capa;
+        objetos.vigas.push(mv);
+        enPiso(v.piso, mv);
+        scene.add(mv);
+        if (v.guid) porGuid.set(v.guid, { malla: mv, clase: "viga", capa: v.capa, grupo: "vigas" });
+      }
+      const materialRed = new Map<Grupo, THREE.MeshLambertMaterial>();
+      for (const t of modelo.tuberias) {
+        const red = redDeCapa(t.capa);
+        const mat = materialRed.get(red) ?? materialRed.set(red, new THREE.MeshLambertMaterial({ color: color(GRUPOS.find((x) => x.id === red)!.token), transparent: true })).get(red)!;
+        const g = malla(t);
+        const mt = new THREE.Mesh(g, mat);
+        const b = g.boundingBox!;
+        const c = b.getCenter(new THREE.Vector3());
+        const s = b.getSize(new THREE.Vector3());
+        const a = c.clone(), z = c.clone();
+        if (s.x >= s.z && s.x >= s.y) { a.x = b.min.x; z.x = b.max.x; } else if (s.z >= s.y) { a.z = b.min.z; z.z = b.max.z; } else { a.y = b.min.y; z.y = b.max.y; }
+        ejes.push({ a, b: z, grupo: red, capa: t.capa, piso: t.piso });
+        const lista = ejesPorGrupo.get(red) ?? [];
+        lista.push(a.x, a.y, a.z, z.x, z.y, z.z);
+        ejesPorGrupo.set(red, lista);
+        objetos[red].push(mt);
+        enPiso(t.piso, mt);
+        scene.add(mt);
+        if (t.guid) porGuid.set(t.guid, { malla: mt, clase: "tuberia", capa: t.capa, grupo: red, eje: { a, b: z } });
       }
 
       // Un buffer por disciplina evita miles de llamadas de dibujo.
       const lineas = new Map<Grupo, number[]>();
       const materialesTrazo: THREE.LineBasicMaterial[] = [];
       const segmentos: { a: THREE.Vector3; b: THREE.Vector3; grupo: Grupo; capa: string }[] = [];
-      const cuenta: Partial<Record<Grupo, number>> = { muros: modelo.muros.length, recintos: modelo.recintos.length };
+      const cuenta: Partial<Record<Grupo, number>> = { muros: modelo.muros.length, recintos: modelo.recintos.length, vigas: modelo.vigas.length };
+      for (const e of ejes) {
+        cuenta[e.grupo] = (cuenta[e.grupo] ?? 0) + 1;
+        segmentos.push({ a: e.a, b: e.b, grupo: e.grupo, capa: e.capa });
+      }
       for (const [i, t] of modelo.trazos.entries()) {
         const capa = modelo.capas[i];
         const grupo = grupoDeCapa(capa);
@@ -171,6 +247,18 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, className
           segmentos.push({ a: new THREE.Vector3(...t[j-1]), b: new THREE.Vector3(...t[j]), grupo, capa });
         }
         lineas.set(grupo, p);
+      }
+      // Ejes de tuberías: una línea por tramo, visible a cualquier distancia.
+      for (const [grupo, puntos] of ejesPorGrupo) {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute("position", new THREE.Float32BufferAttribute(puntos, 3));
+        // Encima de la maqueta, como los trazos CAD: las redes van por dentro de los muros.
+        const material = new THREE.LineBasicMaterial({ color: color(GRUPOS.find((x) => x.id === grupo)!.token), transparent: true, depthTest: false });
+        materialesTrazo.push(material);
+        const l = new THREE.LineSegments(g, material);
+        l.renderOrder = 1;
+        objetos[grupo].push(l);
+        scene.add(l);
       }
       for (const [grupo, puntos] of lineas) {
         const token = GRUPOS.find((x) => x.id === grupo)!.token;
@@ -186,7 +274,14 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, className
         g.computeBoundingBox();
         todo.union(g.boundingBox!);
       }
-      for (const [x, y, z] of modelo.pines.values()) todo.expandByPoint(new THREE.Vector3(x, y, z));
+      // Pines: los del IFC de revisión, o el punto que trae la observación (modelo 3D sin anotaciones).
+      const puntosPin = new Map(modelo.pines);
+      for (const o of obsRef.current.values()) {
+        if (puntosPin.has(o.id)) continue;
+        if (o.posicion) puntosPin.set(o.id, [o.posicion[0], o.posicion[2] + 1.2, -o.posicion[1]]);
+        else if (o.ubicacion?.x != null && o.ubicacion?.y != null) puntosPin.set(o.id, [o.ubicacion.x, 1.2, -o.ubicacion.y]);
+      }
+      for (const [x, y, z] of puntosPin.values()) todo.expandByPoint(new THREE.Vector3(x, y, z));
       if (todo.isEmpty()) todo.setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3(10, 3, 10));
 
       const centro = todo.getCenter(new THREE.Vector3());
@@ -210,9 +305,8 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, className
       const pines = new Map<string, THREE.Object3D>();
       const esfera = new THREE.SphereGeometry(d * 0.014, 20, 14);
       const colores = new Map<string, THREE.Color>();
-      for (const [id, [x, y, z]] of modelo.pines) {
-        const rol = roles.current.get(id);
-        const token = rol ? `agente-${rol}` : "texto-2";
+      for (const [id, [x, y, z]] of puntosPin) {
+        const token = TOKEN_SEVERIDAD[severidades.current.get(id) ?? ""] ?? "texto-2";
         const c = colores.get(token) ?? colores.set(token, color(token)).get(token)!;
         const pin = new THREE.Group();
         pin.position.set(x, y, z);
@@ -234,27 +328,48 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, className
       const resaltado = new THREE.Group();
       resaltado.renderOrder = 2;
       scene.add(resaltado);
-      const muroChoque = new THREE.MeshLambertMaterial({ color: color("peligro"), transparent: true, opacity: 0.85, side: THREE.DoubleSide });
-      const radioTubo = Math.max(d * 0.0035, 0.03);
+      // El tubo es opaco y respeta la profundidad: dentro del muro se ve teñido de coral y afuera
+      // en su color, así se lee que lo atraviesa. Radio de 5 cm reales.
+      const radioTubo = 0.05;
+      const coloresGrupo = new Map(GRUPOS.map((g) => [g.id, color(g.token)]));
       const tubo = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Color) => {
         const largo = a.distanceTo(b);
         if (largo < 1e-6) return;
-        const m = new THREE.Mesh(new THREE.CylinderGeometry(radioTubo, radioTubo, largo, 10), new THREE.MeshBasicMaterial({ color: c, depthTest: false, transparent: true }));
+        const m = new THREE.Mesh(new THREE.CylinderGeometry(radioTubo, radioTubo, largo, 16), new THREE.MeshLambertMaterial({ color: c, emissive: c, emissiveIntensity: 0.35 }));
         m.position.copy(a).add(b).multiplyScalar(0.5);
         m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
-        m.renderOrder = 2;
         resaltado.add(m);
       };
+      // Solo el tramo del muro en el choque va en coral (1,5 m): el resto del muro sigue fantasma.
+      const tramoChoque = (malla: THREE.Mesh, punto: THREE.Vector3) => {
+        const b = malla.geometry.boundingBox!;
+        const enX = b.max.x - b.min.x >= b.max.z - b.min.z;
+        const planos = enX
+          ? [new THREE.Plane(new THREE.Vector3(1, 0, 0), -(punto.x - 0.75)), new THREE.Plane(new THREE.Vector3(-1, 0, 0), punto.x + 0.75)]
+          : [new THREE.Plane(new THREE.Vector3(0, 0, 1), -(punto.z - 0.75)), new THREE.Plane(new THREE.Vector3(0, 0, -1), punto.z + 0.75)];
+        const cara = new THREE.Mesh(malla.geometry, new THREE.MeshLambertMaterial({
+          color: color("peligro"), transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide,
+          clippingPlanes: planos, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+        }));
+        const borde = new THREE.LineSegments(new THREE.EdgesGeometry(malla.geometry), new THREE.LineBasicMaterial({ color: color("peligro"), transparent: true, opacity: 0.6, clippingPlanes: planos }));
+        foco.add(cara, borde);
+        return enX;
+      };
+      const foco = new THREE.Group();
+      scene.add(foco);
       const limpiarResaltado = () => {
-        for (const o of [...resaltado.children]) {
-          resaltado.remove(o);
-          (o as THREE.Mesh).geometry.dispose();
-          ((o as THREE.Mesh).material as THREE.Material).dispose();
+        for (const o of [...resaltado.children, ...foco.children]) {
+          o.parent!.remove(o);
+          const m = o as THREE.Mesh;
+          // La cara coral comparte la geometría del muro: esa no se libera.
+          if (!muros.some((mu) => mu.geometry === m.geometry)) m.geometry.dispose();
+          (m.material as THREE.Material).dispose();
         }
       };
 
       const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-      renderer.setPixelRatio(window.devicePixelRatio);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.localClippingEnabled = true;
       el.prepend(renderer.domElement);
       // Etiqueta HTML sobre la observación elegida: el jurado la lee sin mirar el panel.
       const etiquetas = new CSS2DRenderer();
@@ -283,15 +398,21 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, className
       }
       mira.add(anillo, halo);
       mira.traverse((o) => (o.renderOrder = 3));
-      mira.scale.setScalar(d * 0.03);
+      // La mira mide ~0,4 m reales: marca el cruce sin tapar la cañería.
+      mira.scale.setScalar(0.18);
       mira.visible = false;
       scene.add(mira);
       etiqueta.center.set(0, 1);
       etiqueta.visible = false;
       scene.add(etiqueta);
       const camara = new THREE.PerspectiveCamera(40, 1, d / 1000, d * 20);
-      camara.position.copy(centro).add(new THREE.Vector3(0.55, 0.7, 0.85).normalize().multiplyScalar(d * 1.05));
+      camara.position.copy(centro).add(new THREE.Vector3(0.55, 0.7, 0.85).normalize().multiplyScalar(d * 0.8));
+      const inicioCam = camara.position.clone();
       const controles = new OrbitControls(camara, renderer.domElement);
+      // La rueda no atrapa el scroll de la página: el zoom se activa al hacer clic en el modelo.
+      controles.enableZoom = false;
+      renderer.domElement.addEventListener("pointerdown", () => (controles.enableZoom = true));
+      renderer.domElement.addEventListener("pointerleave", () => (controles.enableZoom = false));
       controles.target.copy(centro);
       controles.update();
 
@@ -336,11 +457,12 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, className
       let vuelo = 0;
       let latido = 0;
       let ultimo: string | null = null;
-      const volarA = (destino: THREE.Vector3) => {
+      const cruce = new THREE.Vector3();
+      let encuadre: { eje: boolean | null } = { eje: null };
+      const volarA = (destino: THREE.Vector3, haciaC: THREE.Vector3) => {
         cancelAnimationFrame(vuelo);
         const desdeT = controles.target.clone();
         const desdeC = camara.position.clone();
-        const haciaC = destino.clone().add(new THREE.Vector3(0.6, 0.75, 0.9).setLength(d * 0.62));
         const t0 = performance.now();
         const paso = (t: number) => {
           const k = quieto ? 1 : Math.min((t - t0) / 450, 1);
@@ -355,15 +477,21 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, className
       };
 
       escena.current = {
+        piso(nombre) {
+          for (const [p, os] of porPiso) for (const o of os) o.visible = !nombre || p === nombre;
+          dibujar();
+        },
         grupo(g, visible) {
           for (const o of objetos[g]) o.visible = visible;
           dibujar();
         },
+        general() {
+          volarA(centro.clone(), inicioCam.clone());
+        },
         mostrar(visibles, elegido) {
           for (const [id, pin] of pines) {
-            pin.visible = visibles.has(id);
-            // El elegido achica su esfera: la mira coral lo marca y no tapa el cruce.
-            pin.children[0].scale.setScalar(id === elegido ? 0.45 : 1);
+            // Con una elegida, todos los pines se apagan: la mira coral marca el cruce y nada compite.
+            pin.visible = visibles.has(id) && !elegido;
           }
           const pin = elegido ? pines.get(elegido) : undefined;
           // Fantasma: con una observación elegida, el resto de la maqueta se apaga y su recinto se destaca.
@@ -372,73 +500,121 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, className
           muro.opacity = pin ? 0.3 : 1;
           // Con una interferencia elegida, la red completa baja: se leen sus dos elementos, no todo.
           for (const m of materialesTrazo) m.opacity = pin ? 0.18 : 1;
+          for (const m of [...materialRed.values(), viga]) {
+            m.opacity = pin ? 0.15 : 1;
+            m.depthWrite = !pin;
+          }
           muro.depthWrite = !pin;
           const punto = pin ? new THREE.Vector3(pin.position.x, 0, pin.position.z) : null;
-          for (const m of recintos) {
-            const b = m.geometry.boundingBox!;
-            const dentro = punto && punto.x >= b.min.x && punto.x <= b.max.x && punto.z >= b.min.z && punto.z <= b.max.z;
-            m.material = dentro ? caraElegida : cara;
-          }
+          // Las aristas también bajan: sin selección son la maqueta, con selección serían telaraña.
+          arista.opacity = pin ? 0.12 : 0.6;
+          aristaMuro.opacity = pin ? 0.12 : 0.85;
           // Los elementos en el punto: muros que lo contienen (con 25 cm de holgura) y trazos que pasan
           // a menos de 15 cm. Se dibujan solo 2 m a cada lado para que se lea el cruce, no la red entera.
           limpiarResaltado();
           if (punto && elegido) {
             const cerca = 0.15;
-            let nMuros = 0;
-            for (const m of muros) {
-              const b = m.geometry.boundingBox!;
-              const toca = punto.x >= b.min.x - 0.25 && punto.x <= b.max.x + 0.25 && punto.z >= b.min.z - 0.25 && punto.z <= b.max.z + 0.25;
-              m.material = toca ? muroChoque : muro;
-              if (toca) nMuros++;
-            }
-            const capas = new Set<string>();
+            const murosEn: string[] = [];
+            let ejeX: boolean | null = null;
+            let alto: number | null = null;
+            let mejor = Infinity;
+            const capas = new Map<string, string>();
             const plano = (v: THREE.Vector3) => new THREE.Vector3(v.x, 0, v.z);
-            for (const s of segmentos) {
+            const elegidos = (obsRef.current.get(elegido)?.elementos ?? []).map((e) => porGuid.get(e.guid)).filter((x) => !!x);
+            // Con GUID, se destacan exactamente los elementos que nombra la interferencia.
+            for (const e of elegidos) {
+              if (e.clase === "tuberia" && e.eje) {
+                capas.set(e.capa, e.grupo);
+                const l = new THREE.Line3(plano(e.eje.a), plano(e.eje.b));
+                const t = l.closestPointToPointParameter(punto, true);
+                alto = e.eje.a.y + (e.eje.b.y - e.eje.a.y) * t;
+                const k = Math.min(1.5 / Math.max(e.eje.a.distanceTo(e.eje.b), 1e-6), 1);
+                tubo(e.eje.a.clone().lerp(e.eje.b, Math.max(t - k, 0)), e.eje.a.clone().lerp(e.eje.b, Math.min(t + k, 1)), coloresGrupo.get(e.grupo)!);
+              } else {
+                murosEn.push(e.capa);
+                ejeX ??= tramoChoque(e.malla, punto);
+              }
+            }
+            // Sin GUID, por cercanía: muros y vigas que contienen el punto y tuberías o trazos a 15 cm.
+            if (!elegidos.length) for (const m of muros) {
+              const b = m.geometry.boundingBox!;
+              const toca = m.visible !== false && punto.x >= b.min.x - 0.25 && punto.x <= b.max.x + 0.25 && punto.z >= b.min.z - 0.25 && punto.z <= b.max.z + 0.25;
+              if (toca) {
+                murosEn.push(String(m.userData.capa ?? ""));
+                ejeX ??= tramoChoque(m, punto);
+              }
+            }
+            if (!elegidos.length) for (const s of segmentos) {
               const l = new THREE.Line3(plano(s.a), plano(s.b));
               const q = l.closestPointToPoint(punto, true, new THREE.Vector3());
-              if (q.distanceTo(punto) > cerca) continue;
-              capas.add(s.capa);
-              // Recorta el segmento a 2 m del punto, manteniendo su altura.
+              const dist = q.distanceTo(punto);
+              if (dist > cerca) continue;
+              capas.set(s.capa, s.grupo);
+              // Recorta el segmento a 1,5 m del punto, manteniendo su altura.
               const largo = s.a.distanceTo(s.b);
               const t = l.closestPointToPointParameter(punto, true);
-              const k = Math.min(2 / Math.max(largo, 1e-6), 1);
+              if (dist < mejor) {
+                mejor = dist;
+                alto = s.a.y + (s.b.y - s.a.y) * t;
+              }
+              const k = Math.min(1.5 / Math.max(largo, 1e-6), 1);
               const a = s.a.clone().lerp(s.b, Math.max(t - k, 0));
               const b = s.a.clone().lerp(s.b, Math.min(t + k, 1));
-              tubo(a, b, color(GRUPOS.find((x) => x.id === s.grupo)!.token));
+              tubo(a, b, coloresGrupo.get(s.grupo)!);
             }
-            const h: Hallazgo = { id: elegido, muros: nMuros, capas: [...capas].sort(), recinto: null, x: punto.x, y: -punto.z, z: pin!.position.y };
+            // La mira va en el cruce real (a la altura de la cañería), no en el pin.
+            cruce.set(punto.x, alto ?? pin!.position.y, punto.z);
+            encuadre = { eje: ejeX };
+            const h: Hallazgo = {
+              id: elegido, muros: [...new Set(murosEn)].sort(), porGuid: elegidos.length > 0,
+              capas: [...capas].map(([capa, grupo]) => ({ capa, grupo })).sort((a, b) => a.capa.localeCompare(b.capa)),
+              x: punto.x, y: -punto.z, z: pin!.position.y,
+            };
+            const clave = (x: Hallazgo) => `${x.id}|${x.muros.join()}|${x.capas.map((c) => c.capa).join()}`;
             // Solo actualiza si cambió: el padre puede pasar un arreglo nuevo en cada render.
-            setHallazgo((prev) => prev && prev.id === h.id && prev.muros === h.muros && prev.capas.join() === h.capas.join() ? prev : h);
+            setHallazgo((prev) => (prev && clave(prev) === clave(h) ? prev : h));
           } else {
-            for (const m of muros) m.material = muro;
             setHallazgo(null);
           }
           etiqueta.visible = !!pin;
           mira.visible = !!pin;
           cancelAnimationFrame(latido);
           if (pin) {
-            mira.position.copy(pin.position);
+            mira.position.copy(cruce);
+            // Dos pulsos al elegir y se detiene: llama la atención sin quedar latiendo.
             const t0 = performance.now();
             const latir = (t: number) => {
               const k = ((t - t0) % 1400) / 1400;
-              halo.scale.setScalar(1 + k * 0.9);
-              (halo.material as THREE.MeshBasicMaterial).opacity = 1 - k;
+              const fin = t - t0 > 2800 || quieto;
+              halo.scale.setScalar(fin ? 1 : 1 + k * 0.9);
+              (halo.material as THREE.MeshBasicMaterial).opacity = fin ? 0 : 1 - k;
               dibujar();
-              if (!quieto) latido = requestAnimationFrame(latir);
+              if (!fin) latido = requestAnimationFrame(latir);
             };
             latido = requestAnimationFrame(latir);
           }
           if (pin && elegido) {
             ficha.textContent = `${elegido} · ${SEVERIDAD[severidades.current.get(elegido) ?? ""] ?? "Observación"}`;
-            etiqueta.position.copy(pin.position);
+            etiqueta.position.copy(cruce);
           }
-          if (pin && elegido !== ultimo) volarA(pin.position.clone());
+          if (pin && elegido !== ultimo) {
+            // Encuadre del choque: de costado al muro, ~30° de elevación, a la distancia que llena
+            // el lienzo con 1,6 m alrededor del cruce.
+            const fov = THREE.MathUtils.degToRad(camara.fov);
+            const dist = (1.6 / Math.sin(fov / 2)) * 1.4;
+            const lado = encuadre.eje === null ? null : encuadre.eje ? Math.sign(camara.position.z - cruce.z) || 1 : Math.sign(camara.position.x - cruce.x) || 1;
+            const dir = lado === null ? new THREE.Vector3(0.6, 0.75, 0.9)
+              : encuadre.eje ? new THREE.Vector3(0.35, 0.58, lado) : new THREE.Vector3(lado, 0.58, 0.35);
+            volarA(cruce.clone(), cruce.clone().add(dir.setLength(dist)));
+          }
+          if (!pin && ultimo) volarA(centro.clone(), inicioCam.clone());
           ultimo = elegido;
           dibujar();
         },
       };
       setConteo(cuenta);
-      setEstado({ fase: "listo", recintos: modelo.recintos.length, muros: modelo.muros.length, trazos: modelo.trazos.length });
+      setPisos(modelo.pisos);
+      setEstado({ fase: "listo", recintos: modelo.recintos.length, muros: modelo.muros.length, trazos: modelo.trazos.length, tuberias: modelo.tuberias.length });
       ajustar();
 
       limpiar = () => {
@@ -455,8 +631,6 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, className
         renderer.dispose();
         renderer.domElement.remove();
         etiquetas.domElement.remove();
-        caraElegida.dispose();
-        muroChoque.dispose();
         muro.dispose();
         escena.current = null;
       };
@@ -482,21 +656,38 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, className
     escena.current?.grupo(g, !n.has(g));
   };
   const elementos = hallazgo && hallazgo.id === seleccion
-    ? [...new Set(hallazgo.capas.map((c) => `${NOMBRE_GRUPO[grupoDeCapa(c)]} (${c})`)), ...(hallazgo.muros ? ["Muro estructural"] : [])]
+    ? [...new Set(hallazgo.capas.map((c) => `${NOMBRE_GRUPO[c.grupo] ?? NOMBRE_GRUPO[grupoDeCapa(c.capa)]} (${c.capa})`)), ...hallazgo.muros.map((c) => `Muro (${c})`)]
     : [];
   const num = (v: number) => v.toLocaleString("es-CL", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   return (
-    <div ref={caja} className={cx("lienzo relative overflow-hidden", className)}>
+    <div ref={caja} className={`lienzo relative ${alto} overflow-hidden`}>
       <span className="registro left-2 top-2" />
       <span className="registro right-2 top-2" />
       <span className="registro bottom-2 left-2" />
       <span className="registro bottom-2 right-2" />
       {estado.fase === "listo" && (
         <>
-          <div className="pointer-events-none absolute left-6 right-6 top-2 grid gap-0.5">
+          {/* Deja libre la esquina derecha: ahí va el selector de vistas de la escena. */}
+          <div className="absolute left-6 top-2 grid max-w-[calc(100%-24rem)] gap-2">
+            <div className="pointer-events-none grid gap-0.5">
             <p className="rotulo">Modelo 3D generado desde {plano ? <span className="text-texto">{plano}</span> : "el plano de la revisión"} · IFC4</p>
-            <p className="text-meta text-texto-2">Planta extruida a una altura de referencia, no medida: muros 2,5 m · cañerías a 0,3 m · circuitos a 2,3 m.</p>
+            <p className="text-meta text-texto-2">
+              {estado.tuberias
+                ? "Reconstrucción preliminar desde CAD 2D, con alturas estimadas: agua fría +0,40 m · agua caliente +0,55 m · alcantarillado −0,18 m."
+                : "Planta extruida a una altura de referencia, no medida: muros 2,5 m · cañerías a 0,3 m · circuitos a 2,3 m."}
+            </p>
+          </div>
+            <div className="flex flex-wrap gap-1">
+            {[...observaciones].sort((a, b) => ["alta", "media", "baja"].indexOf(a.severidad) - ["alta", "media", "baja"].indexOf(b.severidad)).map((o) => (
+              <button key={o.id} type="button" onClick={() => onSeleccion(o.id === seleccion ? null : o.id)} aria-pressed={o.id === seleccion}
+                className={`rotulo border px-2 py-1 ${o.id === seleccion ? "border-peligro bg-superficie text-texto" : "border-borde bg-superficie/80 text-texto-2 hover:text-texto"}`}>
+                <span className="mr-1 inline-block size-2" style={{ background: `var(--color-${TOKEN_SEVERIDAD[o.severidad] ?? "texto-2"})` }} />
+                {o.id} · {SEVERIDAD[o.severidad] ?? o.severidad}
+              </button>
+            ))}
+            <button type="button" onClick={() => { onSeleccion(null); escena.current?.general(); }} className="rotulo border border-borde bg-superficie/80 px-2 py-1 text-texto-2 hover:text-texto">Vista general</button>
+          </div>
           </div>
           <div className="absolute bottom-8 left-6 grid gap-1 border border-borde bg-superficie/90 p-2">
             <p className="rotulo">Capas</p>
@@ -511,7 +702,7 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, className
           </div>
           {elegida && (
             <aside className="absolute right-6 top-16 grid w-72 gap-2 border border-peligro bg-superficie p-3">
-              <p className="rotulo text-peligro">Interferencia · {SEVERIDAD[elegida.severidad] ?? elegida.severidad}</p>
+              <p className="rotulo text-peligro">{elementos.length >= 2 ? "Interferencia" : "Observación"} {elegida.id} · {SEVERIDAD[elegida.severidad] ?? elegida.severidad}</p>
               <p className="text-texto">{elegida.titulo}</p>
               {elementos.length > 0 ? (
                 <div className="grid gap-0.5">
@@ -531,7 +722,18 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, className
               {elegida.detalle && <p className="text-meta text-texto-2">{elegida.detalle}</p>}
             </aside>
           )}
-          <p className="rotulo pointer-events-none absolute bottom-2 left-6">Arrastra para girar · Rueda para acercar · Clic en un punto para ver la interferencia</p>
+
+          {pisos.length > 1 && (
+            <div className="absolute bottom-8 right-6 flex gap-1">
+              {[null, ...pisos].map((p) => (
+                <button key={p ?? "todos"} type="button" aria-pressed={piso === p} onClick={() => { setPiso(p); escena.current?.piso(p); }}
+                  className={`rotulo border px-2 py-1 ${piso === p ? "border-acento bg-superficie text-texto" : "border-borde bg-superficie/80 text-texto-2 hover:text-texto"}`}>
+                  {p ?? "Todos los pisos"}
+                </button>
+              ))}
+            </div>
+          )}
+          <p className="rotulo pointer-events-none absolute bottom-2 left-6">Clic en un pin o en la lista para ver la interferencia · Arrastra para girar · Clic en el modelo y rueda para acercar · Esc para salir</p>
         </>
       )}
       {estado.fase === "cargando" && <p className="absolute inset-0 grid place-items-center text-meta text-texto-2">Cargando modelo IFC…</p>}
