@@ -84,9 +84,10 @@ interface Props {
    * Pedido de encuadre desde afuera (animado; sin animación con movimiento reducido). Cambia `n`
    * para volver a pedirlo. Sin `punto`, encuadra el dibujo completo. Con `punto` (coordenadas del
    * dibujo), lo lleva a la vista solo si está fuera de ella o tapado por `evitar` (rectángulo en
-   * coordenadas de la ventana, p. ej. un panel flotante).
+   * coordenadas de la ventana, p. ej. un panel flotante). Con `acercar` (veces la escala del dibujo
+   * completo), centra el punto y acerca siempre, esté o no a la vista.
    */
-  foco?: { n: number; punto?: [number, number]; evitar?: () => DOMRect | null | undefined } | null;
+  foco?: { n: number; punto?: [number, number]; evitar?: () => DOMRect | null | undefined; acercar?: number } | null;
 }
 
 // ---------- Colores ACI (AutoCAD Color Index) ----------
@@ -613,6 +614,7 @@ export function LienzoCad({
     const todo = completo();
     if (!v || !todo) return;
     if (!foco.punto) return animarA(todo);
+    if (foco.acercar) return animarA({ s: todo.s * foco.acercar, cx: foco.punto[0], cy: foco.punto[1] });
     // Zona segura: lejos de los bordes (título arriba, controles abajo) y fuera del panel a evitar.
     const seguro = { x0: 24, y0: 64, x1: tam.w - 48, y1: tam.h - 64 };
     const m = marco.current?.getBoundingClientRect();

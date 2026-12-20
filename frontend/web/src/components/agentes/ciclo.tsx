@@ -2,7 +2,7 @@
 
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import type { Observacion, Revision } from "@/api/agentes-tipos";
 import type { PlanoExtraccion } from "@/api/archivos-tipos";
@@ -10,6 +10,7 @@ import { enCurso } from "@/api/agentes";
 import { numero } from "@/lib/formato";
 import { DUR, EASE } from "@/lib/movimiento";
 import { cx } from "@/components/ui";
+import { ModoCorreccion } from "./generar-v2";
 import { PrototipoV2 } from "./prototipo-v2";
 
 /**
@@ -232,12 +233,12 @@ function conEvidencia(pasos: PasoCiclo[], alLeer?: () => void, alMedir?: () => v
   });
 }
 
-/** Abre y cierra el prototipo de la v2 (se dibuja bajo la franja, a todo el ancho). */
-function BotonV2({ abierta, alAlternar, controla, version }: { abierta: boolean; alAlternar: () => void; controla: string; version: number }) {
+/** Abre y cierra un prototipo de la v2 (se dibuja bajo la franja, a todo el ancho). */
+function BotonV2({ texto, abierta, alAlternar, controla }: { texto: string; abierta: boolean; alAlternar: () => void; controla?: string }) {
   return (
     <button type="button" onClick={alAlternar} aria-expanded={abierta} aria-controls={controla}
       className="flex items-center gap-2 whitespace-nowrap text-meta font-medium text-acento hover:underline">
-      Ver cómo será la v{version}
+      {texto}
       <svg viewBox="0 0 10 10" className={cx("size-2.5 shrink-0 transition-transform duration-(--dur-corto) motion-reduce:transition-none", !abierta && "-rotate-90")} fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden>
         <path d="m2 3.5 3 3 3-3" />
       </svg>
@@ -259,7 +260,7 @@ export function FranjaCiclo({ pasos: crudos, llamado, alLeer, alMedir }: {
   const pasos = conEvidencia(crudos, alLeer, alMedir);
   const franja = useRef<HTMLDivElement>(null);
   const [fija, setFija] = useState(false);
-  const [verV2, setVerV2] = useState(false);
+  const [panelV2, setPanelV2] = useState<"ver" | "generar" | null>(null);
   const idV2 = useId();
   useEffect(() => {
     const el = franja.current;
@@ -275,9 +276,16 @@ export function FranjaCiclo({ pasos: crudos, llamado, alLeer, alMedir }: {
   const quinto = pasos.at(-1);
   const prototipo = quinto?.prototipo;
   const numeroV2 = quinto?.version?.numero ?? 2;
-  const botonV2 = prototipo && <BotonV2 abierta={verV2} alAlternar={() => setVerV2((v) => !v)} controla={idV2} version={numeroV2} />;
+  const alternar = (p: "ver" | "generar") => setPanelV2((a) => (a === p ? null : p));
+  const cerrarModo = useCallback(() => setPanelV2(null), []);
+  const botonV2 = prototipo && (
+    <>
+      <BotonV2 texto={`Ver cómo será la v${numeroV2}`} abierta={panelV2 === "ver"} alAlternar={() => alternar("ver")} controla={idV2} />
+      <BotonV2 texto={`Generar v${numeroV2} con IA`} abierta={panelV2 === "generar"} alAlternar={() => alternar("generar")} />
+    </>
+  );
   /** Lo que va junto al paso 5: el botón del prototipo si hay datos; si no, lo que traiga el paso. */
-  const extraDe = (p: PasoCiclo) => (p.prototipo ? <div className="px-4 pb-3">{botonV2}</div> : p.extra);
+  const extraDe = (p: PasoCiclo) => (p.prototipo ? <div className="space-y-1 px-4 pb-3">{botonV2}</div> : p.extra);
   const decididas = pasos.find((p) => p.verbo === "Decidiste")?.cifra;
   // Al llegar a "todo decidido" mientras se mira (no si la página ya abre así), un único brillo menta.
   const [todoPrevio, setTodoPrevio] = useState(!!siguiente);
@@ -322,7 +330,8 @@ export function FranjaCiclo({ pasos: crudos, llamado, alLeer, alMedir }: {
           </ol>
         </nav>
         {cierre || llamado}
-        {prototipo && verV2 && <PrototipoV2 id={idV2} rev={prototipo.rev} ex={prototipo.ex} version={numeroV2} alCerrar={() => setVerV2(false)} />}
+        {prototipo && panelV2 === "ver" && <PrototipoV2 id={idV2} rev={prototipo.rev} ex={prototipo.ex} version={numeroV2} alCerrar={() => setPanelV2(null)} />}
+        {prototipo && panelV2 === "generar" && <ModoCorreccion rev={prototipo.rev} ex={prototipo.ex} version={numeroV2} alCerrar={cerrarModo} />}
       </div>
       <div aria-hidden={!fija} inert={!fija}
         className={cx("fixed inset-x-0 top-12 z-20 border-b border-borde bg-superficie transition-[opacity,visibility] duration-(--dur-corto) motion-reduce:transition-none",

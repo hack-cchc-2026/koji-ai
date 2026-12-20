@@ -9,6 +9,7 @@ import { IfcAPI } from "web-ifc";
 import type { Observacion, Rol } from "@/api/agentes-tipos";
 import { errorDeRespuesta } from "@/api/client";
 import { cx, MensajeError } from "@/components/ui";
+import type { Cambio3D } from "@/lib/generar-v2";
 import { leerModelo } from "@/lib/ifc";
 import { curva, EASE, movimientoReducido } from "@/lib/movimiento";
 
@@ -111,6 +112,11 @@ interface Props {
   todas?: Observacion[];
   /** Avisa qué observaciones quedaron con pin en el modelo (las demás no tienen dónde ir en 3D). */
   alPines?: (ids: ReadonlySet<string>) => void;
+  /**
+   * Cambios de la v2 ya aplicados ("Generar v2 con IA"): cada uno aparece animado junto al pin de
+   * su observación. Sin esta prop el visor no dibuja nada de la v2.
+   */
+  cambios?: Cambio3D[];
 }
 
 interface Escena {
@@ -122,6 +128,8 @@ interface Escena {
   general: () => void;
   /** Muestra solo un piso (null = todos). */
   piso: (nombre: string | null) => void;
+  /** Deja en la escena exactamente estos cambios de la v2: los nuevos entran animados. */
+  cambios: (lista: Cambio3D[]) => void;
 }
 
 /** Viaje de la cámara a un cruce: entre --dur-largo y --dur-escena, porque recorre la maqueta. */
@@ -195,7 +203,7 @@ function CargaModelo() {
   );
 }
 
-export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, alto = "h-140", todas, alPines }: Props) {
+export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, alto = "h-140", todas, alPines, cambios }: Props) {
   const caja = useRef<HTMLDivElement>(null);
   const escena = useRef<Escena | null>(null);
   const elegir = useRef(onSeleccion);
@@ -661,7 +669,134 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
         vuelo = requestAnimationFrame(paso);
       };
 
+      // La v2 en 3D: cada cambio nace junto al pin de su observación (en metros, ejes del plano:
+      // +y del plano es -z en three). El ducto sube desde el piso, lo que se mueve se desliza desde su
+      // posición anterior (que queda en contorno), el texto nuevo aparece como rótulo y la nube como
+      // un anillo que se abre. Todo entra en ~0,7 s; con menos movimiento, aparece ya en su lugar.
+      const v2 = new THREE.Group();
+      scene.add(v2);
+      // Como los pines, la v2 se dibuja encima de la maqueta: un ducto dentro de un shaft no se esconde.
+      const sobre = { depthTest: false, transparent: true } as const;
+      const enV2 = new Map<string, { objetos: THREE.Object3D[]; rotulos: CSS2DObject[] }>();
+      const pisoV2 = todo.min.y;
+      const ENTRADA_MS = 700;
+      const entrada = curva(EASE.enfasis);
+      const animaciones = new Set<(t: number) => boolean>();
+      let animV2 = 0;
+      const correr = (t: number) => {
+        for (const a of animaciones) if (a(t)) animaciones.delete(a);
+        dibujar();
+        animV2 = animaciones.size ? requestAnimationFrame(correr) : 0;
+      };
+      const animar = (cuadro: (k: number) => void) => {
+        if (movimientoReducido()) return cuadro(1);
+        cuadro(0);
+        let t0: number | null = null;
+        animaciones.add((t) => {
+          t0 ??= t;
+          const k = Math.min((t - t0) / ENTRADA_MS, 1);
+          cuadro(entrada(k));
+          return k >= 1;
+        });
+        if (!animV2) animV2 = requestAnimationFrame(correr);
+      };
+      const rotuloV2 = (texto: string, pos: THREE.Vector3, token: string) => {
+        const envoltura = document.createElement("div");
+        const r = document.createElement("div");
+        r.className = "rotulo whitespace-nowrap border bg-lienzo/90 px-1.5 py-0.5 font-mono";
+        r.style.color = `var(--color-${token})`;
+        r.style.borderColor = `var(--color-${token})`;
+        r.textContent = texto;
+        envoltura.appendChild(r);
+        const o = new CSS2DObject(envoltura);
+        o.center.set(0, 1.2);
+        o.position.copy(pos);
+        scene.add(o);
+        return o;
+      };
+      const crearCambio = (c: Cambio3D) => {
+        const pin = pines.get(c.id);
+        if (!pin) return null;
+        const en = (dx: number, dy: number, y: number) => new THREE.Vector3(pin.position.x + dx, y, pin.position.z - dy);
+        const objetos: THREE.Object3D[] = [];
+        const rotulos: CSS2DObject[] = [];
+        if (c.k === "agregar") {
+          const alto = 2.4;
+          const ducto = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, alto, 24),
+            new THREE.MeshLambertMaterial({ color: color("diff-agregado"), emissive: color("diff-agregado"), emissiveIntensity: 0.45, ...sobre }));
+          const base = en(c.dx, c.dy, pisoV2);
+          ducto.renderOrder = 3;
+          objetos.push(ducto);
+          const r = rotuloV2(c.rotulo, en(c.dx, c.dy, pisoV2 + alto), "diff-agregado");
+          rotulos.push(r);
+          animar((k) => {
+            const s = Math.max(k, 0.001);
+            ducto.scale.set(1, s, 1);
+            ducto.position.set(base.x, base.y + (alto * s) / 2, base.z);
+            r.position.y = base.y + alto * s;
+          });
+        } else if (c.k === "mover") {
+          const y = pisoV2 + 0.4;
+          const desde = en(c.dx0, c.dy0, y), hasta = en(c.dx, c.dy, y);
+          const caja = new THREE.BoxGeometry(0.22, 0.22, 0.22);
+          const antes = new THREE.LineSegments(new THREE.EdgesGeometry(caja), new THREE.LineBasicMaterial({ color: color("diff-eliminado"), ...sobre }));
+          antes.position.copy(desde);
+          const pieza = new THREE.Mesh(caja, new THREE.MeshLambertMaterial({ color: color("diff-agregado"), emissive: color("diff-agregado"), emissiveIntensity: 0.45, ...sobre }));
+          const rastro = new THREE.Line(new THREE.BufferGeometry().setFromPoints([desde, desde.clone()]), new THREE.LineBasicMaterial({ color: color("diff-agregado"), ...sobre }));
+          pieza.renderOrder = 3;
+          antes.renderOrder = rastro.renderOrder = 3;
+          objetos.push(antes, pieza, rastro);
+          const r = rotuloV2(c.rotulo, hasta, "diff-agregado");
+          rotulos.push(r);
+          animar((k) => {
+            const p = desde.clone().lerp(hasta, k);
+            pieza.position.copy(p);
+            r.position.copy(p);
+            rastro.geometry.setFromPoints([desde, p]);
+          });
+        } else if (c.k === "texto") {
+          const r = rotuloV2(c.rotulo, en(c.dx, c.dy, pisoV2 + 1.6), "diff-modificado");
+          rotulos.push(r);
+          animar((k) => (r.element.style.opacity = String(k)));
+        } else {
+          const anillo = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.025, 8, 48),
+            new THREE.MeshBasicMaterial({ color: color("acento"), ...sobre }));
+          anillo.rotation.x = Math.PI / 2;
+          anillo.position.copy(en(0, 0, pisoV2 + 0.05));
+          anillo.renderOrder = 3;
+          objetos.push(anillo);
+          if (c.rotulo) rotulos.push(rotuloV2(c.rotulo, en(0.55, 0, pisoV2 + 0.05), "acento"));
+          animar((k) => {
+            anillo.scale.setScalar(Math.max(k, 0.001));
+            (anillo.material as THREE.MeshBasicMaterial).opacity = k;
+          });
+        }
+        if (objetos.length) v2.add(...objetos);
+        return { objetos, rotulos };
+      };
+      const quitarCambio = (clave: string) => {
+        const e = enV2.get(clave)!;
+        for (const o of e.objetos) {
+          v2.remove(o);
+          const m = o as THREE.Mesh;
+          m.geometry.dispose();
+          (m.material as THREE.Material).dispose();
+        }
+        for (const r of e.rotulos) scene.remove(r);
+        enV2.delete(clave);
+      };
+
       escena.current = {
+        cambios(lista) {
+          const claves = new Map(lista.map((c) => [JSON.stringify(c), c]));
+          for (const clave of [...enV2.keys()]) if (!claves.has(clave)) quitarCambio(clave);
+          for (const [clave, c] of claves) {
+            if (enV2.has(clave)) continue;
+            const e = crearCambio(c);
+            if (e) enV2.set(clave, e);
+          }
+          dibujar();
+        },
         piso(nombre) {
           for (const [p, os] of porPiso) for (const o of os) o.visible = !nombre || p === nombre;
           dibujar();
@@ -854,6 +989,7 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
       limpiar = () => {
         cancelAnimationFrame(vuelo);
         cancelAnimationFrame(latido);
+        cancelAnimationFrame(animV2);
         observador.disconnect();
         controles.dispose();
         scene.traverse((o) => {
@@ -877,6 +1013,11 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
       limpiar();
     };
   }, [url]);
+
+  // La v2 de "Generar con IA": solo con la prop; sin ella, nada cambia.
+  useEffect(() => {
+    if (cambios) escena.current?.cambios(cambios);
+  }, [cambios, estado]);
 
   // Filtro y selección: solo cambia qué pines se ven y cuál está grande.
   useEffect(() => {

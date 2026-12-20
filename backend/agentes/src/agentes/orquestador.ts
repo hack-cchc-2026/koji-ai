@@ -27,6 +27,7 @@ import { aMetros, capasDeRol, leerExtraccion, leerVersion, normasParaRol, planoD
 import { fusionar } from "../fusion";
 import { pedirJson, type Uso } from "../llm";
 import { configLLM } from "../modelos";
+import { bloqueoPlanV2, contextoV2, materialV2, PLAN, type PlanV2, SISTEMA_V2, validarPlanV2 } from "../planificador-v2";
 import type { Autor, Encargo, Entrega, Env, Mensaje, Observacion, Revision, Rol } from "../tipos";
 import { lineaObservacion, quedaPresupuesto } from "./prompts";
 
@@ -106,6 +107,42 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
   }
 
   private consultandoModelo = false;
+  private planificando = false;
+
+  /**
+   * "Generar v2 con IA": el planificador propone un paso por decisión y el código lo valida. Una
+   * llamada al LLM más un reintento; como máximo LIMITES.max_planes_v2 planes por revisión. No
+   * escribe el plano ni toca las observaciones: guarda el plan para que la web lo dibuje.
+   */
+  async planificarV2(usuario: string): Promise<PlanV2 | string> {
+    const s = this.state;
+    const bloqueo = bloqueoPlanV2(s, this.planificando);
+    if (bloqueo) return bloqueo;
+    this.planificando = true;
+    try {
+      const ex = await leerExtraccion(this.env.FILES, s.version_id);
+      // La misma unidad con que se genera el IFC (ifc.ts): la corregida a mano, si la hay.
+      const ctx = contextoV2(s.observaciones, await this.decisiones(), ex, aMetros((s.unidad_ifc ?? ex.unidades).trim().toLowerCase()) ?? 1);
+      if (!ctx.decisiones.length) return "Las observaciones a aplicar no tienen ubicación en el plano: no hay dónde dibujar.";
+      const cfg = configLLM(this.env, "orquestador");
+      const uso: Uso = { tokens: 0, llamadas: 0 };
+      // El intento cuenta aunque falle: el tope protege el gasto, no solo los planes guardados.
+      this.setState({ ...this.state, planesV2: (this.state.planesV2 ?? 0) + 1 });
+      try {
+        const plan = await this.keepAliveWhile(() =>
+          pedirJson(cfg, { sistema: SISTEMA_V2, usuario: materialV2(ctx), esquema: PLAN, max_llamadas: LIMITES.max_llamadas_v2 }, uso));
+        const planV2: PlanV2 = {
+          n: this.state.planesV2 ?? 1, origen: ctx.origen, fecha: new Date().toISOString(), usuario, modelo: cfg.modelo, tokens: uso.tokens, pasos: validarPlanV2(plan, ctx),
+        };
+        this.setState({ ...this.state, planV2 });
+        return planV2;
+      } catch (e) {
+        return `El planificador no respondió un plan válido (${mensajeDe(e)}).`;
+      }
+    } finally {
+      this.planificando = false;
+    }
+  }
 
   async aprobarDesvio(propuesta:import("../desvio").Propuesta,usuario:string,estado:string):Promise<Revision|string>{
     if(this.consultandoModelo||this.state.desvio||JSON.stringify(this.state)!==estado)

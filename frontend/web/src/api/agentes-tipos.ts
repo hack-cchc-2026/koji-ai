@@ -29,7 +29,26 @@ export interface Mensaje {
   texto: string; ref: string | null;
 }
 
+/** Un paso del plan de "Generar v2 con IA" (backend/agentes/src/planificador-v2.ts), en coordenadas del plano. */
+export type DibujoV2 =
+  | { k: "nube" }
+  | { k: "agregar"; x: number; y: number; rotulo: string }
+  | { k: "texto"; x: number; y: number; antes: string; despues: string }
+  | { k: "mover"; x0: number; y0: number; x: number; y: number; rotulo: string };
+export interface PasoV2 {
+  id: string; x: number; y: number; severidad: Severidad;
+  accion: string; capa: string; aplicado: boolean; motivo: string | null; dibujo: DibujoV2; porque: string | null;
+}
+/** De dónde salen las órdenes del plan: decisiones del coordinador o, sin ninguna, sugerencias de los agentes. */
+export type OrigenV2 = "decisiones" | "sugerencias";
+export interface PlanV2 { n: number; origen: OrigenV2; fecha: string; usuario: string; modelo: string; tokens: number; pasos: PasoV2[] }
+
 export interface Revision {
+  /** Último plan de "Generar v2 con IA" y cuántos se generaron (máximo 3 por revisión). */
+  planV2?: PlanV2;
+  planesV2?: number;
+  /** Unidad con que se generó el IFC, si se corrigió a mano (si no, la del plano). */
+  unidad_ifc?: string;
   auditoriaCAD?: {fecha:string; hallazgo:string; informe:string; cambios?:{guid:string;nuevo:string;antes:number[];despues:number[]}[]}[];
   id: string; proyecto_id: string; version_id: string; version_ids?: string[]; plano: string;
   estado: EstadoRevision; ronda: number; max_rondas: number;
