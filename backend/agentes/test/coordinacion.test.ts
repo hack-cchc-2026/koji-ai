@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { plano } from "./fixtures";
 import { planoParaRol } from "../src/expediente";
-import { candidatos, compararPlanos } from "../src/coordinacion";
+import { candidatos, compararPlanos, metrosPorUnidad } from "../src/coordinacion";
 import { consultar } from "../src/consultas";
 import type { Geo, PlanoExtraccion } from "../src/tipos";
 
@@ -53,7 +53,8 @@ const san: PlanoExtraccion = {
 const comparar = (x: PlanoExtraccion) => compararPlanos({ nombre: "A", x }, { nombre: "S", x: san });
 it("contrasta niveles y escala por anclas sin convertir desnivel en cota absoluta", () => {
   const s = comparar(arq);
-  for (const dato of ["30 mm", "0.369 m", "T × M3", "1300.0000, 1400.0000", "×100"]) expect(s).toContain(dato);
+  // Las líneas de MUROS están a 0,1 m: son caras de un mismo muro y van en un solo cruce.
+  for (const dato of ["30 mm", "0.369 m", "T × M1", "6 caras a 0.50 m", "1350.0000, 1400.0000", "×100"]) expect(s).toContain(dato);
   expect(s).not.toContain("T × M0");
 });
 it("omite cruces sin registro suficiente o con dos transformaciones igualmente válidas", () => {
@@ -65,8 +66,8 @@ it("omite cruces sin registro suficiente o con dos transformaciones igualmente v
 it("permite alinear dos puntos y devuelve XY en el sistema del plano principal", () => {
   const a = { nombre: "Sanitario", x: { ...san, entidades: san.entidades.slice(1) } };
   const b = { nombre: "Arquitectura", x: arq };
-  expect(compararPlanos(a, b, [0, 0, 1, 0, 1000, 1000, 1100, 1000])).toContain("T × M3 en 3.0000, 4.0000");
-  expect(compararPlanos(b, a, [1000, 1000, 1100, 1000, 0, 0, 1, 0])).toContain("1300.0000, 1400.0000");
+  expect(compararPlanos(a, b, [0, 0, 1, 0, 1000, 1000, 1100, 1000])).toContain("T × M1 en 3.5000, 4.0000");
+  expect(compararPlanos(b, a, [1000, 1000, 1100, 1000, 0, 0, 1, 0])).toContain("1350.0000, 1400.0000");
 });
 it("reconoce ejes comunes sin bloques y excluye extremos", () => {
   const ejes = lineas(100, 1000).map((geo, i) => ({ h: "E" + i, c: "G-Ejes", t: "LINE", geo }));
@@ -74,7 +75,7 @@ it("reconoce ejes comunes sin bloques y excluye extremos", () => {
   const b = { nombre: "S", x: { ...san, entidades: [...ejes, { h: "P", c: "TUBERIA", t: "LINE",
     geo: { k: "l" as const, p: [1000,1400,1700,1400] as [number,number,number,number] } }] } };
   const md = compararPlanos(a, b);
-  expect(md).toContain("P × M3");
+  expect(md).toContain("P × M1");
   expect(md).not.toContain("P × M0");
 });
 
@@ -209,4 +210,42 @@ it("con más cruces que el detalle, los informa todos: choques primero y el rest
   expect(lineas[20]).not.toContain("tubo sin rótulo"); // compacta
   expect(md).toContain("(25 cruces: desde el 19° van sin rótulo ni distancias)");
   expect([...candidatos(md).values()].filter((c) => c.regla === "choque_sin_pasada")).toHaveLength(23);
+});
+
+it("las líneas de una capa de rótulos no son tuberías, aunque el nombre diga alcantarillado", () => {
+  const llamada = (h: string, c: string): Entidad => ({ h, c, t: "LINE", geo: { k: "l", p: [1, 5, 5, 5] } });
+  const textos = (c: string) => Array.from({ length: 6 }, (_, i): Entidad => ({ h: c + i, c, t: "TEXT" }));
+  const md = (c: string, extra: Entidad[] = []) =>
+    compararPlanos({ nombre: "A", x: arqM }, { nombre: "S", x: { ...sanM, entidades: [...sanM.entidades, llamada("L", c), ...extra] } });
+  expect(md("T-ALCANTARILLADO")).not.toContain("L × M1");
+  expect(md("ALCANTARILLADO-NOTAS", textos("ALCANTARILLADO-NOTAS"))).not.toContain("L × M1");
+  expect(md("ALCANTARILLADO-RAMAL")).toContain("L × M1");
+});
+
+it("infiere las unidades por el espesor de los muros cuando las declaradas no cuadran", () => {
+  // Muros de 0,15 m dibujados en cm, declarados en mm.
+  const muros = Array.from({ length: 12 }, (_, i): Entidad => ({
+    h: "W" + i, c: "MUROS", t: "LWPOLYLINE", geo: { k: "p", cerrada: true, p: [i * 400, 0, i * 400 + 15, 0, i * 400 + 15, 500, i * 400, 500] },
+  }));
+  const a = { nombre: "A.dwg", x: { ...plano, unidades: "mm", entidades: muros } };
+  expect(metrosPorUnidad(a)).toMatchObject({ f: 0.01, declarada: "mm", real: "cm" });
+  expect(compararPlanos(a, { nombre: "S", x: sanM })).toContain("A.dwg declara mm, pero sus muros miden como cm: se usa cm.");
+  // Si lo declarado da un espesor de muro, se respeta.
+  expect(metrosPorUnidad({ nombre: "B", x: { ...plano, unidades: "cm", entidades: muros.map((m) => ({ ...m })) } })).toMatchObject({ f: 0.01, real: "cm" });
+});
+
+it("un tubo de doble línea y un muro con caras sueltas dan un solo cruce", () => {
+  const caras: Entidad[] = [
+    { h: "F1", c: "MUROS-HA", t: "LINE", geo: { k: "l", p: [3, 0, 3, 6] } },
+    { h: "F2", c: "MUROS-HA", t: "LINE", geo: { k: "l", p: [3.2, 0, 3.2, 6] } },
+  ];
+  const arq: PlanoExtraccion = { ...arqM, entidades: [...ejesM, ...caras] };
+  const contornos: Entidad[] = [
+    { h: "D1", c: "ALCANTARILLADO-TUBERIA", t: "LINE", geo: { k: "l", p: [1, 3.945, 5, 3.945] } },
+    { h: "D2", c: "ALCANTARILLADO-TUBERIA", t: "LINE", geo: { k: "l", p: [1, 4.055, 5, 4.055] } },
+  ];
+  const md = compararPlanos({ nombre: "A", x: arq }, { nombre: "S", x: { ...sanM, entidades: [...ejesM, ...contornos] } });
+  const lineas = md.split("\n").filter((l) => /^C\d+ · D\d × F\d /.test(l));
+  expect(lineas).toHaveLength(1);
+  expect(lineas[0]).toContain("4 caras a 0.23 m");
 });

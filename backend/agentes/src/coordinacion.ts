@@ -105,6 +105,81 @@ const CAPAS_MURO = /muro|wall|pilar|column|\bcols?\b/i;
 const NO_MURO = /achur|hatch|patt|relleno|tabiq|part/i;
 const obstaculos = (p: Plano) => filtrar(p, CAPAS_MURO, NO_MURO);
 
+// Capas de rótulos: por el nombre (T-ALCANTARILLADO, TXT_AP) o porque casi todo lo que tienen es texto
+// o cotas. Sus líneas son llamadas de los rótulos, no tuberías, y cruzan muros igual.
+const NOMBRE_ANOTACION = /^(t|tx|txt)[-_ ]/i;
+const TIPO_ANOTACION = /^(TEXT|MTEXT|ATTRIB|ATTDEF|DIMENSION|LEADER|MULTILEADER)$/;
+function capasDeAnotacion(p: Plano): Set<string> {
+  const cuenta = new Map<string, { n: number; texto: number }>();
+  for (const e of p.x.entidades) {
+    const c = cuenta.get(e.c) ?? { n: 0, texto: 0 };
+    c.n++;
+    if (TIPO_ANOTACION.test(e.t ?? "")) c.texto++;
+    cuenta.set(e.c, c);
+  }
+  return new Set([...cuenta].filter(([capa, c]) => NOMBRE_ANOTACION.test(capa) || (c.n >= 5 && c.texto / c.n > 0.5)).map(([capa]) => capa));
+}
+
+// Espesor de un muro en metros: lo que permite saber en qué unidades está dibujado un plano.
+const ESPESOR_MIN_M = 0.07,
+  ESPESOR_MAX_M = 0.6;
+const UNIDADES = [
+  ["mm", 0.001],
+  ["cm", 0.01],
+  ["m", 1],
+] as const;
+const unidadesDe = new WeakMap<PlanoExtraccion, { f: number | null; declarada: string; real: string | null }>();
+
+/**
+ * Metros por unidad de dibujo. Muchas oficinas declaran mm y dibujan en cm o en metros. Se mide la
+ * separación típica entre caras paralelas de los muros: si con lo declarado no da un espesor de muro,
+ * se prueba con mm, cm y m. Sin muros que medir, vale lo declarado.
+ */
+export function metrosPorUnidad(p: Plano) {
+  const cache = unidadesDe.get(p.x);
+  if (cache) return cache;
+  const declarado = aMetros(p.x.unidades);
+  const muros = obstaculos(p)
+    .filter((m) => m.dx || m.dy)
+    .slice(0, 1500);
+  // Separación a la cara paralela más cercana, pesada por el largo: los remates cortos de un muro
+  // (su espesor) se enfrentan con el otro remate a todo el largo del muro y no deben pesar igual.
+  const separaciones: { d: number; l: number }[] = [];
+  for (const a of muros) {
+    const la = Math.hypot(a.dx, a.dy);
+    const ux = a.dx / la,
+      uy = a.dy / la;
+    let min = Infinity;
+    for (const b of muros) {
+      if (b === a) continue;
+      const lb = Math.hypot(b.dx, b.dy);
+      if (Math.abs(ux * b.dy - uy * b.dx) / lb > 0.03) continue; // no paralelo
+      const d = Math.abs((b.x - a.x) * uy - (b.y - a.y) * ux);
+      if (!d) continue;
+      // Que se enfrenten: la proyección de b sobre a se superpone con a.
+      const t0 = (b.x - a.x) * ux + (b.y - a.y) * uy,
+        t1 = t0 + b.dx * ux + b.dy * uy;
+      if (Math.max(t0, t1) <= 0 || Math.min(t0, t1) >= la) continue;
+      if (d < min) min = d;
+    }
+    if (Number.isFinite(min)) separaciones.push({ d: min, l: la });
+  }
+  separaciones.sort((a, b) => a.d - b.d);
+  const total = separaciones.reduce((s, x) => s + x.l, 0);
+  let acumulado = 0;
+  const g = separaciones.find((x) => (acumulado += x.l) >= total / 2)?.d ?? 0;
+  const sirve = (f: number) => g * f >= ESPESOR_MIN_M && g * f <= ESPESOR_MAX_M;
+  const r =
+    separaciones.length < 10 || (declarado && sirve(declarado))
+      ? { f: declarado, declarada: p.x.unidades, real: declarado ? p.x.unidades : null }
+      : (() => {
+          const u = UNIDADES.find(([, f]) => sirve(f));
+          return u ? { f: u[1] as number, declarada: p.x.unidades, real: u[0] as string } : { f: declarado, declarada: p.x.unidades, real: null };
+        })();
+  unidadesDe.set(p.x, r);
+  return r;
+}
+
 // Registro único para detectar y para exportar. La transformación siempre va
 // desde la base insertada de instalaciones hacia la arquitectura.
 export type Registro = ReturnType<typeof registros> extends Generator<infer R> ? R : never;
@@ -174,7 +249,10 @@ const MARCA = /^(SIN PASADA|PASADA |texto «)/;
 /** Radios de búsqueda en metros. */
 const RADIO_PASADA_M = 0.3,
   RADIO_TEXTO_M = 1,
-  RADIO_CARAS_M = 1;
+  RADIO_CARAS_M = 1,
+  // Dos tubos paralelos que cortan el mismo muro a menos de esto son los contornos de un tubo de
+  // doble línea (Ø ≤ 200 mm): un solo cruce.
+  RADIO_MISMO_CRUCE_M = 0.2;
 
 type Cruce = { tubo: Segmento; muro: string; px: number; py: number; wx: number; wy: number; ox: number; oy: number };
 
@@ -188,14 +266,19 @@ const corto = (s: string) => (s.length > 60 ? s.slice(0, 57) + "…" : s);
 
 /**
  * Datos de un cruce que un modelo chico no debería deducir cruzando coordenadas: capas, rótulo del
- * tubo y pasadas cerca del muro. Las distancias usan las unidades declaradas de cada plano; sin
- * ellas no se busca nada cerca.
+ * tubo y pasadas cerca del muro. Las distancias usan las unidades reales de cada plano (`fa`, `fs`, en
+ * metros por unidad); sin ellas no se busca nada cerca.
  */
-function contextoCruce(c: Cruce[], arq: Plano, san: Plano, capas: { arq: Map<string, string>; san: Map<string, string> }) {
+function contextoCruce(
+  c: Cruce[],
+  arq: Plano,
+  san: Plano,
+  capas: { arq: Map<string, string>; san: Map<string, string> },
+  fa: number | null,
+  fs: number | null,
+) {
   const [p] = c;
   const datos = [(capas.san.get(p.tubo.h) ?? "?") + " × " + (capas.arq.get(p.muro) ?? "?")];
-  const fa = aMetros(arq.x.unidades),
-    fs = aMetros(san.x.unidades);
   if (c.length > 1 && fa) {
     const d = Math.max(...c.map((q) => Math.hypot(q.wx - p.wx, q.wy - p.wy)));
     datos.push(c.length + " caras a " + metros(d, fa));
@@ -250,8 +333,9 @@ function contextoCruce(c: Cruce[], arq: Plano, san: Plano, capas: { arq: Map<str
 /** `n` numera los cruces (C1, C2…) en toda la salida de compararPlanos: ambas direcciones y bases. */
 function cruces(arq: Plano, san: Plano, principal: Plano, n: { v: number }, puntosManual?: number[]) {
   const muros = obstaculos(arq);
+  const anotacion = capasDeAnotacion(san);
   const tubos = san.x.entidades
-    .filter((e) => CAPAS_TUBO.test(e.c) && !NO_TUBO.test(e.c) && e.geo)
+    .filter((e) => CAPAS_TUBO.test(e.c) && !NO_TUBO.test(e.c) && !anotacion.has(e.c) && e.geo)
     .flatMap((e) => segmentos([e.geo!], e.h))
     .sort((a, b) => Math.hypot(b.dx, b.dy) - Math.hypot(a.dx, a.dy));
   if (!muros.length || !tubos.length) return [];
@@ -259,19 +343,25 @@ function cruces(arq: Plano, san: Plano, principal: Plano, n: { v: number }, punt
     arq: new Map(arq.x.entidades.map((e) => [e.h, e.c])),
     san: new Map(san.x.entidades.map((e) => [e.h, e.c])),
   };
-  const fa = aMetros(arq.x.unidades);
+  const fa = metrosPorUnidad(arq).f;
+  const mismo = (q: Cruce, c: Cruce) => {
+    const d = fa ? Math.hypot(q.wx - c.wx, q.wy - c.wy) * fa : null;
+    if (q.tubo.h === c.tubo.h) return q.muro === c.muro ? d === null || d <= RADIO_CARAS_M : d !== null && d <= ESPESOR_MAX_M;
+    const paralelos = Math.abs(q.tubo.dx * c.tubo.dy - q.tubo.dy * c.tubo.dx) <= 0.05 * Math.hypot(q.tubo.dx, q.tubo.dy) * Math.hypot(c.tubo.dx, c.tubo.dy);
+    return paralelos && d !== null && d <= RADIO_MISMO_CRUCE_M;
+  };
+  // Un plano sanitario con dos vistas iguales (dos pisos de planta tipo) las alinea sobre la misma
+  // planta de arquitectura: el cruce que ya salió con otra vista no se repite.
+  const reportados: Cruce[] = [];
   const resultados: string[] = [];
   let presupuesto = 2_000_000;
   for (const { escala, tx, ty, puntos, bloque, manual, directo, xmin, xmax, ymin, ymax, red } of registros(arq, san, puntosManual)) {
-    // Un muro con dos caras (polilínea cerrada) da dos cortes del mismo tubo: van en un solo cruce.
+    // Un mismo cruce puede dar varios cortes: las dos caras del muro (en una entidad o en dos), o los
+    // dos contornos de un tubo dibujado con doble línea. Van en un solo cruce.
+    const fs = manual ? metrosPorUnidad(san).f : fa && fa * escala;
     const grupos: Cruce[][] = [];
     const sumar = (c: Cruce) => {
-      const g = grupos.find(
-        ([q]) =>
-          q.tubo.h === c.tubo.h &&
-          q.muro === c.muro &&
-          (!fa || Math.hypot(q.wx - c.wx, q.wy - c.wy) * fa <= RADIO_CARAS_M),
-      );
+      const g = grupos.find((grupo) => grupo.some((q) => mismo(q, c)));
       if (g) g.push(c);
       else grupos.push([c]);
     };
@@ -307,8 +397,10 @@ function cruces(arq: Plano, san: Plano, principal: Plano, n: { v: number }, punt
     }
     // Los choques primero: son los que van con detalle si hay más cruces que CRUCES_CON_DETALLE.
     // Del resto quedan las capas y las marcas de pasada, que bastan para clasificarlos.
-    const lista = grupos
-      .map((c) => ({ c, contexto: contextoCruce(c, arq, san, capas) }))
+    const nuevos = grupos.filter((g) => !g.some((c) => reportados.some((q) => mismo(q, c))));
+    for (const g of nuevos) reportados.push(...g);
+    const lista = nuevos
+      .map((c) => ({ c, contexto: contextoCruce(c, arq, san, capas, fa, fs) }))
       .sort((a, b) => Number(CHOQUE.test(b.contexto)) - Number(CHOQUE.test(a.contexto)))
       .map(({ c, contexto }, i) => {
         const px = c.reduce((s, q) => s + q.px, 0) / c.length,
@@ -364,6 +456,11 @@ export function compararPlanos(a: Plano, b: Plano, puntos?: number[]) {
       "PASADA INSUFICIENTE es un choque a resolver; una PASADA DIBUJADA o un texto de pasada junto al cruce, sin " +
       "esas marcas, indica que probablemente está prevista.",
   ];
+  for (const p of [a, b]) {
+    const u = metrosPorUnidad(p);
+    if (u.real && u.real !== u.declarada)
+      lineas.push(p.nombre + " declara " + (u.declarada || "sin unidades") + ", pero sus muros miden como " + u.real + ": se usa " + u.real + ".");
+  }
   const segundo = niveles(b);
   for (const [piso, valores] of niveles(a)) {
     const otros = segundo.get(piso);

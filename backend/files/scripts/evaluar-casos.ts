@@ -30,6 +30,8 @@ interface Verdad {
   ejes: Record<string, string>;
   principal: string;
   segundo: string;
+  /** Unidades de dibujo del plano principal, en las que vienen los puntos. Por omisión, metros. */
+  unidades?: "m" | "cm" | "mm";
   items: Item[];
 }
 interface Catalogo {
@@ -38,6 +40,7 @@ interface Catalogo {
 
 /** Un candidato corresponde a un cruce de la verdad si está a menos de esto (m, plano principal). */
 const TOLERANCIA = 0.3;
+const POR_METRO = { m: 1, cm: 100, mm: 1000 } as const;
 const PUERTAS = { encontrados: 1, clasificacion: 0.95, falsas_altas: 0 };
 
 const rss = () => Math.round(process.memoryUsage().rss / 1024 ** 2);
@@ -70,7 +73,7 @@ async function evaluarCaso(dir: string, v: Verdad) {
   for (const c of lista) {
     const cerca = v.items
       .map((it) => ({ it, d: Math.hypot(it.punto[0] - c.x, it.punto[1] - c.y) }))
-      .filter((x) => x.d <= TOLERANCIA)
+      .filter((x) => x.d <= TOLERANCIA * POR_METRO[v.unidades ?? "m"])
       .sort((a, b) => a.d - b.d)[0];
     if (cerca) de.set(cerca.it.id, [...(de.get(cerca.it.id) ?? []), c]);
     else sueltos.push(c);
@@ -178,17 +181,19 @@ for (const d of dirs) {
   try {
     resultados.push(await evaluarCaso(join(raiz, d), v));
   } catch (e) {
+    // Un caso que no se puede leer cuenta: queda en la salida y hace fallar la corrida.
     console.log(`${v.id}: ERROR ${e instanceof Error ? e.message : String(e)}`);
+    process.exitCode = 1;
   }
 }
 
 console.log("\n## Por caso\n");
-console.log("| Caso | Conjunto | Alineación | Capas | Tamaño | Red | Base | Encontrados | Clasif. por datos | Falsas altas | Duplicados | Sueltos | Evidencia | ms | RSS |");
-console.log("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+console.log("| Caso | Conjunto | Ejes del caso | Base | Encontrados | Clasif. por datos | Falsas altas | Duplicados | Sueltos | Evidencia | ms | RSS |");
+console.log("|---|---|---|---|---|---|---|---|---|---|---|---|");
 for (const r of resultados) {
   const e = r.ejes;
   const base = r.base ? r.base.replace(/^Base /, "").split(" → ")[0].slice(0, 28) : "sin alinear";
-  console.log(`| ${r.id} | ${r.conjunto} | ${e.alineacion} | ${e.capas} | ${e.tamano} | ${e.red} | ${base}${r.parcial ? " (parcial)" : ""} | ${r.encontrados}/${r.reales} | ${r.clasificados_bien}/${r.encontrados} | ${r.falsas_altas.length} | ${r.duplicados} | ${r.sueltos} | ${r.caracteres} car. | ${r.ms} | ${r.rss} |`);
+  console.log(`| ${r.id} | ${r.conjunto} | ${Object.values(e).join(" · ")} | ${base}${r.parcial ? " (parcial)" : ""} | ${r.encontrados}/${r.reales} | ${r.clasificados_bien}/${r.encontrados} | ${r.falsas_altas.length} | ${r.duplicados} | ${r.sueltos} | ${r.caracteres} car. | ${r.ms} | ${r.rss} |`);
 }
 console.log("\n## Fallas por cruce\n");
 for (const r of resultados)
