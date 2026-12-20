@@ -6,12 +6,7 @@ import { boton, campo } from "@/components/ui";
 import { Interferencias3d } from "./interferencias-3d";
 import { QueEsEsto } from "@/components/texto-recortable";
 
-const roles = [
-  ["arquitectura", "Arquitectura", /arquitect|\barq\b/i],
-  ["estructura", "Estructura", /estruct|c[aá]lculo/i],
-  ["agua", "Agua potable", /agua|potable/i],
-  ["alcantarillado", "Alcantarillado", /alcantar|desag/i],
-] as const;
+import { disciplinaIfc, roles } from "@/lib/planos-ifc";
 
 export function DescargaModelo3d({ pid, planos }: { pid: string; planos: Documento[] }) {
   const [elegidos, setElegidos] = useState<Record<string, string>>({});
@@ -22,8 +17,8 @@ export function DescargaModelo3d({ pid, planos }: { pid: string; planos: Documen
   const opciones = planos.filter(
     (d) => !/el[eé]ctri|alumbrado|empalme|canalizaci[oó]n/i.test(d.nombre + " " + d.ultima_version.archivo),
   );
-  const seleccion = roles.map(([rol, label, re]) => {
-    const posibles = opciones.filter((d) => re.test(d.nombre + " " + d.ultima_version.archivo));
+  const seleccion = roles.map(([rol, label]) => {
+    const posibles = opciones.filter((d) => disciplinaIfc(d.nombre + " " + d.ultima_version.archivo) === rol);
     const id = elegidos[rol] ?? (posibles.length === 1 ? posibles[0].ultima_version.id : "");
     return { rol, label, id: opciones.some((d) => d.ultima_version.id === id) ? id : "" };
   });
@@ -32,6 +27,7 @@ export function DescargaModelo3d({ pid, planos }: { pid: string; planos: Documen
     return d ? `${d.nombre} (v${d.ultima_version.numero})` : undefined;
   };
   const completos = seleccion.every((p) => p.id) && new Set(seleccion.map((p) => p.id)).size === roles.length;
+  const faltan = seleccion.filter(p => !p.id).map(p => p.label);
   const params = new URLSearchParams({ altura, unidad });
   for (const { rol, id } of seleccion) params.set(rol, id);
   const base = "/api/agentes/proyectos/" + encodeURIComponent(pid);
@@ -50,7 +46,9 @@ export function DescargaModelo3d({ pid, planos }: { pid: string; planos: Documen
       const link = document.createElement("a");
       link.href = URL.createObjectURL(blob);
       link.download = "Muzubi-3D.ifc";
+      document.body.appendChild(link);
       link.click();
+      link.remove();
       setTimeout(() => URL.revokeObjectURL(link.href), 30000);
       setEstado("IFC4 generado con los cuatro planos seleccionados.");
     } catch (error) {
@@ -132,7 +130,7 @@ export function DescargaModelo3d({ pid, planos }: { pid: string; planos: Documen
         <button type="button" className={`${boton.primario} w-full`} disabled={cargando || !completos} onClick={descargar}>
           {cargando ? "Generando sólidos…" : "Descargar modelo 3D (IFC)"}
         </button>
-        <p role="status" className="text-texto-3">{!completos ? "Falta elegir cuatro versiones diferentes." : estado}</p>
+        <p role="status" className="text-texto-3">{faltan.length ? "Selecciona los planos pendientes de " + faltan.join(", ") + "." : !completos ? "Elige un archivo distinto para cada disciplina." : estado}</p>
         <Interferencias3d versiones={seleccion.map(({id,label})=>({id,nombre:opciones.find(d=>d.ultima_version.id===id)?.nombre ?? label}))} key={url} url={url} bloqueado={!completos || cargando} />
       </div>
     </details>
