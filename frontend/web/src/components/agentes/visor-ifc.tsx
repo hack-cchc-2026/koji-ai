@@ -6,11 +6,13 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { CSS2DObject, CSS2DRenderer } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import { IfcAPI } from "web-ifc";
 
-import type { Observacion, Rol } from "@/api/agentes-tipos";
+import type { Observacion, Revision, Rol } from "@/api/agentes-tipos";
 import { errorDeRespuesta } from "@/api/client";
+import { IndicadorScroll } from "@/components/indicador-scroll";
 import { cx, MensajeError } from "@/components/ui";
 import { leerModelo } from "@/lib/ifc";
 import { curva, EASE, movimientoReducido } from "@/lib/movimiento";
+import { SelloDecision } from "./decision";
 
 /**
  * Visor del IFC de una revisión: el mismo archivo que se descarga, así que muestra lo que recibe
@@ -111,6 +113,10 @@ interface Props {
   todas?: Observacion[];
   /** Avisa qué observaciones quedaron con pin en el modelo (las demás no tienen dónde ir en 3D). */
   alPines?: (ids: ReadonlySet<string>) => void;
+  /** La revisión, para el sello de decisión de la ficha. */
+  rev?: Revision;
+  /** Abre el mismo panel de decisión que la lista (`abrirDecision` de vista-revision). */
+  alDecidir?: (id: string, desde?: HTMLElement | null) => void;
 }
 
 interface Escena {
@@ -195,7 +201,7 @@ function CargaModelo() {
   );
 }
 
-export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, alto = "h-140", todas, alPines }: Props) {
+export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, alto = "h-140", todas, alPines, rev, alDecidir }: Props) {
   const caja = useRef<HTMLDivElement>(null);
   const escena = useRef<Escena | null>(null);
   const elegir = useRef(onSeleccion);
@@ -508,7 +514,7 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
       const rotular = (texto: string, pos: THREE.Vector3, token: string) => {
         const envoltura = document.createElement("div");
         const r = document.createElement("div");
-        r.className = "rotulo whitespace-nowrap border bg-lienzo/90 px-1.5 py-0.5 font-mono";
+        r.className = "whitespace-nowrap border bg-lienzo/70 px-1 py-px font-mono text-rotulo leading-none";
         r.style.color = `var(--color-${token})`;
         r.style.borderColor = `var(--color-${token})`;
         r.textContent = texto;
@@ -543,7 +549,7 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
       // CSS2DRenderer reescribe el transform del elemento: el desplazamiento va en un hijo.
       const ancla = document.createElement("div");
       const ficha = document.createElement("div");
-      ficha.className = "rotulo border border-peligro bg-superficie px-2 py-1 text-peligro whitespace-nowrap";
+      ficha.className = "rotulo border border-peligro bg-superficie/70 px-1.5 py-px leading-tight text-peligro whitespace-nowrap";
       ficha.style.transform = "translate(48px, -48px)";
       ancla.appendChild(ficha);
       const etiqueta = new CSS2DObject(ancla);
@@ -636,6 +642,14 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
       let encuadre: { eje: boolean | null } = { eje: null };
       // Si la persona arrastra o hace zoom durante el viaje, el viaje se corta y manda ella.
       controles.addEventListener("start", () => cancelAnimationFrame(vuelo));
+      // Mientras la persona gira o arrastra, los rótulos se apartan para dejar ver la geometría.
+      const capaRotulos = etiquetas.domElement;
+      capaRotulos.style.transition = quieto ? "none" : "opacity 120ms ease-out";
+      // Solo al arrastrar (la rueda también dispara start/end y haría parpadear los rótulos).
+      let apretado = false;
+      renderer.domElement.addEventListener("pointerdown", () => (apretado = true));
+      controles.addEventListener("start", () => { if (apretado) capaRotulos.style.opacity = "0"; });
+      controles.addEventListener("end", () => { apretado = false; capaRotulos.style.opacity = "1"; });
       const volarA = (destino: THREE.Vector3, haciaC: THREE.Vector3) => {
         cancelAnimationFrame(vuelo);
         if (quieto || movimientoReducido()) {
@@ -994,27 +1008,53 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
                     <p style={linea(1)} className="ficha-linea max-w-[52ch] text-cuerpo font-semibold leading-snug text-texto">{elegida.titulo}</p>
                   )}
                 </div>
-                {elegida.detalle && <div style={linea(2)} className="ficha-linea"><CuerpoFicha key={elegida.id} texto={elegida.detalle} /></div>}
-                <div style={linea(3)} className="ficha-linea grid gap-2 border-t border-borde pt-3">
-                  {conPin && !conPin.has(elegida.id) ? (
-                    <p className="text-meta text-texto-2"><span className="text-texto">Sin ubicación en el modelo 3D.</span> No trae un punto que se pueda marcar en la maqueta: se revisa en el plano 2D o en su recinto.</p>
-                  ) : elementos.length > 0 ? (
-                    <div className="grid gap-0.5">
-                      <p className="rotulo">Elementos en el punto</p>
-                      {elementos.map((e, i) => (
-                        <p key={e} className="text-meta text-texto">{i > 0 && <span className="text-peligro">× </span>}{e}</p>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-meta text-texto-3">No hay elementos del modelo en este punto: la observación está ubicada en su recinto.</p>
-                  )}
-                  {(elegida.ubicacion?.recinto || (elegida.ubicacion?.x != null && elegida.ubicacion?.y != null)) && (
-                    <dl className="grid grid-cols-[auto_1fr] gap-x-3 text-meta">
-                      {elegida.ubicacion?.recinto && <><dt className="text-texto-3">Recinto</dt><dd className="text-texto">{elegida.ubicacion.recinto}</dd></>}
-                      {elegida.ubicacion?.x != null && elegida.ubicacion?.y != null && <><dt className="text-texto-3">Punto en planta</dt><dd className="font-mono text-texto">x {num(elegida.ubicacion.x)} · y {num(elegida.ubicacion.y)} m</dd></>}
-                    </dl>
-                  )}
-                </div>
+                {conPin && !conPin.has(elegida.id) && (
+                  <p style={linea(2)} className="ficha-linea text-meta text-texto-2"><span className="text-texto">Sin ubicación en el modelo 3D.</span> No trae un punto que se pueda marcar en la maqueta: se revisa en el plano 2D o en su recinto.</p>
+                )}
+                {/* Lo largo (detalle técnico, elementos y punto) va plegado: lo visible cabe sin scroll. */}
+                <details style={linea(3)} className="ficha-linea group border-t border-borde pt-3">
+                  <summary className="flex cursor-pointer list-none items-center gap-2 text-meta text-texto-2 hover:text-texto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-acento [&::-webkit-details-marker]:hidden">
+                    <svg viewBox="0 0 10 10" className="size-2.5 shrink-0 -rotate-90 transition-transform duration-(--dur-corto) group-open:rotate-0 motion-reduce:transition-none" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden><path d="m2 3.5 3 3 3-3" /></svg>
+                    <span className="min-w-0 truncate">
+                      {[
+                        elegida.detalle && "Detalle técnico",
+                        elementos.length > 0 && `${elementos.length} ${elementos.length === 1 ? "elemento" : "elementos"} en el punto`,
+                        elegida.ubicacion?.recinto,
+                      ].filter(Boolean).join(" · ") || "Ubicación"}
+                    </span>
+                  </summary>
+                  <div className="mt-3 grid gap-3">
+                    {elegida.detalle && <CuerpoFicha key={elegida.id} texto={elegida.detalle} />}
+                    {conPin && !conPin.has(elegida.id) ? null : elementos.length > 0 ? (
+                      <div className="grid gap-0.5">
+                        <p className="rotulo">Elementos en el punto</p>
+                        {elementos.map((e, i) => (
+                          <p key={e} className="text-meta text-texto">{i > 0 && <span className="text-peligro">× </span>}{e}</p>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-meta text-texto-3">No hay elementos del modelo en este punto: la observación está ubicada en su recinto.</p>
+                    )}
+                    {(elegida.ubicacion?.recinto || (elegida.ubicacion?.x != null && elegida.ubicacion?.y != null)) && (
+                      <dl className="grid grid-cols-[auto_1fr] gap-x-3 text-meta">
+                        {elegida.ubicacion?.recinto && <><dt className="text-texto-3">Recinto</dt><dd className="text-texto">{elegida.ubicacion.recinto}</dd></>}
+                        {elegida.ubicacion?.x != null && elegida.ubicacion?.y != null && <><dt className="text-texto-3">Punto en planta</dt><dd className="font-mono text-texto">x {num(elegida.ubicacion.x)} · y {num(elegida.ubicacion.y)} m</dd></>}
+                      </dl>
+                    )}
+                  </div>
+                </details>
+                {(alDecidir || (rev && elegida.decision)) && (
+                  <div className="flex min-w-0 items-center justify-between gap-3 border-t border-borde pt-3">
+                    {rev && elegida.decision ? <span className="min-w-0 truncate"><SelloDecision rev={rev} o={elegida} /></span> : <span className="text-meta text-texto-3">Falta tu decisión</span>}
+                    {alDecidir && (
+                      <button type="button" onClick={(e) => alDecidir(elegida.id, e.currentTarget)}
+                        className="shrink-0 text-meta font-medium text-acento hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-acento">
+                        {elegida.decision ? "Editar decisión" : "Decidir"} →
+                      </button>
+                    )}
+                  </div>
+                )}
+                <IndicadorScroll className="-mx-4 -mb-4" />
               </aside>
           )}
 

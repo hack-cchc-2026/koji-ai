@@ -25,6 +25,7 @@ import type { Caja } from "./colocar-rotulos";
 import { type BajoMesa, CapaAgentes, Hilo, LineaTiempo, Mesa, TarjetaContexto, TINTA, useReproduccion } from "./mesa-revision";
 import { FranjaCiclo, type PasoCiclo, pasosCiclo } from "./ciclo";
 import { VistaV2 } from "./correccion";
+import { IndicadorScroll } from "@/components/indicador-scroll";
 import { HojaDecision } from "./decision";
 import { Conclusion, InformeDetalle } from "./informe";
 import { ChipsLectura, TextoLectura } from "./lectura";
@@ -193,6 +194,9 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
   // Con el plano en grande, la mesa chica se puede plegar a su barra para despejar el plano.
   // Parte plegada para no tapar el plano; se abre sola al reproducir.
   const [mesaPlegada, setMesaPlegada] = useState(true);
+  /** La pastilla "Reproducir" del lienzo se va tras la primera reproducción (solo en esta sesión). */
+  const [yaReprodujo, setYaReprodujo] = useState(false);
+  if (r.jugando && !yaReprodujo) setYaReprodujo(true); // también si se reprodujo desde la barra o el teclado
   // Terminada, lo primero son las observaciones (el entregable); en vivo, la conversación.
   const [pestana, setPestana] = useState<"hilo" | "observaciones">(vivo && !enlace.obs ? "hilo" : "observaciones");
   // Qué traza está abierta en la tabla. La primera grave parte abierta: así se entiende sin explicarla.
@@ -236,7 +240,7 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
       setPestana("observaciones");
     }
   };
-  const [ctx, setCtx] = useState<{ rol: Rol; x: number; y: number } | null>(null);
+  const [ctx, setCtx] = useState<{ rol: Rol; x: number; y: number; alto: number } | null>(null);
   const escena = useRef<HTMLDivElement>(null);
   const { data: contextos } = useContextos(ejemplo ? null : pid);
   const gris = useCallback(() => ({ id: "base", color: "var(--color-texto-3)" }), []);
@@ -318,6 +322,7 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
     });
   };
   const reproducir = () => {
+    setYaReprodujo(true);
     setMesaPlegada(false);
     salirDelModelo();
     r.jugar();
@@ -596,7 +601,7 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
             {(["lista", "tabla"] as const).map((v) => (
               <button key={v} type="button" aria-pressed={vista === v} onClick={() => setVista(v)}
                 className={cx("px-3 py-1.5 text-meta", vista === v ? "bg-superficie-2 text-texto" : "text-texto-2 hover:text-texto")}>
-                {v === "lista" ? "Lista" : "Tabla"}
+                {v === "lista" ? "Planta" : "Planilla"}
               </button>
             ))}
           </div>
@@ -615,7 +620,7 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
               <VisorIfc key={enlaceIfc} url={enlaceIfc} plano={rev.plano} alto="h-full"
                 observaciones={filtro && filtro !== "orquestador" ? rev.observaciones.filter((o) => o.rol === filtro) : rev.observaciones}
                 todas={rev.observaciones} alPines={setPines3d}
-                seleccion={elegida} onSeleccion={setElegida} />
+                seleccion={elegida} onSeleccion={setElegida} rev={rev} alDecidir={abrirDecision} />
             </div>
           )}
           {/* El plano, en grande (con el 3D a la vista, solo se esconde: no pierde el encuadre) */}
@@ -671,7 +676,15 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
                 alContexto={(rol, x, y) => {
                   // El visor con su reproductor (la columna entera), no solo el visor.
       const b = escena.current?.parentElement?.getBoundingClientRect();
-                  if (b) setCtx({ rol, x: Math.min(b.width - 330, Math.max(8, x - b.left + 10)), y: Math.min(b.height - 330, Math.max(8, y - b.top - 10)) });
+                  if (b) {
+                    // Junto al ícono; con texto, sube lo necesario para crecer hasta ~60vh dentro de la escena
+                    // (más allá, scroll). Sin texto, la tarjeta es corta y se queda junto al ícono.
+                    const h = escena.current?.clientHeight ?? b.height;
+                    const largo = !!contextos?.find((c) => c.rol === rol)?.contexto?.markdown;
+                    const alto = largo ? Math.min(window.innerHeight * 0.6, h - 16) : 330;
+                    const top = Math.max(8, Math.min(h - alto - 8, y - b.top - 10));
+                    setCtx({ rol, x: Math.min(b.width - 330, Math.max(8, x - b.left + 10)), y: top, alto: h - top - 8 });
+                  }
                 }} />
             </div>
           </motion.div>
@@ -686,20 +699,21 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
               </button>
             ))}
           </div>}
-          {/* Llamado claro a reproducir cuando la escena está quieta al final */}
-          {!r.jugando && r.t >= linea.dur - 0.01 && !vivo && grande !== "modelo" && (
+          {/* Atajo compacto a reproducir: abajo a la izquierda, a la derecha de la mesa (no tapa pines del
+              centro). Se va tras la primera reproducción de la sesión; después queda el ▶ de la barra. */}
+          {!yaReprodujo && !r.jugando && r.t >= linea.dur - 0.01 && !vivo && grande !== "modelo" && (
             <button type="button" onClick={() => { r.ir(0); reproducir(); }} data-sobre-lienzo
-              className="absolute bottom-14 right-4 z-30 flex items-center gap-3 border border-acento-borde bg-lienzo px-5 py-3 text-cuerpo font-medium text-texto hover:bg-acento-fondo">
-              <span className="grid size-7 place-items-center bg-acento text-sobre-claro" aria-hidden>
-                <svg viewBox="0 0 10 10" className="size-3"><path d="M2 1v8l7-4z" fill="currentColor" /></svg>
+              title={`Reproducir la revisión · ${Math.round(linea.dur / r.vel)} s a ${r.vel}×`}
+              className="absolute bottom-11 left-90 z-30 flex h-7 items-center gap-2 border border-acento-borde bg-lienzo pl-1 pr-2.5 text-meta font-medium text-texto hover:bg-acento-fondo">
+              <span className="grid size-5 place-items-center bg-acento text-sobre-claro" aria-hidden>
+                <svg viewBox="0 0 10 10" className="size-2.5"><path d="M2 1v8l7-4z" fill="currentColor" /></svg>
               </span>
-              Reproducir la revisión
-              <span className="font-mono text-meta text-texto-2">{Math.round(linea.dur / r.vel)} s a {r.vel}×</span>
+              Reproducir
             </button>
           )}
           <AnimatePresence>
             {ctx && (
-              <TarjetaContexto key={ctx.rol} rol={ctx.rol} pid={pid} x={ctx.x} y={ctx.y}
+              <TarjetaContexto key={ctx.rol} rol={ctx.rol} pid={pid} x={ctx.x} y={ctx.y} alto={ctx.alto}
                 ctx={contextos?.find((c) => c.rol === ctx.rol)?.contexto} alCerrar={() => setCtx(null)} />
             )}
           </AnimatePresence>
@@ -768,6 +782,7 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
                 ))}
               </ul>
             )}
+            <IndicadorScroll />
           </div>
           </>)}
         </aside>
@@ -785,6 +800,7 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
       <AnimatePresence>
         {obsDecidiendo && (
           <HojaDecision key={obsDecidiendo.id} rev={rev} o={obsDecidiendo} ejemplo={ejemplo} alDecidir={alDecidir} alCerrar={cerrarDecision}
+            alSiguiente={(id) => abrirDecision(id, abridor.current)}
             alVerMomento={linea.pasos.some((p) => p.obs?.id === obsDecidiendo.id && p.m.tipo === "observacion") ? () => verComoLlegaron(obsDecidiendo.id) : undefined} />
         )}
       </AnimatePresence>
