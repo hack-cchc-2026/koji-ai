@@ -138,6 +138,49 @@ interface Escena {
   cambios: (lista: Cambio3D[]) => void;
 }
 
+/**
+ * La forma de algo agregado en la v2, en metros, con el origen en el piso: ducto vertical, pasada
+ * (manga con su sello a media altura), cámara baja, tabique, tramo de cañería en el piso, artefacto o
+ * una marca. `crece` dice por qué eje entra animado; `alto`, dónde va el rótulo.
+ */
+function formaAgregada(forma: Cambio3D["forma"] & string, material: (opacidad?: number) => THREE.Material) {
+  const grupo = new THREE.Group();
+  const malla = (g: THREE.BufferGeometry, x: number, y: number, z = 0, opacidad?: number) => {
+    const m = new THREE.Mesh(g, material(opacidad));
+    m.position.set(x, y, z);
+    grupo.add(m);
+    return m;
+  };
+  if (forma === "ducto") {
+    malla(new THREE.CylinderGeometry(0.09, 0.09, 2.4, 24), 0, 1.2);
+    return { grupo, alto: 2.4, crece: "y" as const };
+  }
+  if (forma === "pasada") {
+    malla(new THREE.CylinderGeometry(0.06, 0.06, 0.6, 20), 0, 1, 0).rotation.z = Math.PI / 2;
+    malla(new THREE.TorusGeometry(0.12, 0.025, 10, 32), 0, 1, 0).rotation.y = Math.PI / 2;
+    return { grupo, alto: 1.2, crece: "todo" as const };
+  }
+  if (forma === "camara") {
+    malla(new THREE.BoxGeometry(0.6, 0.3, 0.6), 0, 0.15);
+    return { grupo, alto: 0.4, crece: "y" as const };
+  }
+  if (forma === "tabique") {
+    malla(new THREE.BoxGeometry(1.2, 2.4, 0.1), 0, 1.2, 0, 0.5);
+    return { grupo, alto: 2.4, crece: "y" as const };
+  }
+  if (forma === "trazado") {
+    // Tramo de 1,5 m que sale del pin: crece a lo largo.
+    malla(new THREE.CylinderGeometry(0.05, 0.05, 1.5, 16), 0.75, 0.15).rotation.z = Math.PI / 2;
+    return { grupo, alto: 0.4, crece: "x" as const };
+  }
+  if (forma === "artefacto") {
+    malla(new THREE.BoxGeometry(0.45, 0.8, 0.45), 0, 0.4);
+    return { grupo, alto: 0.9, crece: "y" as const };
+  }
+  malla(new THREE.OctahedronGeometry(0.15), 0, 1.2);
+  return { grupo, alto: 1.4, crece: "todo" as const };
+}
+
 /** Viaje de la cámara a un cruce: entre --dur-largo y --dur-escena, porque recorre la maqueta. */
 const VIAJE_MS = 600;
 
@@ -735,19 +778,20 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
         const objetos: THREE.Object3D[] = [];
         const rotulos: CSS2DObject[] = [];
         if (c.k === "agregar") {
-          const alto = 2.4;
-          const ducto = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, alto, 24),
-            new THREE.MeshLambertMaterial({ color: color("diff-agregado"), emissive: color("diff-agregado"), emissiveIntensity: 0.45, ...sobre }));
-          const base = en(c.dx, c.dy, pisoV2);
-          ducto.renderOrder = 3;
-          objetos.push(ducto);
-          const r = rotuloV2(c.rotulo, en(c.dx, c.dy, pisoV2 + alto), "diff-agregado");
-          rotulos.push(r);
+          // Cada cosa agregada con su forma, en metros, apoyada en el piso junto al pin: crece desde
+          // su base (o a lo largo, si es un tramo horizontal) y lleva su rótulo encima.
+          const { grupo, alto, crece } = formaAgregada(c.forma ?? "marca", (opacidad = 1) =>
+            new THREE.MeshLambertMaterial({ color: color("diff-agregado"), emissive: color("diff-agregado"), emissiveIntensity: 0.45, ...sobre, opacity: opacidad }));
+          grupo.position.copy(en(c.dx, c.dy, pisoV2));
+          grupo.traverse((o) => (o.renderOrder = 3));
+          objetos.push(grupo);
+          const texto = c.rotulo.length > 32 ? c.rotulo.slice(0, 31) + "…" : c.rotulo;
+          rotulos.push(rotuloV2(texto, en(c.dx, c.dy, pisoV2 + alto), "diff-agregado"));
           animar((k) => {
             const s = Math.max(k, 0.001);
-            ducto.scale.set(1, s, 1);
-            ducto.position.set(base.x, base.y + (alto * s) / 2, base.z);
-            r.position.y = base.y + alto * s;
+            if (crece === "y") grupo.scale.set(1, s, 1);
+            else if (crece === "x") grupo.scale.set(s, 1, 1);
+            else grupo.scale.setScalar(s);
           });
         } else if (c.k === "mover") {
           const y = pisoV2 + 0.4;
@@ -792,9 +836,12 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
         const e = enV2.get(clave)!;
         for (const o of e.objetos) {
           v2.remove(o);
-          const m = o as THREE.Mesh;
-          m.geometry.dispose();
-          (m.material as THREE.Material).dispose();
+          o.traverse((h) => {
+            const m = h as THREE.Mesh;
+            if (!m.geometry) return;
+            m.geometry.dispose();
+            (m.material as THREE.Material).dispose();
+          });
         }
         for (const r of e.rotulos) scene.remove(r);
         enV2.delete(clave);
