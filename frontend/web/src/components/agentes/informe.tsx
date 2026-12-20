@@ -6,10 +6,10 @@ import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import { enCurso, NOMBRE } from "@/api/agentes";
 import type { Observacion, Postura, Revision, Rol } from "@/api/agentes-tipos";
 import { DUR, EASE } from "@/lib/movimiento";
-import { boton, cx, Tarjeta } from "@/components/ui";
+import { cx, Tarjeta } from "@/components/ui";
 import { SEVERIDAD } from "./estado";
 import { POSTURA } from "./mesa-revision";
-import { ResumenDecision, SelloDecision } from "./decision";
+import { AccionesDecision, ResumenDecision, SelloDecision } from "./decision";
 import { describirId, especialidadDeId } from "./disciplinas";
 import { estructurarConclusion, type LineaConclusion } from "./conclusion-estructurada";
 import { IconoEspecialidad } from "./icono-especialidad";
@@ -282,12 +282,14 @@ const APILADA = "order-2 basis-full";
 const POSTURA_CORTA: Record<Postura, string> = { de_acuerdo: "de acuerdo", objeta: "objeta", interferencia: "interfiere" };
 
 /** Debajo de la escena: la tabla de observaciones con su trazabilidad y, plegado, quién respondió a quién. */
-export function InformeDetalle({ ahora, rev, linea, t, alVer, alIr, plano, pid, abierta, setAbierta, alAbrirDecision }: {
+export function InformeDetalle({ ahora, rev, linea, t, alVer, alIr, plano, pid, abierta, setAbierta, alAbrirDecision, alActualizar }: {
   ahora: HastaAhora; rev: Revision; linea: Linea; t: number; alVer: (obs?: string) => void;
   pid: string; abierta: string | null; setAbierta: (id: string | null) => void;
   alIr: (t: number) => void; plano: string;
   /** Abre el panel de decisión; recibe el botón que lo abrió (vuelve ahí el foco). */
   alAbrirDecision: (id: string, desde: HTMLElement) => void;
+  /** Recibe la revisión con la decisión deshecha (misma acción que en la lista). */
+  alActualizar?: (r: Revision) => void;
 }) {
   const [severidad, setSeveridad] = useState<Observacion["severidad"] | null>(null);
   const [rol, setRol] = useState<Rol | null>(null);
@@ -408,9 +410,7 @@ export function InformeDetalle({ ahora, rev, linea, t, alVer, alIr, plano, pid, 
                         <Traza rev={rev} o={o} linea={linea} t={t} plano={plano} alIr={alIr} pid={pid} />
                         <div className="flex flex-wrap items-start justify-between gap-3">
                           <ResumenDecision rev={rev} o={o} />
-                          <button type="button" className={o.decision ? boton.secundario : boton.primario} onClick={(e) => alAbrirDecision(o.id, e.currentTarget)}>
-                            {o.decision ? "Editar decisión" : "Decidir"}
-                          </button>
+                          <AccionesDecision rev={rev} o={o} alDecidir={(desde) => alAbrirDecision(o.id, desde)} alActualizar={alActualizar} />
                         </div>
                       </div>
                     </td>
