@@ -9,6 +9,7 @@ import type { PlanoExtraccion } from "@/api/archivos-tipos";
 import { cx } from "@/components/ui";
 import { leerConsulta, tieneJsonLargo } from "@/lib/consulta-cad";
 import { numero } from "@/lib/formato";
+import { IndicadorScroll } from "@/components/indicador-scroll";
 import { curva, DUR, EASE, movimientoReducido } from "@/lib/movimiento";
 import { type Caja, chocan, colocar, type Pieza } from "./colocar-rotulos";
 import { IconoEspecialidad } from "./icono-especialidad";
@@ -266,7 +267,7 @@ function reservados(tam: { w: number; h: number }, alFinal: boolean, mesa: Caja 
     { x: 0, y: tam.h - 34, w: tam.w, h: 34 }, // barra de atajos del lienzo
   ];
   if (mesa) r.push(mesa); // la mesa flotante, donde la dejó la persona
-  if (alFinal) r.push({ x: tam.w - 16 - 340, y: tam.h - 56 - 56, w: 340, h: 56 }); // "Reproducir la revisión"
+  if (alFinal) r.push({ x: 360, y: tam.h - 44 - 28, w: 120, h: 28 }); // "Reproducir" (pastilla junto a la mesa)
   return r;
 }
 
@@ -743,26 +744,27 @@ export function LineaTiempo({ linea, r, vivo, en3d = false, className }: { linea
 
 // ---------- Contexto de un agente ----------
 
-export function TarjetaContexto({ rol, ctx, pid, x, y, alCerrar }: { rol: Rol; ctx: Contexto | null | undefined; pid: string; x: number; y: number; alCerrar: () => void }) {
+export function TarjetaContexto({ rol, ctx, pid, x, y, alto, alCerrar }: { rol: Rol; ctx: Contexto | null | undefined; pid: string; x: number; y: number; alto?: number; alCerrar: () => void }) {
   return (
     <motion.div
       data-sobre-lienzo
       initial={{ opacity: 0, y: 4 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: DUR.corto, ease: EASE.entrada }}
-      className="absolute z-50 w-80 cursor-default border border-borde-fuerte bg-superficie text-meta text-texto shadow-lg"
-      style={{ left: x, top: y }}
+      className="absolute z-50 flex max-h-[60vh] w-80 cursor-default flex-col border border-borde-fuerte bg-superficie text-meta text-texto shadow-lg"
+      style={{ left: x, top: y, maxHeight: alto ? `min(60vh, ${Math.round(alto)}px)` : undefined }}
       role="dialog"
       aria-label={`Contexto de ${NOMBRE[rol]}`}
     >
-      <div className="flex items-center justify-between border-b border-borde px-3 py-2">
+      <div className="flex shrink-0 items-center justify-between border-b border-borde px-3 py-2">
         <span className="rotulo flex items-center gap-2"><span className="size-2" style={{ background: TINTA[rol] }} aria-hidden />Contexto · {NOMBRE[rol]}</span>
         <button type="button" className="grid size-6 place-items-center text-texto-3 hover:text-texto" onClick={alCerrar} aria-label="Cerrar contexto">✕</button>
       </div>
-      <div className="space-y-2 p-3">
+      {/* Crece con el texto hasta ~60vh; recién ahí aparece el scroll (uno solo, el del cuerpo). */}
+      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
         {ctx ? (
           <>
-            <pre className="max-h-44 overflow-auto whitespace-pre-wrap border border-borde bg-fondo p-2 font-mono text-rotulo leading-relaxed text-texto-2">{ctx.markdown}</pre>
+            <pre className="whitespace-pre-wrap border border-borde bg-fondo p-2 font-mono text-rotulo leading-relaxed text-texto-2">{ctx.markdown}</pre>
             {ctx.fuentes.length > 0 && (
               <>
                 <p className="rotulo">Fuentes</p>
@@ -775,7 +777,10 @@ export function TarjetaContexto({ rol, ctx, pid, x, y, alCerrar }: { rol: Rol; c
           <p className="text-texto-2">Este agente todavía no tiene contexto en el proyecto.</p>
         )}
         <p className="text-texto-3">Muzubi lo genera con IA desde las normas cargadas en el proyecto y el equipo lo puede editar a mano.</p>
-        <a href={`/proyectos/${pid}/agentes`} className="inline-block text-acento hover:underline">Ver o editar contextos</a>
+        <IndicadorScroll className="-mx-3 -mb-3" />
+      </div>
+      <div className="shrink-0 border-t border-borde px-3 py-2">
+        <a href={`/proyectos/${pid}/agentes`} className="inline-block text-acento hover:underline">Editar en Contextos →</a>
       </div>
     </motion.div>
   );
