@@ -10,6 +10,7 @@ import { fecha, numero } from "@/lib/formato";
 import { Migas } from "@/components/archivos/migas";
 import { cx, EstadoVacio, FilasEsqueleto, MensajeError, Tarjeta } from "@/components/ui";
 import { AplicarAgentes, aprobadosPorProyecto, marcadosIniciales } from "./aplicar-agentes";
+import { TextoRecortable } from "@/components/texto-recortable";
 import { Carpeta, disciplina, duracion, FASES, Persona, PildoraEstudio, plural, TextoConfianza } from "./comun";
 
 /** Un estudio de proyectos: qué revisó el agente, con qué métricas, con qué evidencia y qué concluyó. */
@@ -85,16 +86,18 @@ export function VistaEstudio({ eid }: { eid: string }) {
         <FraseAprendizaje e={e} aprobados={aprobadosTotal} />
         <Embudo e={e} aprobados={aprobadosTotal} />
         {e.resultado && (
-          <p className="max-w-prose text-meta text-texto-3">
-            <span className={cx("font-medium", NIVEL[e.resultado.calidad_global.nivel])}>Datos de calidad {e.resultado.calidad_global.nivel}:</span>{" "}
-            {e.resultado.calidad_global.explicacion}{" "}
-            {(e.resultado.limitaciones.length > 0 || e.resultado.evidencia_descartada.length > 0) && (
-              <button type="button" className="enlace" onClick={() => {
-                setPestana("conclusiones");
-                requestAnimationFrame(() => document.getElementById("limitaciones")?.scrollIntoView({ block: "start" }));
-              }}>Ver limitaciones</button>
-            )}
-          </p>
+          <div className="max-w-prose space-y-1 text-meta">
+            <p className="flex flex-wrap items-baseline gap-x-3">
+              <span className={cx("font-medium", NIVEL[e.resultado.calidad_global.nivel])}>Datos de calidad {e.resultado.calidad_global.nivel}</span>
+              {(e.resultado.limitaciones.length > 0 || e.resultado.evidencia_descartada.length > 0) && (
+                <button type="button" className="enlace" onClick={() => {
+                  setPestana("conclusiones");
+                  requestAnimationFrame(() => document.getElementById("limitaciones")?.scrollIntoView({ block: "start" }));
+                }}>Ver limitaciones</button>
+              )}
+            </p>
+            <TextoRecortable lineas={2} className="text-texto-3">{e.resultado.calidad_global.explicacion}</TextoRecortable>
+          </div>
         )}
         </div>
       </header>
@@ -322,7 +325,7 @@ function Perfil({ titulo, resumen, criterios, prefijo, aprobacion }: {
 }) {
   return (
     <Tarjeta titulo={titulo}>
-      <p className="max-w-prose px-5 pt-4 pb-2 text-cuerpo text-texto">{resumen}</p>
+      <TextoRecortable className="px-5 pt-4 pb-2 text-cuerpo text-texto box-content">{resumen}</TextoRecortable>
       {criterios.length ? (
         <ul className="divide-y divide-borde">
           {criterios.map((c, i) => {
@@ -445,9 +448,20 @@ function CalidadDatos({ proyectos, promedio }: { proyectos: ProyectoEstudio[]; p
                 <tr key={p.nombre} className="align-top" title={generica && p.nota ? p.nota : undefined}>
                   <td className="px-5 py-3.5">
                     <p className="text-cuerpo font-medium text-texto" title={p.nombre}>{nombreCorto(p.nombre)}</p>
-                    <p className="mt-0.5 text-texto-3" title="Archivos · planos con versiones · actas · RDI · especificaciones técnicas · memorias">
+                    <p className="mt-0.5 text-texto-2">
                       {[p.periodo, p.disciplinas.map(disciplina).join(", ")].filter(Boolean).join(" · ")}
-                      {" · "}{numero(total)} archivos, {p.documentos.versiones_planos} versionados, {p.documentos.actas} actas, {p.documentos.rdis} RDI, {p.documentos.especificaciones} EETT, {p.documentos.memorias} memorias
+                    </p>
+                    <p className="mt-0.5 text-texto-3" title="Archivos · planos con versiones · actas · RDI · especificaciones técnicas · memorias">
+                      {([
+                        [numero(total), "archivos"],
+                        [numero(p.documentos.versiones_planos), "versionados"],
+                        [numero(p.documentos.actas), "actas"],
+                        [numero(p.documentos.rdis), "RDI"],
+                        [numero(p.documentos.especificaciones), "EETT"],
+                        [numero(p.documentos.memorias), "memorias"],
+                      ] as const).map(([n, t], i) => (
+                        <span key={t}>{i > 0 && " · "}<span className="font-mono text-texto-2">{n}</span> {t}</span>
+                      ))}
                     </p>
                   </td>
                   {DIMENSIONES.map(([k]) => (
@@ -476,13 +490,19 @@ function ListaCasos({ casos }: { casos: Caso[] }) {
       {casos.map((c) => (
         <li key={c.id} className="px-5 py-5">
           <p className="max-w-prose text-cuerpo font-semibold text-texto">{c.interferencia}</p>
-          <p className="mt-1.5 max-w-prose text-cuerpo text-texto-2">
-            {c.cede && <><span className="font-medium text-texto">Cede {disciplina(c.cede)}:</span> </>}
-            {conPunto(c.como)} {conPunto(c.motivo)}
-            {c.decidido_por && <> Decidió: {conPunto(c.decidido_por)}</>}
-          </p>
+          <dl className="mt-2 grid max-w-prose grid-cols-[6rem_minmax(0,1fr)] gap-x-3 gap-y-1 text-cuerpo">
+            {c.cede && <><dt className="rotulo pt-1">Cede</dt><dd className="font-medium text-texto">{disciplina(c.cede)}</dd></>}
+            <dt className="rotulo pt-1">Cómo</dt>
+            <dd className="text-texto-2">{conPunto(c.como)}</dd>
+            <dt className="rotulo pt-1">Por qué</dt>
+            <dd className="text-texto-2">{conPunto(c.motivo)}</dd>
+            {c.decidido_por && <><dt className="rotulo pt-1">Decidió</dt><dd className="text-texto-2">{conPunto(c.decidido_por)}</dd></>}
+          </dl>
           <div className="mt-3 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-meta text-texto-3">
-            <span>{[c.disciplinas.map(disciplina).join(" / "), c.proyecto, c.id, `confianza ${c.confianza}`].join(" · ")}</span>
+            <span title={c.proyecto}>
+              {[c.disciplinas.map(disciplina).join(" / "), nombreCorto(c.proyecto), `confianza ${c.confianza}`].join(" · ")}
+              {" · "}<span className="font-mono">{c.id}</span>
+            </span>
             {(c.cita || c.fuente) && (
               <details className="basis-full">
                 <summary className="w-fit cursor-pointer hover:text-texto-2">Ver fuente</summary>

@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { Documento } from "@/api/archivos-tipos";
 import { boton, campo } from "@/components/ui";
 import { Interferencias3d } from "./interferencias-3d";
+import { QueEsEsto } from "@/components/texto-recortable";
 
 const roles = [
   ["arquitectura", "Arquitectura", /arquitect|\barq\b/i],
@@ -53,13 +54,18 @@ export function DescargaModelo3d({ pid, planos }: { pid: string; planos: Documen
     }
   };
   return (
-    <details className="rounded-xl border border-borde p-4 text-meta text-texto-2">
-      <summary className="cursor-pointer font-semibold">Modelo 3D preliminar · IFC4</summary>
-      <div className="mt-3 space-y-3">
-        <p>Selecciona cuatro planos distintos. La descarga excluye los eléctricos y no inicia una revisión.</p>
+    <details className="border border-borde text-meta text-texto-2">
+      <summary className="cursor-pointer px-3 py-2 font-medium text-texto">
+        Modelo 3D preliminar <span className="font-mono text-texto-3">IFC4</span>
+      </summary>
+      <div className="space-y-3 border-t border-borde p-3">
+        <ul className="list-disc space-y-0.5 pl-4">
+          <li>Elige cuatro planos distintos.</li>
+          <li>Excluye los eléctricos y no inicia una revisión.</li>
+        </ul>
         {seleccion.map(({ rol, label, id }) => (
-          <label className="block" key={rol}>
-            {label}
+          <label className="block space-y-1" key={rol}>
+            <span className="block">{label}</span>
             <select
               className={campo}
               value={id}
@@ -78,8 +84,8 @@ export function DescargaModelo3d({ pid, planos }: { pid: string; planos: Documen
             </select>
           </label>
         ))}
-        <label className="block">
-          Unidad de arquitectura
+        <label className="block space-y-1">
+          <span className="block">Unidad de arquitectura</span>
           <select
             className={campo}
             value={unidad}
@@ -95,8 +101,8 @@ export function DescargaModelo3d({ pid, planos }: { pid: string; planos: Documen
             <option value="m">Metros</option>
           </select>
         </label>
-        <label className="block">
-          Altura entre pisos (m)
+        <label className="block space-y-1">
+          <span className="block">Altura entre pisos <span className="font-mono">(m)</span></span>
           <input
             type="number"
             min="2"
@@ -112,14 +118,14 @@ export function DescargaModelo3d({ pid, planos }: { pid: string; planos: Documen
             }}
           />
         </label>
-        <p>
-          Se modela una vez cada planta identificada. Verifica la altura, las secciones, los diámetros y las cotas de
-          montaje estimadas antes de usar el modelo.
-        </p>
-        <button type="button" className={boton.secundario} disabled={cargando || !completos} onClick={descargar}>
+        <QueEsEsto titulo="Antes de usar el modelo">
+          <p>Se modela una vez cada planta identificada.</p>
+          <p>Verifica altura, secciones, diámetros y cotas de montaje: son estimados.</p>
+        </QueEsEsto>
+        <button type="button" className={`${boton.secundario} w-full`} disabled={cargando || !completos} onClick={descargar}>
           {cargando ? "Generando sólidos…" : "Descargar modelo 3D IFC"}
         </button>
-        <p role="status">{!completos ? "Falta elegir cuatro versiones diferentes." : estado}</p>
+        <p role="status" className="text-texto-3">{!completos ? "Falta elegir cuatro versiones diferentes." : estado}</p>
         <Interferencias3d versiones={seleccion.map(({id,label})=>({id,nombre:opciones.find(d=>d.ultima_version.id===id)?.nombre ?? label}))} key={url} url={url} bloqueado={!completos || cargando} />
       </div>
     </details>

@@ -12,6 +12,7 @@ import { errorLegible, numero, plural } from "@/lib/formato";
 import { cx, EstadoVacio, FilasEsqueleto, MensajeError } from "@/components/ui";
 import { colorAci, LienzoCad } from "./lienzo-cad";
 import { disciplinaPorNombre, pareceFierro } from "@/lib/cad";
+import { TextoRecortable } from "@/components/texto-recortable";
 
 /** Lo que el agente leerá de una versión: la extracción, una vez procesada. */
 export type VistaPlano = "lienzo" | "datos";
@@ -72,7 +73,7 @@ function Avisos({ avisos }: { avisos: string[] }) {
       </summary>
       <ul className="list-disc space-y-1 border-t border-borde py-3 pl-8 pr-4 text-meta text-texto-2">
         {avisos.map((a, i) => (
-          <li key={i}>{a}</li>
+          <li key={i} className="max-w-prose">{a}</li>
         ))}
       </ul>
     </details>
@@ -262,11 +263,11 @@ function ExtraccionPlano({ version, ex, vista }: { version: Version; ex: PlanoEx
           <span className="rotulo">Resumen general del plano</span>
           <span className="text-meta text-texto-3">Vista abreviada</span>
         </summary>
-        <pre className="max-h-96 overflow-auto whitespace-pre-wrap border-t border-borde bg-fondo p-4 font-mono text-meta leading-relaxed text-texto">
-          {ex.resumen_md}
-        </pre>
+        <div className="max-h-96 overflow-auto border-t border-borde bg-fondo p-4">
+          <pre className="max-w-prose whitespace-pre-wrap font-mono text-meta leading-relaxed text-texto">{ex.resumen_md}</pre>
+        </div>
       </details>
-      <MaterialPlano ruta={"/agentes/versiones/" + version.id + "/material"} titulo="Texto del plano por especialista · revisión individual" />
+      <MaterialPlano ruta={"/agentes/versiones/" + version.id + "/material"} titulo="Texto del plano por especialista" nota="Revisión individual" />
     </>
   );
 }
@@ -288,7 +289,7 @@ function LecturaConIA({ ia }: { ia: LecturaIA }) {
   return (
     <Seccion titulo="Lectura con IA" extra={ia.modelo}>
       <div className="space-y-3 border border-borde bg-superficie p-4 text-cuerpo">
-        <p className="max-w-prose text-texto">{ia.resumen}</p>
+        <TextoRecortable className="text-texto">{ia.resumen}</TextoRecortable>
         {porDisciplina.length > 0 && (
           <dl className="space-y-1.5">
             {porDisciplina.map(([d, capas]) => (
@@ -304,12 +305,19 @@ function LecturaConIA({ ia }: { ia: LecturaIA }) {
           </dl>
         )}
         {ia.recintos.length > 0 && (
-          <p className="text-meta text-texto-2">
-            <span className="font-medium text-texto">Recintos:</span> {ia.recintos.map((r) => `${r.etiqueta} (${r.uso})`).join(" · ")}
-          </p>
+          <div className="flex flex-wrap items-baseline gap-1.5">
+            <p className="rotulo w-24 shrink-0">Recintos</p>
+            <ul className="flex min-w-0 flex-1 flex-wrap gap-1.5">
+              {ia.recintos.map((r, i) => (
+                <li key={i} className="border border-borde bg-fondo px-1.5 py-0.5 text-meta text-texto">
+                  {r.etiqueta} <span className="text-texto-3">· {r.uso}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
         {ia.alertas.length > 0 && (
-          <ul className="list-disc space-y-0.5 border-l border-aviso-borde pl-5 text-meta text-aviso">
+          <ul className="max-w-prose list-disc space-y-0.5 border-l border-aviso-borde pl-5 text-meta text-aviso">
             {ia.alertas.map((a, i) => (
               <li key={i}>{a}</li>
             ))}
@@ -381,7 +389,7 @@ function ExtraccionNorma({ version, pid, ex }: { version: Version; pid: string; 
                         {c.despues && <span className="block truncate bg-diff-agregado-fondo px-1 text-diff-agregado">{c.despues}</span>}
                       </p>
                     )}
-                    <p className="whitespace-pre-wrap px-4 pb-4 pl-10 text-cuerpo leading-relaxed text-texto">{f.texto}</p>
+                    <p className="max-w-prose whitespace-pre-wrap box-content px-4 pb-4 pl-10 text-cuerpo leading-relaxed text-texto">{f.texto}</p>
                   </details>
                 </li>
               );
@@ -454,7 +462,7 @@ function DatosPlano({ ex }: { ex: PlanoExtraccion }) {
             ))}
           </dl>
           {!porDisc.get("electrico") && !porDisc.get("sanitario") && !porDisc.get("gas") && (
-            <p className="text-meta text-aviso">No se ven capas de instalaciones: los especialistas de eléctrico, sanitario y gas tendrán poco que revisar.</p>
+            <p className="max-w-prose text-meta text-aviso">Sin capas de instalaciones: eléctrico, sanitario y gas tendrán poco que revisar.</p>
           )}
         </div>
       </Seccion>
@@ -486,9 +494,12 @@ function DatosPlano({ ex }: { ex: PlanoExtraccion }) {
         </ul>
       </Seccion>
 
-      <Seccion titulo="Recintos por superficie" extra={recintosReales.length !== ex.recintos.length ? `${recintosReales.length} de ${ex.recintos.length} · sin etiquetas de fierros` : ex.recintos.length}>
+      <Seccion titulo="Recintos por superficie" extra={`${recintosReales.length !== ex.recintos.length ? `${recintosReales.length} de ${ex.recintos.length} · sin etiquetas de fierros` : ex.recintos.length} · ${unidadesReales(ex)}²`}>
         {recintos.length === 0 ? (
-          <p className="border border-borde bg-superficie p-4 text-cuerpo text-texto-2">No se detectaron recintos cerrados: sin recintos, los agentes ubican sus observaciones solo por coordenadas.</p>
+          <div className="space-y-1 border border-borde bg-superficie p-4">
+            <p className="text-cuerpo text-texto-2">No se detectaron recintos cerrados.</p>
+            <p className="text-meta text-texto-3">Los agentes ubicarán sus observaciones solo por coordenadas.</p>
+          </div>
         ) : (
           <ul className="space-y-1 border border-borde bg-superficie p-4">
             {recintos.map((r, i) => (
@@ -511,19 +522,23 @@ const TIPO_LEGIBLE: Record<string, string> = {
   ARC: "Arcos", SPLINE: "Curvas", HATCH: "Sombreados", ELLIPSE: "Elipses", SHAPE: "Formas", REGION: "Regiones", POINT: "Puntos", SOLID: "Rellenos",
 };
 
-export function MaterialPlano({ruta, titulo}: {ruta:string; titulo:string}) {
+export function MaterialPlano({ruta, titulo, nota}: {ruta:string; titulo:string; nota?: string}) {
   const [abierto, setAbierto] = useState(false);
   const material = useSWR(abierto ? ruta : null,
     (ruta: string) => apiFetch<{rol: string; texto: string}[]>(ruta));
 
   return (
-      <details className="border border-borde" onToggle={e => setAbierto(e.currentTarget.open)}>
-        <summary className="cursor-pointer px-4 py-3 text-meta">{titulo}</summary>
+      <details className="group border border-borde" onToggle={e => setAbierto(e.currentTarget.open)}>
+        <summary className="flex cursor-pointer items-center gap-2 px-4 py-3 hover:text-texto-2">
+          <svg viewBox="0 0 10 10" className="size-2.5 -rotate-90 text-texto-3 transition-transform duration-(--dur-corto) group-open:rotate-0" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden><path d="m2 3.5 3 3 3-3" /></svg>
+          <span className="rotulo">{titulo}</span>
+          {nota && <span className="text-meta text-texto-3">{nota}</span>}
+        </summary>
         {material.isLoading && <p className="px-4 pb-4 text-meta">Preparando lectura…</p>}
         {material.error && <p role="alert" className="px-4 pb-4 text-meta text-peligro">No se pudo obtener la lectura.</p>}
         {material.data?.map(m => <details key={m.rol} className="border-t border-borde px-4 py-3">
           <summary className="cursor-pointer text-meta capitalize">{m.rol}</summary>
-          <pre className="max-h-96 overflow-auto whitespace-pre-wrap font-mono text-meta">{m.texto}</pre>
+          <pre className="mt-2 max-h-96 max-w-prose overflow-auto whitespace-pre-wrap font-mono text-meta text-texto">{m.texto}</pre>
         </details>)}
       </details>
   );
