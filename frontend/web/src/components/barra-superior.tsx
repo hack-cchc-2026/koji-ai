@@ -51,7 +51,8 @@ export function BarraSuperior() {
                 flecha={flecha}
                 titulo={flecha ? `Volver a ${s.texto}` : undefined}
               >
-                <span className={cx("text-cuerpo", activa ? "font-medium text-texto" : "text-texto-2 group-hover:text-texto")}>{s.texto}</span>
+                {/* Solo la celda donde estás va en blanco; la sección, si hay ruta debajo, se lee como un nivel más. */}
+                <span className={cx("text-cuerpo", actual ? "font-medium text-texto" : "text-texto-2 group-hover:text-texto")}>{s.texto}</span>
               </CeldaBarra>
             );
           })}
@@ -63,7 +64,8 @@ export function BarraSuperior() {
             const esPadre = i === iPadre;
             return (
               <CeldaBarra key={i} href={!ultima ? c.href : undefined} actual={ultima} flecha={esPadre} titulo={esPadre ? `Volver a ${c.texto}` : undefined}>
-                {c.rotulo && <span className="rotulo">{c.rotulo}</span>}
+                {/* Rótulo sin condensar: el de cajetín (75 %) se lee como 9 px en un proyector. */}
+                {c.rotulo && <span className="shrink-0 font-mono text-rotulo uppercase tracking-wide text-texto-3">{c.rotulo}</span>}
                 <span className={cx("truncate text-cuerpo", ultima ? "font-medium text-texto" : "text-texto-2 underline-offset-4 group-hover:text-texto group-hover:underline")}>{c.texto}</span>
               </CeldaBarra>
             );
