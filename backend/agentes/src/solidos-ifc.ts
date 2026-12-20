@@ -2,7 +2,7 @@ import { conectarArtefactos } from "./terminales-3d";
 import { cabecera, estructura, num, texto, ErrorPlanoIfc } from "./ifc";
 import type { Documento3d, Tramo } from "./modelo-3d";
 
-import { resolverLosa, type Reserva } from "./losas-3d";
+import { losasPorNivel, type resolverLosa, type Reserva } from "./losas-3d";
 import { huella, type Planta, type Contorno, type Punto } from "./evidencia-3d";
 import { conectar } from "./redes-3d";
 export type Pieza = Tramo & {
@@ -21,6 +21,7 @@ export type Pieza = Tramo & {
   reservas?: Reserva[];
   avisosLosa?: string[];
   documentado?: boolean;
+  medido?: boolean;
   zFin?: number;
   puertos?: [number, number, number][];
   ancho: number;
@@ -197,9 +198,7 @@ export function* escribirSolidos(
   perfiles: Contorno[] = [],
   geometria = false,
 ) {
-  const losas = Array.from({ length: plantas.length + 1 }, (_, i) =>
-    resolverLosa(plantas[i - 1]?.losas?.cielo, plantas[i]?.losas?.piso),
-  );
+  const losas = losasPorNivel(plantas);
   const avisosLosa = [...new Set(plantas.flatMap((p) => p.avisosLosa ?? []))];
   const listas = plantas.map((p, i) => {
     const h = huella(p, perfiles);
@@ -220,6 +219,7 @@ export function* escribirSolidos(
           alto: dato.espesor,
           reservas: dato.reservas,
           avisosLosa,
+          medido: "medido" in dato && dato.medido === true,
           documentado: dato.documentado,
           perfil: h.p,
           clase: "IFCSLAB",
@@ -392,9 +392,11 @@ export function* escribirSolidos(
             p.clase === "IFCSANITARYTERMINAL"
               ? "Ancho"
               : p.perfil
-                ? p.documentado
-                  ? "EspesorRotulado"
-                  : "EspesorEstimado"
+                ? p.medido
+                  ? "EspesorMedidoEnCorte"
+                  : p.documentado
+                    ? "EspesorRotulado"
+                    : "EspesorEstimado"
                 : red
                   ? "DiametroEstimado"
                   : "Ancho",

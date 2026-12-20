@@ -102,6 +102,7 @@ export async function* modelo3d(
           );
           planta = { x, y, ancho, fondo, tipo, tramos: [], marcas: [], rotulos: [] };
           const numeros = pisos(a.x.textos.filter((t) => t.x >= x && t.x <= u && t.y >= y && t.y <= v));
+          if (tipo) planta.nivelesTipo = [...numeros].filter(([, cotas]) => cotas.size === 1).map(([n]) => n);
           if (numeros.size === 1) {
             const [numero, cotas] = Array.from(numeros.entries())[0];
             if (cotas.size === 1) {
@@ -116,7 +117,7 @@ export async function* modelo3d(
         if (doc.rol === "estructura") {
           if (r) perfiles.push(...contornos(doc, b.x, r.escala * f));
         }
-        recoger(planta, b.x, doc, r, puntos, f);
+        recoger(planta, b.x, doc, r, puntos, f, alto.altura);
         for (const e of par.x.entidades) {
           const fuente = par.fuentes.get(e.c)!,
             base = fuente.version === a.id;

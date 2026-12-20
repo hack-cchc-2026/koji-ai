@@ -211,3 +211,43 @@ export function resolverLosa(...datos: (DatosLosa | undefined)[]) {
       " Sin descontar huecos ni pasos.",
   };
 }
+
+export function losasPorNivel(plantas: Planta[]) {
+  return Array.from({ length: plantas.length + 1 }, (_, i) => {
+    const inferior = plantas[i - 1],
+      superior = plantas[i];
+    const dato = resolverLosa(inferior?.losas?.cielo, superior?.losas?.piso);
+    // El último cielo solo es otro entrepiso si la vista representa pisos consecutivos.
+    const repetida = inferior?.tipo && inferior.nivelesTipo?.some((n) => inferior.nivelesTipo!.includes(n + 1));
+    if (!inferior || (!superior && !repetida)) return dato;
+    const mediciones = [superior?.medicion, inferior.medicion].filter((m) => m?.valor !== undefined);
+    const medida = mediciones[0];
+    if (!medida?.valor) return dato;
+    if (mediciones.some((m) => m?.valor !== medida.valor)) {
+      (inferior.avisosLosa ??= []).push("Las mediciones de cortes no concuerdan. Revisar el entrepiso.");
+      return dato;
+    }
+    const notas = [...(inferior.losas?.cielo?.espesores ?? []), ...(superior?.losas?.piso?.espesores ?? [])];
+    if (notas.some((n) => n.valor !== undefined && !n.supuesta)) {
+      if (!dato.documentado || Math.abs(dato.espesor - medida.valor) > 0.002)
+        (inferior.avisosLosa ??= []).push("La sección repetida difiere del dato local. " + medida.fuente);
+      return dato;
+    }
+    if (notas.length)
+      (inferior.avisosLosa ??= []).push(
+        "Se usó la medición estructural en lugar de la nota sin unidad confirmada. " +
+          notas.map((n) => n.fuente).join(" · "),
+      );
+    return {
+      ...dato,
+      espesor: medida.valor,
+      medido: true,
+      criterio:
+        "Huella inferida. Espesor medido en corte estructural (" +
+        Math.round(medida.valor * 1000) +
+        " mm). " +
+        medida.fuente +
+        " Sin descontar huecos ni pasos.",
+    };
+  });
+}

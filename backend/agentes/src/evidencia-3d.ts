@@ -1,3 +1,4 @@
+import { medirEntrepisos } from "./geometria-cortes";
 import { recogerLosas, type DatosLosa } from "./losas-3d";
 import type { Documento3d, Tramo } from "./modelo-3d";
 import type { PlanoExtraccion } from "./tipos";
@@ -20,6 +21,8 @@ export type Planta = {
   ancho: number;
   fondo: number;
   tipo: boolean;
+  nivelesTipo?: number[];
+  medicion?: ReturnType<typeof medirEntrepisos>;
   avisosLosa?: string[];
   numero?: number;
   numeroUnico?: boolean;
@@ -105,6 +108,7 @@ export function recoger(
   r: Registro | undefined,
   anclas: number[] | undefined,
   f: number,
+  altura: number,
 ) {
   const manual = anclas && transformar([...anclas.slice(4), ...anclas.slice(0, 4)]);
   const ang = r?.red?.angulo ?? 0,
@@ -119,7 +123,12 @@ export function recoger(
   const dentro = (p: { x: number; y: number }, margen: number) =>
     p.x >= -margen && p.y >= -margen && p.x <= planta.ancho + margen && p.y <= planta.fondo + margen;
   const escala = r ? r.escala * f : Math.hypot(mapa(1, 0).x - mapa(0, 0).x, mapa(1, 0).y - mapa(0, 0).y);
-  if (doc.rol === "estructura") return recogerLosas(planta, x, doc, mapa, escala);
+  if (doc.rol === "estructura") {
+    const medida = medirEntrepisos(x, escala, altura);
+    if (medida?.aviso) (planta.avisosLosa ??= []).push(medida.aviso);
+    if (medida?.valor) planta.medicion = { ...medida, fuente: doc.nombre + " (" + doc.id + ") · " + medida.fuente };
+    return recogerLosas(planta, x, doc, mapa, escala);
+  }
   for (const e of x.entidades) {
     if (doc.rol === "alcantarillado" && e.geo?.k === "l" && /^(?:red[ _-])?p[uú]blic[oa]$/i.test(e.c)) {
       const [x, y, u, v] = e.geo.p,
