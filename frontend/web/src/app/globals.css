@@ -315,6 +315,16 @@ mark {
   background-size: 200% 100%;
   animation: brillo 1.4s linear infinite;
 }
+/*
+ * Ficha del visor 3D: cada línea sube 4 px y aparece, escalonada desde el componente con
+ * animation-delay. Con «reducir movimiento» la regla de abajo la apaga y la ficha queda quieta.
+ */
+@keyframes ficha-linea {
+  from { opacity: 0; transform: translateY(4px); }
+}
+.ficha-linea {
+  animation: ficha-linea var(--dur-medio) var(--ease-entrada) both;
+}
 @media (prefers-reduced-motion: reduce) {
   .esqueleto { animation: none; }
   /* Nada se mueve solo: ni pulsos, ni giros de flechas, ni transiciones. */
