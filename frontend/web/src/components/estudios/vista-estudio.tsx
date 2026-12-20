@@ -4,12 +4,13 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
 import type { Caso, Criterio, EstudioDetalle, Evento, ProyectoEstudio } from "@/api/estudios-tipos";
+import { useProyectos } from "@/hooks/use-archivos";
 import { useEstudio } from "@/hooks/use-estudios";
 import { fecha, numero } from "@/lib/formato";
 import { Migas } from "@/components/archivos/migas";
 import { cx, EstadoVacio, FilasEsqueleto, MensajeError, Tarjeta } from "@/components/ui";
-import { AplicarAgentes, marcadosIniciales } from "./aplicar-agentes";
-import { Carpeta, disciplina, duracion, FASES, Persona, PildoraConfianza, PildoraEstudio, plural } from "./comun";
+import { AplicarAgentes, aprobadosPorProyecto, marcadosIniciales } from "./aplicar-agentes";
+import { Carpeta, disciplina, duracion, FASES, Persona, PildoraEstudio, plural, TextoConfianza } from "./comun";
 
 /** Un estudio de proyectos: qué revisó el agente, con qué métricas, con qué evidencia y qué concluyó. */
 export function VistaEstudio({ eid }: { eid: string }) {
@@ -17,6 +18,10 @@ export function VistaEstudio({ eid }: { eid: string }) {
   const [pestana, setPestana] = useState<"conclusiones" | "evidencia" | "bitacora">("conclusiones");
   // Criterios marcados para aprobar; se inicializan cuando llega el resultado.
   const [marcados, setMarcados] = useState<Set<string> | null>(null);
+  // Proyecto donde se aprueban: sin él no se marca nada, para que la casilla siempre hable de un proyecto.
+  const [proyecto, setProyecto] = useState("");
+  const proyectos = useProyectos();
+  const nombreProyecto = (pid: string) => proyectos.data?.find((p) => p.id === pid)?.nombre ?? pid;
 
   if (error) {
     return (
@@ -33,6 +38,9 @@ export function VistaEstudio({ eid }: { eid: string }) {
   const m = e.metricas;
   const aplicable = e.estado === "terminado" && !!e.resultado;
   const sel = marcados ?? (aplicable ? marcadosIniciales(e) : new Set<string>());
+  const porProyecto = aprobadosPorProyecto(e);
+  const aprobadosAqui = (proyecto && porProyecto.get(proyecto)) || new Set<string>();
+  const nuevos = [...sel].filter((k) => !aprobadosAqui.has(k));
   const alternar = (clave: string) => {
     const n = new Set(sel);
     if (n.has(clave)) n.delete(clave);
@@ -41,7 +49,7 @@ export function VistaEstudio({ eid }: { eid: string }) {
   };
 
   return (
-    <main className="mx-auto w-full max-w-pagina flex-1 space-y-5 px-4 py-6 sm:px-6">
+    <main className="mx-auto w-full max-w-pagina flex-1 space-y-8 px-4 py-6 sm:px-6">
       <div className="space-y-1">
         <Migas items={[{ texto: "Estudios", href: "/estudios" }, { texto: e.nombre }]} />
         <h1 className="flex flex-wrap items-center gap-3 text-titulo-l font-bold tracking-tight text-texto">
@@ -78,8 +86,11 @@ export function VistaEstudio({ eid }: { eid: string }) {
 
       {pestana === "conclusiones" && (e.resultado ? (
         <>
-          <ResultadoEstudio e={e} marcados={aplicable ? sel : null} alternar={alternar} />
-          {aplicable && <AplicarAgentes e={e} marcados={sel} alAplicar={() => mutate()} />}
+          <ResultadoEstudio e={e} aprobacion={aplicable ? { marcados: sel, alternar, proyecto, porProyecto, nombreProyecto } : null} />
+          {aplicable && (
+            <AplicarAgentes e={e} proyecto={proyecto} setProyecto={setProyecto} nuevos={nuevos} aprobadosAqui={aprobadosAqui}
+              nombreProyecto={nombreProyecto} alAplicar={() => mutate()} />
+          )}
         </>
       ) : (
         <Tarjeta titulo="Resultado">
@@ -92,7 +103,7 @@ export function VistaEstudio({ eid }: { eid: string }) {
       {pestana === "evidencia" && (
         <>
           <CalidadDatos proyectos={e.proyectos} promedio={m.calidad_promedio} />
-          <div className="grid gap-5 lg:grid-cols-3">
+          <div className="grid items-start gap-6 lg:grid-cols-3">
             <Tarjeta titulo="Casos de interferencias resueltas" accion={<span className="font-mono text-meta text-texto-3">{e.casos.length}</span>} className="lg:col-span-2">
               {e.casos.length ? <ListaCasos casos={e.casos} /> : <EstadoVacio titulo="Sin casos todavía">Aparecen cuando el agente lee actas, RDI y observaciones.</EstadoVacio>}
             </Tarjeta>
@@ -100,7 +111,7 @@ export function VistaEstudio({ eid }: { eid: string }) {
               {m.cesiones.length ? (
                 <ul className="divide-y divide-borde">
                   {m.cesiones.map((c) => (
-                    <li key={`${c.cede}-${c.ante}`} className="flex items-center justify-between gap-2 px-4 py-2 text-cuerpo">
+                    <li key={`${c.cede}-${c.ante}`} className="flex items-center justify-between gap-2 px-5 py-3 text-cuerpo">
                       <span>
                         <span className="font-semibold text-texto">{disciplina(c.cede)}</span>
                         <span className="text-texto-2"> cede ante </span>
@@ -167,24 +178,28 @@ const NIVEL = {
   insuficiente: "text-aviso",
 } as const;
 
-function ResultadoEstudio({ e, marcados, alternar }: { e: EstudioDetalle; marcados: Set<string> | null; alternar: (clave: string) => void }) {
+/** Lo que necesita cada casilla para decir de qué proyecto habla. */
+interface Aprobacion {
+  marcados: Set<string>;
+  alternar: (clave: string) => void;
+  proyecto: string;
+  porProyecto: Map<string, Set<string>>;
+  nombreProyecto: (pid: string) => string;
+}
+
+function ResultadoEstudio({ e, aprobacion }: { e: EstudioDetalle; aprobacion: Aprobacion | null }) {
   const r = e.resultado!;
-  // Criterios ya aprobados para algún proyecto (clave → quién y cuándo), para marcarlos en su fila.
-  const aprobados = new Map<string, string>();
-  for (const a of e.aplicaciones ?? []) {
-    for (const c of a.criterios) if (!aprobados.has(c.clave)) aprobados.set(c.clave, `Aprobado por ${a.aprobado_por} el ${fecha(a.aprobado_en)}`);
-  }
   return (
-    <section className="space-y-5" aria-label="Resultado">
+    <section className="space-y-8" aria-label="Resultado">
       <p className="max-w-prose text-cuerpo text-texto-2">
         <span className={cx("font-medium", NIVEL[r.calidad_global.nivel])}>Datos de calidad {r.calidad_global.nivel}:</span>{" "}
         {r.calidad_global.explicacion}
       </p>
 
-      <div className="grid items-start gap-5 md:grid-cols-2">
-        <Perfil titulo="Coordinador: cómo decide" resumen={r.coordinador.resumen} criterios={r.coordinador.criterios} prefijo="coordinador" marcados={marcados} alternar={alternar} aprobados={aprobados} />
+      <div className="grid items-start gap-6 md:grid-cols-2">
+        <Perfil titulo="Coordinador: cómo decide" resumen={r.coordinador.resumen} criterios={r.coordinador.criterios} prefijo="coordinador" aprobacion={aprobacion} />
         {r.perfiles.map((p) => (
-          <Perfil key={p.disciplina} titulo={`${disciplina(p.disciplina)}: cómo revisa`} resumen={p.resumen} criterios={p.criterios} prefijo={p.disciplina} marcados={marcados} alternar={alternar} aprobados={aprobados} />
+          <Perfil key={p.disciplina} titulo={`${disciplina(p.disciplina)}: cómo revisa`} resumen={p.resumen} criterios={p.criterios} prefijo={p.disciplina} aprobacion={aprobacion} />
         ))}
       </div>
 
@@ -192,10 +207,10 @@ function ResultadoEstudio({ e, marcados, alternar }: { e: EstudioDetalle; marcad
         <Tarjeta titulo="Cómo se resuelven las interferencias">
           <ul className="divide-y divide-borde">
             {r.patrones.map((p, i) => (
-              <li key={i} className="grid gap-1 px-4 py-3 md:grid-cols-[1fr_1fr_auto] md:gap-4">
+              <li key={i} className="grid gap-1 px-5 py-4 md:grid-cols-[1fr_1fr_auto] md:gap-6">
                 <p className="text-cuerpo font-semibold text-texto">{p.interferencia}</p>
                 <p className="text-cuerpo text-texto-2">{p.resolucion}</p>
-                <p className="font-mono text-meta text-texto-3">{p.casos.length} casos</p>
+                <p className="text-meta text-texto-3"><span className="font-mono">{p.casos.length}</span> casos</p>
               </li>
             ))}
           </ul>
@@ -204,7 +219,7 @@ function ResultadoEstudio({ e, marcados, alternar }: { e: EstudioDetalle; marcad
 
       {(r.limitaciones.length > 0 || r.evidencia_descartada.length > 0) && (
         <Tarjeta titulo="Limitaciones">
-          <ul className="list-disc space-y-1 px-8 py-3 text-cuerpo text-texto-2">
+          <ul className="list-disc space-y-1.5 px-9 py-4 text-cuerpo text-texto-2">
             {r.limitaciones.map((l, i) => (
               <li key={i}>{l}</li>
             ))}
@@ -229,62 +244,74 @@ const TIPO: Record<Criterio["tipo"], string> = {
   otro: "Criterio",
 };
 
-/** Un perfil y sus criterios. Con `marcados`, cada criterio lleva su casilla para aprobarlo. */
-function Perfil({ titulo, resumen, criterios, prefijo, marcados, alternar, aprobados }: {
-  titulo: string; resumen: string; criterios: Criterio[]; prefijo: string; marcados: Set<string> | null; alternar: (clave: string) => void;
-  aprobados: Map<string, string>;
+/**
+ * Un perfil y sus criterios. Con `aprobacion`, cada criterio lleva su casilla, que siempre habla del
+ * proyecto elegido abajo: sin proyecto está deshabilitada; lo ya aprobado para él sale marcado y fijo;
+ * lo aprobado en otro proyecto solo se menciona.
+ */
+function Perfil({ titulo, resumen, criterios, prefijo, aprobacion }: {
+  titulo: string; resumen: string; criterios: Criterio[]; prefijo: string; aprobacion: Aprobacion | null;
 }) {
   return (
     <Tarjeta titulo={titulo}>
-      <div className="border-b border-borde px-4 py-3">
-        <p className="max-w-prose text-cuerpo text-texto">{resumen}</p>
-      </div>
+      <p className="max-w-prose px-5 pt-4 pb-2 text-cuerpo text-texto">{resumen}</p>
       {criterios.length ? (
         <ul className="divide-y divide-borde">
           {criterios.map((c, i) => {
-            const aprobado = aprobados.get(`${prefijo}/${i}`);
+            const clave = `${prefijo}/${i}`;
             const soporte = [
               c.proyectos > 0 && plural(c.proyectos, "proyecto", "proyectos"),
               c.soporte_casos > 0 && plural(c.soporte_casos, "caso", "casos"),
               c.fuentes.length > 0 && plural(c.fuentes.length, "documento", "documentos"),
             ].filter(Boolean);
             const fuentes = [...c.evidencia, ...c.fuentes];
+            const a = aprobacion;
+            const aqui = !!a?.proyecto && !!a.porProyecto.get(a.proyecto)?.has(clave);
+            const otros = a ? [...a.porProyecto].filter(([pid, cs]) => pid !== a.proyecto && cs.has(clave)).map(([pid]) => a.nombreProyecto(pid)) : [];
             return (
-            <li key={i} className="flex items-start gap-3 px-4 py-2.5">
-              {marcados && (
-                <input type="checkbox" className="mt-1 accent-acento" checked={marcados.has(`${prefijo}/${i}`)} onChange={() => alternar(`${prefijo}/${i}`)}
-                  aria-label={`Aprobar: ${c.enunciado}`} />
+            <li key={i} className="flex items-start gap-3 px-5 py-4">
+              {a && (
+                <input type="checkbox" className="mt-0.5 accent-acento disabled:cursor-not-allowed disabled:opacity-40"
+                  checked={aqui || (!!a.proyecto && a.marcados.has(clave))} disabled={!a.proyecto || aqui}
+                  onChange={() => a.alternar(clave)}
+                  aria-label={aqui ? `Ya aprobado para ${a.nombreProyecto(a.proyecto)}: ${c.enunciado}` : `Aprobar: ${c.enunciado}`}
+                  title={a.proyecto ? undefined : "Elige primero el proyecto, abajo"} />
               )}
-              <div className="min-w-0 flex-1 space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <PildoraConfianza confianza={c.confianza} />
-                <span className="rotulo">{TIPO[c.tipo]}</span>
-                {aprobado && (
-                  <span className="inline-flex items-center gap-1.5 text-meta font-medium text-acento" title={aprobado}>
-                    <span className="size-1.5 bg-acento" aria-hidden />
-                    Aprobado
-                  </span>
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                  <span className="rotulo">{TIPO[c.tipo]}</span>
+                  <TextoConfianza confianza={c.confianza} />
+                </p>
+                <p className="text-cuerpo text-texto">{c.enunciado}</p>
+                {a && (aqui || otros.length > 0) && (
+                  <p className="text-meta">
+                    {aqui && <span className="font-medium text-acento">✓ Ya aprobado para {a.nombreProyecto(a.proyecto)}</span>}
+                    {aqui && otros.length > 0 && <span className="text-texto-3"> · </span>}
+                    {otros.length > 0 && <span className="text-texto-3">Aprobado en {otros.join(", ")}</span>}
+                  </p>
                 )}
-              </div>
-              <p className="text-cuerpo text-texto">{c.enunciado}</p>
-              {soporte.length > 0 && <p className="text-meta text-texto-2">Visto en {soporte.join(" · ")}</p>}
-              {fuentes.length > 0 && (
-                <details className="text-meta">
-                  <summary className="cursor-pointer text-texto-3 hover:text-texto-2">Ver fuentes</summary>
-                  <ul className="mt-1 space-y-0.5 font-mono text-rotulo text-texto-3">
-                    {fuentes.map((f, j) => (
-                      <li key={j} className="break-all">{f}</li>
-                    ))}
-                  </ul>
-                </details>
-              )}
+                {(soporte.length > 0 || fuentes.length > 0) && (
+                  <div className="flex flex-wrap items-baseline gap-x-4 text-meta text-texto-3">
+                    {soporte.length > 0 && <span>Visto en {soporte.join(" · ")}</span>}
+                    {fuentes.length > 0 && (
+                      <details className="basis-full sm:basis-auto">
+                        <summary className="cursor-pointer hover:text-texto-2">Ver fuentes</summary>
+                        <ul className="mt-1.5 space-y-0.5 text-rotulo">
+                          {fuentes.map((f, j) => (
+                            <li key={j} className="break-all">{f}</li>
+                          ))}
+                        </ul>
+                      </details>
+                    )}
+                  </div>
+                )}
               </div>
             </li>
             );
           })}
         </ul>
       ) : (
-        <p className="px-4 py-3 text-cuerpo text-texto-2">Sin criterios con evidencia.</p>
+        <p className="px-5 py-4 text-cuerpo text-texto-2">Sin criterios con evidencia.</p>
       )}
     </Tarjeta>
   );
@@ -307,48 +334,65 @@ function Barras({ valor }: { valor: number }) {
   );
 }
 
+/** Nota que el agente pone a casi todos los proyectos: no informa, va solo en el tooltip. */
+const NOTA_GENERICA = /^estimaci[oó]n por nombres y subcarpetas\.?$/i;
+/** "02. Proy Fuentes de Aeroparque · Inmob Fuentes de Aeroparque SpA" → "02. Proy Fuentes de Aeroparque". */
+const nombreCorto = (n: string) => n.split(" · ")[0];
+
 function CalidadDatos({ proyectos, promedio }: { proyectos: ProyectoEstudio[]; promedio: EstudioDetalle["metricas"]["calidad_promedio"] }) {
   const orden = [...proyectos].sort((a, b) => b.puntaje - a.puntaje);
+  const conNota = orden.some((p) => p.nota && !NOTA_GENERICA.test(p.nota.trim()));
   return (
     <Tarjeta
       titulo="Calidad de los datos por proyecto"
-      accion={promedio && <span className="font-mono text-meta text-texto-3">promedio {DIMENSIONES.map(([k, t]) => `${t} ${numero(promedio[k], 1)}`).join(" · ")}</span>}
+      accion={promedio && (
+        <span className="text-meta text-texto-3">
+          Promedio{" "}
+          {DIMENSIONES.map(([k, t], i) => (
+            <span key={k}>{i > 0 && " · "}{t} <span className="font-mono">{numero(promedio[k], 1)}</span></span>
+          ))}
+        </span>
+      )}
     >
       {orden.length === 0 ? (
         <EstadoVacio titulo="Sin proyectos registrados">El agente los registra al evaluar cada carpeta.</EstadoVacio>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-left text-meta">
-            <thead className="border-b border-borde text-texto-3">
+            <thead className="text-texto-3">
               <tr>
-                <th className="rotulo px-4 py-2">Proyecto</th>
+                <th className="rotulo px-5 pt-4 pb-2">Proyecto</th>
                 {DIMENSIONES.map(([k, t]) => (
-                  <th key={k} className="rotulo px-2 py-2">{t}</th>
+                  <th key={k} className="rotulo px-3 pt-4 pb-2">{t}</th>
                 ))}
-                <th className="rotulo px-2 py-2 text-right">Puntaje</th>
-                <th className="rotulo px-4 py-2">Nota</th>
+                <th className="rotulo px-3 pt-4 pb-2 text-right">Puntaje</th>
+                {conNota && <th className="rotulo px-5 pt-4 pb-2">Nota</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-borde">
-              {orden.map((p) => (
-                <tr key={p.nombre} className="align-top">
-                  <td className="px-4 py-2">
-                    <p className="font-semibold text-texto">{p.nombre}</p>
-                    <p className="text-texto-3">{[p.periodo, p.disciplinas.map(disciplina).join(", ")].filter(Boolean).join(" · ")}</p>
-                    <p className="font-mono text-texto-3" title="Archivos · planos con versiones · actas · RDI · EETT · memorias">
-                      {numero(Object.values(p.archivos).reduce((a, b) => a + b, 0))} arch. · {p.documentos.versiones_planos} versionados · {p.documentos.actas} actas · {p.documentos.rdis} RDI · {p.documentos.especificaciones} EETT · {p.documentos.memorias} mem.
+              {orden.map((p) => {
+                const generica = !p.nota || NOTA_GENERICA.test(p.nota.trim());
+                const total = Object.values(p.archivos).reduce((a, b) => a + b, 0);
+                return (
+                <tr key={p.nombre} className="align-top" title={generica && p.nota ? p.nota : undefined}>
+                  <td className="px-5 py-3.5">
+                    <p className="text-cuerpo font-medium text-texto" title={p.nombre}>{nombreCorto(p.nombre)}</p>
+                    <p className="mt-0.5 text-texto-3" title="Archivos · planos con versiones · actas · RDI · especificaciones técnicas · memorias">
+                      {[p.periodo, p.disciplinas.map(disciplina).join(", ")].filter(Boolean).join(" · ")}
+                      {" · "}{numero(total)} archivos, {p.documentos.versiones_planos} versionados, {p.documentos.actas} actas, {p.documentos.rdis} RDI, {p.documentos.especificaciones} EETT, {p.documentos.memorias} memorias
                     </p>
                   </td>
                   {DIMENSIONES.map(([k]) => (
-                    <td key={k} className="px-2 py-2"><Barras valor={p.calidad[k]} /></td>
+                    <td key={k} className="px-3 py-4"><Barras valor={p.calidad[k]} /></td>
                   ))}
-                  <td className="px-2 py-2 text-right">
-                    <span className="font-mono text-texto">{p.puntaje}/12</span>
-                    <p className={cx("font-medium", p.apto ? "text-ok" : "text-texto-3")}>{p.apto ? "Apto" : "No apto"}</p>
+                  <td className="whitespace-nowrap px-3 py-3.5 text-right">
+                    <p className="font-mono text-cuerpo text-texto">{p.puntaje}/12</p>
+                    <p className={p.apto ? "text-ok" : "text-texto-3"}>{p.apto ? "Apto" : "No apto"}</p>
                   </td>
-                  <td className="max-w-xs px-4 py-2 text-texto-2">{p.nota}</td>
+                  {conNota && <td className="max-w-xs px-5 py-3.5 text-texto-2">{generica ? "" : p.nota}</td>}
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -357,25 +401,28 @@ function CalidadDatos({ proyectos, promedio }: { proyectos: ProyectoEstudio[]; p
   );
 }
 
+/** Cada caso: qué pasó → cómo se resolvió y por qué → de dónde sale (metadatos y fuente, tenues). */
 function ListaCasos({ casos }: { casos: Caso[] }) {
   return (
     <ul className="max-h-160 divide-y divide-borde overflow-auto">
       {casos.map((c) => (
-        <li key={c.id} className="space-y-1 px-4 py-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-meta text-texto-3">{c.id}</span>
-            <PildoraConfianza confianza={c.confianza} />
-            <span className="text-meta text-texto-2">{c.proyecto}</span>
-            <span className="text-meta text-texto-2">· {c.disciplinas.map(disciplina).join(" / ")}</span>
-          </div>
-          <p className="text-cuerpo font-semibold text-texto">{c.interferencia}</p>
-          <p className="max-w-prose text-cuerpo text-texto-2">
+        <li key={c.id} className="px-5 py-5">
+          <p className="max-w-prose text-cuerpo font-semibold text-texto">{c.interferencia}</p>
+          <p className="mt-1.5 max-w-prose text-cuerpo text-texto-2">
             {c.cede && <><span className="font-medium text-texto">Cede {disciplina(c.cede)}:</span> </>}
             {conPunto(c.como)} {conPunto(c.motivo)}
             {c.decidido_por && <> Decidió: {conPunto(c.decidido_por)}</>}
           </p>
-          {c.cita && <blockquote className="max-w-prose border-l border-borde-fuerte pl-3 text-meta italic text-texto-2">“{c.cita}”</blockquote>}
-          <p className="font-mono text-rotulo text-texto-3">{c.fuente}</p>
+          <div className="mt-3 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-meta text-texto-3">
+            <span>{[c.disciplinas.map(disciplina).join(" / "), c.proyecto, c.id, `confianza ${c.confianza}`].join(" · ")}</span>
+            {(c.cita || c.fuente) && (
+              <details className="basis-full">
+                <summary className="w-fit cursor-pointer hover:text-texto-2">Ver fuente</summary>
+                {c.cita && <blockquote className="mt-2 max-w-prose border-l border-borde-fuerte pl-3 italic text-texto-2">“{c.cita}”</blockquote>}
+                {c.fuente && <p className="mt-1.5 break-all text-rotulo">{c.fuente}</p>}
+              </details>
+            )}
+          </div>
         </li>
       ))}
     </ul>
