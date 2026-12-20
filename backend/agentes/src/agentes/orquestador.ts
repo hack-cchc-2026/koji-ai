@@ -107,6 +107,15 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
 
   private consultandoModelo = false;
 
+  async aprobarDesvio(propuesta:import("../desvio").Propuesta,usuario:string,estado:string):Promise<Revision|string>{
+    if(this.consultandoModelo||this.state.desvio||JSON.stringify(this.state)!==estado)
+      return "La revisión cambió o ya tiene un desvío aprobado. Vuelve a revisar."
+    const desvio={...propuesta,usuario,fecha:new Date().toISOString()}
+    this.setState({...this.state,desvio})
+    this.agregarMensajes([{de:"orquestador",para:"todos",tipo:"nota",ref:propuesta.observacion,texto:"Desvío aprobado para exportación IFC independiente. El modelo de origen se conserva."}])
+    return this.state
+  }
+
   // El inventario ya está completo. Cada consulta se limita al caso que abrió el coordinador.
   async consultarModelo(id:string,soloCAD=false):Promise<Revision|string>{
     const s=this.state;
