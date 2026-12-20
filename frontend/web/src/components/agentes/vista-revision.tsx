@@ -250,9 +250,12 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
     setCtx(null);
     setElegida(null);
   });
+  const decidiendoAbierto = useEffectEvent(() => !!decidiendo);
   // Atajos: espacio reproduce o pausa; flechas avanzan de mensaje en mensaje.
   useEffect(() => {
     const tecla = (e: KeyboardEvent) => {
+      // Esc también desde un botón con foco (p. ej. un pin), salvo en campos y en diálogos (el panel de decisión tiene el suyo).
+      if (e.key === "Escape" && !decidiendoAbierto() && !(e.target as HTMLElement).closest("input, textarea, select, [role=dialog]")) return alEscape();
       if ((e.target as HTMLElement).closest("input, textarea, select, button, a, [role=slider], [role=dialog]")) return;
       if (e.code === "Space") {
         e.preventDefault();
@@ -262,7 +265,6 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
           r.jugar();
         }
       }
-      if (e.key === "Escape") alEscape();
     };
     window.addEventListener("keydown", tecla);
     return () => window.removeEventListener("keydown", tecla);
@@ -429,6 +431,35 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
     e.preventDefault();
     guardarMesa(aLugar(encajar({ x: cajaMesa.x + d[0], y: cajaMesa.y + d[1] })));
   };
+
+  // ---- Encuadre del plano: al elegir una observación (si su pin no está a la vista) y al llegar al final ----
+  const [foco, setFoco] = useState<{ n: number; punto?: [number, number]; evitar?: () => DOMRect | null | undefined } | null>(null);
+  const pedirFoco = useEffectEvent((punto?: [number, number]) =>
+    setFoco((f) => ({ n: (f?.n ?? 0) + 1, punto, evitar: () => (flotante && !mesaPlegada ? mesaRef.current?.getBoundingClientRect() : null) })));
+  useEffect(() => {
+    if (!elegida) return;
+    const u = ubicarObs(rev.observaciones.find((o) => o.id === elegida), ex);
+    if (u) pedirFoco([u.x, u.y]);
+  }, [elegida, rev.observaciones, ex]);
+  const alFinal = !vivo && r.t >= linea.dur - 0.01;
+  const finalPrevio = useRef(alFinal);
+  useEffect(() => {
+    if (alFinal && !finalPrevio.current) pedirFoco();
+    finalPrevio.current = alFinal;
+  }, [alFinal]);
+  // La rueda sobre la escena (plano, mesa, controles) nunca desplaza la página; el lienzo la usa para el zoom.
+  useEffect(() => {
+    const el = escena.current;
+    if (!el) return;
+    const rueda = (e: WheelEvent) => {
+      for (let n = e.target as Element | null; n && n !== el; n = n.parentElement) {
+        if (n.scrollHeight > n.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(n).overflowY)) return;
+      }
+      e.preventDefault();
+    };
+    el.addEventListener("wheel", rueda, { passive: false });
+    return () => el.removeEventListener("wheel", rueda);
+  }, []);
 
   const capa = (aPantalla: (x: number, y: number) => [number, number], tam: { w: number; h: number }) => (
     <CapaAgentes rev={rev} linea={linea} t={r.t} ex={ex} aPantalla={aPantalla} tam={tam} elegida={elegida} alElegir={setElegida}
@@ -597,6 +628,8 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
                 mapaAbierto={false}
                 capa={capa}
                 reserva={RESERVA_MESA}
+                margen={24}
+                foco={foco}
                 resaltes={resaltes}
               />
             </div>
@@ -739,6 +772,7 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
         {vista === "tabla" && (
           <InformeDetalle ahora={ahora} rev={rev} linea={linea} t={r.t} alVer={verEnPlano} pid={pid} abierta={traza} setAbierta={(id) => { setTraza(id); if (id) setElegidaSolo(id); }}
             plano={nombrePlano} alAbrirDecision={abrirDecision} alActualizar={alDecidir}
+            enPlano={ex ? (o) => !!ubicarObs(o, ex) : undefined}
             alIr={(t) => { setVista("lista"); r.pausar(); r.ir(t); requestAnimationFrame(() => escena.current?.scrollIntoView({ block: "center", behavior: movimientoReducido() ? "auto" : "smooth" })); }} />
         )}
       </section>

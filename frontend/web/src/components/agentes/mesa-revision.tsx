@@ -401,21 +401,28 @@ export function CapaAgentes({
     const c = lugar.get(`p${obs.id}`)?.caja ?? { x: x + 14, y: y - 32 };
     const nueva = t - p.t < 2.5;
     const activa = elegida === obs.id;
+    // Ya decidida: atenuada y con ✓ (la elegida siempre a plena vista).
+    const decidida = !!obs.decision;
     return (
       <button
         key={obs.id}
         type="button"
         data-sobre-lienzo
+        data-pin
         onClick={() => alElegir(activa ? null : obs.id)}
-        className={cx("pointer-events-auto absolute grid h-6 min-w-6 cursor-pointer place-items-center px-1.5 font-mono text-meta font-medium text-sobre-claro ring-2 transition-transform duration-(--dur-corto) before:absolute before:-inset-2.5 before:content-[''] hover:scale-110 hover:ring-acento motion-reduce:transition-none", activa ? "ring-acento" : "ring-lienzo")}
-        style={{ left: c.x, top: c.y, background: TINTA[p.m.de] }}
-        aria-label={`Observación ${i}: ${obs.titulo}${aprox ? " (ubicación aproximada: centro del recinto que nombra)" : ""}`}
-        title={`${obs.id} · ${obs.titulo}${aprox ? " · ubicación aproximada (centro del recinto que nombra)" : ""} · clic para abrir`}
+        aria-pressed={activa}
+        className={cx("pointer-events-auto absolute grid h-6 min-w-6 cursor-pointer place-items-center px-1.5 font-mono text-meta font-medium text-sobre-claro ring-2 transition-[transform,opacity] duration-(--dur-corto) before:absolute before:-inset-1.5 before:content-[''] hover:scale-110 hover:opacity-100 hover:ring-acento focus-visible:opacity-100 motion-reduce:transition-none", activa ? "z-10 ring-acento" : "ring-lienzo")}
+        style={{ left: c.x, top: c.y, background: TINTA[p.m.de], opacity: decidida && !activa ? 0.55 : undefined }}
+        aria-label={`Observación ${i}${decidida ? " (decidida)" : ""}: ${obs.titulo}${aprox ? " (ubicación aproximada: centro del recinto que nombra)" : ""}`}
+        title={`${obs.id} · ${obs.titulo}${decidida ? " · decidida" : ""}${aprox ? " · ubicación aproximada (centro del recinto que nombra)" : ""} · clic para abrir`}
       >
         {nueva && (
           <span className="pointer-events-none absolute -inset-1.5 border" style={{ borderColor: TINTA[p.m.de], opacity: 1 - (t - p.t) / 2.5, transform: `scale(${1 + 0.3 * (1 - enfasis(Math.min(1, (t - p.t) / 0.6)))})` }} />
         )}
         {aprox ? <span className="flex items-baseline gap-1">{i}<span className="text-rotulo font-normal">aprox.</span></span> : i}
+        {decidida && (
+          <span aria-hidden className="pointer-events-none absolute -right-1.5 -top-1.5 grid size-3 place-items-center bg-lienzo text-[9px] leading-none text-ok">✓</span>
+        )}
       </button>
     );
   };
@@ -435,7 +442,6 @@ export function CapaAgentes({
     );
   };
 
-  const pinElegido = pines.find((x) => x.obs.id === elegida);
   const guiasRotulo = ROLES.flatMap((r) => {
     const g = lugar.get(`a${r}`)?.guia;
     return g ? [{ r, g }] : [];
@@ -518,7 +524,8 @@ export function CapaAgentes({
             ))}
           </svg>
         )}
-        {pines.filter((x) => x.obs.id !== elegida).map(pin)}
+        {/* Todos en el mismo orden siempre: elegir uno no lo mueve en el DOM (Enter no pierde el foco). */}
+        {pines.map(pin)}
       </div>
 
       {/* z 50 · la jugada en foco */}
@@ -555,7 +562,6 @@ export function CapaAgentes({
           })}
         </svg>
         {habla && cruz(habla)}
-        {pinElegido && pin(pinElegido)}
         {hallazgo && (
           // A la izquierda se ancla por su borde derecho: el ancho es estimado y el rótulo queda pegado al pin igual.
           <span key={hallazgo.obs.id} aria-hidden className="pointer-events-none absolute flex"
