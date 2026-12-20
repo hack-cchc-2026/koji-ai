@@ -197,7 +197,7 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
             ]}
           />
           <h1 className="flex flex-wrap items-center gap-3 text-titulo-l font-bold tracking-tight text-texto">
-            Revisión con agentes <PildoraRevision estado={rev.estado} />
+            Revisión de coordinación <PildoraRevision estado={rev.estado} />
           </h1>
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-meta text-texto-2">
             <span>Revisó <span className="text-texto">{rev.plano}</span>{vPlano && <span className="font-mono text-texto"> v{vPlano}</span>}</span>
@@ -208,7 +208,7 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
               ))}
             </span>
             <span aria-hidden>·</span>
-            <span>{rev.creado_por ?? "Muzubi"}{rev.iniciado_en && <>, {hace(rev.iniciado_en)}</>}</span>
+            <span>{autorVisible(rev.creado_por, proyecto?.documentos)}{rev.iniciado_en && <>, {hace(rev.iniciado_en)}</>}</span>
             {vivo && <>
               <span aria-hidden>·</span>
               <span>Vuelta {rev.ronda} de {rev.max_rondas}</span>
@@ -234,8 +234,14 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
       </div>
 
       {/* El informe se arma mientras los agentes trabajan: las cifras suben con la reproducción */}
-      <Cifras ahora={ahora} alReproducir={() => verComoLlegaron()} jugando={r.jugando} />
-      <Conclusion ahora={ahora} rev={rev} />
+      <Cifras ahora={ahora} alReproducir={() => verComoLlegaron()} jugando={r.jugando} alVerInterferencia={(id) => {
+        setElegida(id);
+        escena.current?.scrollIntoView({ block: "center", behavior: movimientoReducido() ? "auto" : "smooth" });
+      }} />
+      <Conclusion ahora={ahora} rev={rev} alVer={(id) => {
+        setElegida(id);
+        escena.current?.scrollIntoView({ block: "center", behavior: movimientoReducido() ? "auto" : "smooth" });
+      }} />
 
       <h2 className="rotulo pt-2">Evidencia · plano y mesa de especialistas</h2>
       <div className="-mt-2 grid border border-borde bg-superficie lg:h-[max(520px,calc(100vh-300px))] lg:grid-cols-[minmax(0,1fr)_360px]">
@@ -387,3 +393,14 @@ const NORMAS_EJEMPLO = [
   { nombre: "RIDAA", version: null, posterior: false },
   { nombre: "OGUC", version: null, posterior: false },
 ];
+
+/**
+ * Quién inició la revisión, sin mostrar su correo en pantalla: el nombre con que aparece en los
+ * planos del proyecto si calza, o la parte del correo antes de la arroba.
+ */
+function autorVisible(creadoPor: string | null, documentos: Documento[] | undefined): string {
+  if (!creadoPor) return "Muzubi";
+  const usuario = documentos?.map((d) => d.ultima_version.subido_por).find((u) => u.id === creadoPor || u.nombre === creadoPor);
+  if (usuario) return usuario.nombre;
+  return creadoPor.includes("@") ? creadoPor.split("@")[0] : creadoPor;
+}

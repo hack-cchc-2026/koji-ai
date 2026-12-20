@@ -345,7 +345,7 @@ function posicion(o: Observacion, x: PlanoExtraccion): [number, number] {
   return [0, 0];
 }
 
-export function estructura(rev:{id:string,plano:string},proyecto:string){
+export function estructura(rev:{id:string,plano:string},proyecto:string, superiores: {nombre:string; z:number}[] = []){
   const w = new Escritor();
   const g = (s: string) => texto(guidIfc(`${rev.id}/${s}`));
 
@@ -378,7 +378,12 @@ export function estructura(rev:{id:string,plano:string},proyecto:string){
   const piso = w.agregar(`IFCBUILDINGSTOREY(${g("piso")},$,${texto(rev.plano || "Planta")},$,$,${lPiso},$,$,.ELEMENT.,0.)`);
   w.agregar(`IFCRELAGGREGATES(${g("r-proy")},$,$,$,${proy},(${sitio}))`);
   w.agregar(`IFCRELAGGREGATES(${g("r-sitio")},$,$,$,${sitio},(${edificio}))`);
-  w.agregar(`IFCRELAGGREGATES(${g("r-edif")},$,$,$,${edificio},(${piso}))`);
+  const niveles = [{piso,lPiso}, ...superiores.map(({nombre,z},i) => {
+    const ubicacion = colocar(lEdificio,0,0,z);
+    const nivel = w.agregar(`IFCBUILDINGSTOREY(${g("nivel-"+i)},$,${texto(nombre)},$,$,${ubicacion},$,$,.ELEMENT.,${num(z)})`);
+    return {piso:nivel,lPiso:ubicacion};
+  })];
+  w.agregar(`IFCRELAGGREGATES(${g("r-edif")},$,$,$,${edificio},(${niveles.map(n=>n.piso).join(",")}))`);
 
   const pset = (clave: string, nombre: string, objetos: string[], props: [string, string][]) => {
     const ps = props.map(([n, v]) => w.agregar(`IFCPROPERTYSINGLEVALUE(${texto(n)},$,${v},$)`));
@@ -388,7 +393,7 @@ export function estructura(rev:{id:string,plano:string},proyecto:string){
   const etiqueta = (s: string) => `IFCLABEL(${texto(s.slice(0, 255))})`;
   const textoLargo = (s: string) => `IFCTEXT(${texto(s)})`;
 
-return {w,g,contexto,cuerpo,proy,piso,lPiso,colocar,pset,etiqueta,textoLargo,ubicacionBase,ejeZ};
+return {w,g,contexto,cuerpo,proy,piso,lPiso,colocar,pset,etiqueta,textoLargo,ubicacionBase,ejeZ,niveles};
 }
 export function cabecera(rev:{id:string,terminado_en?:string|null}){
   const fecha = (rev.terminado_en ?? new Date().toISOString()).slice(0, 19);

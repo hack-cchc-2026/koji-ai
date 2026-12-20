@@ -1,5 +1,7 @@
 # Kōji AI
 
+En el proyecto, abre **Revisión con agentes → Modelo 3D preliminar · IFC4** para elegir arquitectura, estructura, agua potable y alcantarillado. Consulta el [contrato de descarga y los límites del modelo 3D](docs/archivos/modelo-3d.md).
+
 Repositorio del equipo **Kōji AI** en el Hack 2026 CChC (18 al 20 de diciembre de 2026).
 
 **Track:** Agentes para el desarrollo del proyecto
