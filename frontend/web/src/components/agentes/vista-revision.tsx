@@ -141,6 +141,15 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
   };
   const [filtro, setFiltro] = useState<Autor | null>(null);
   const [elegida, setElegidaSolo] = useState<string | null>(null);
+  // "Decidir" en la lista lateral abre el formulario de esa observación en la tabla y lo trae a la vista.
+  const [pedido, setPedido] = useState<{ id: string; n: number } | null>(null);
+  const pedidos = useRef(0);
+  const pedirDecision = (id: string) => {
+    setTraza(id);
+    setElegidaSolo(id);
+    setPedido({ id, n: ++pedidos.current });
+  };
+  const atenderPedido = useCallback(() => setPedido(null), []);
   // Una sola selección: elegir en la lista, en el plano, en el 3D o en la tabla abre la misma
   // observación en todas partes (su tarjeta, su pin y su traza), sin mover la página.
   const setElegida = (id: string | null) => {
@@ -463,7 +472,7 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
               <ul className="divide-y divide-borde">
                 {visibles.map((o) => (
                   <TarjetaObservacion key={o.id} rev={rev} o={o} activa={elegida === o.id} t={r.t} linea={linea} alElegir={() => setElegida(elegida === o.id ? null : o.id)}
-                    pid={pid} alConsultar={alDecidir} alDecidir={() => verTraza(o.id)} />
+                    pid={pid} alConsultar={alDecidir} alDecidir={() => pedirDecision(o.id)} alVerDecision={() => verTraza(o.id)} />
                 ))}
               </ul>
             )}
@@ -478,7 +487,7 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
       {!ejemplo && !vivo && <MaterialPlano ruta={"/agentes/revisiones/" + rid + "/material"} titulo="Texto del plano preparado para cada especialista en esta revisión" />}
 
       <InformeDetalle ahora={ahora} rev={rev} linea={linea} t={r.t} alVer={verComoLlegaron} pid={pid} abierta={traza} setAbierta={(id) => { setTraza(id); if (id) setElegidaSolo(id); }}
-        plano={`${rev.plano}${vPlano ? ` v${vPlano}` : ""}`} ejemplo={ejemplo} alDecidir={alDecidir}
+        plano={`${rev.plano}${vPlano ? ` v${vPlano}` : ""}`} ejemplo={ejemplo} alDecidir={alDecidir} pedido={pedido} alAtender={atenderPedido}
         alIr={(t) => { escena.current?.scrollIntoView({ block: "center", behavior: movimientoReducido() ? "auto" : "smooth" }); r.pausar(); r.ir(t); }} />
     </main>
   );
