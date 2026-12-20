@@ -77,4 +77,40 @@ describe("colocar", () => {
     expect(chocan(a, res.get("p")!.caja!)).toBe(false);
     expect(chocan(a, res.get("e")!.caja!)).toBe(false);
   });
+
+  it("la postura nunca tapa un pin: si la línea está llena de pines, se va a un lado", () => {
+    const pines: Pieza[] = [0, 30, 60, 90, 120, 150, 180].map((x) => ({ id: `p${x}`, tipo: "pin", caja: { x, y: -12, w: 24, h: 24 } }));
+    const res = colocar([...pines, { id: "e", tipo: "postura", a: [0, 0], b: [200, 0], w: 60, h: 22 }], [], { x: -100, y: -100, w: 400, h: 200 });
+    const e = res.get("e")!.caja!;
+    for (const p of pines) {
+      expect(res.get(p.id)!.caja).toEqual((p as Extract<Pieza, { tipo: "pin" }>).caja);
+      expect(chocan(e, res.get(p.id)!.caja!)).toBe(false);
+    }
+  });
+
+  it("la postura esquiva el rótulo del que habla", () => {
+    const res = colocar([
+      { id: "e", tipo: "postura", a: [100, 100], b: [300, 100], w: 60, h: 22 },
+      rotulo("habla", [190, 85], 0, [{ w: 80, h: 26 }]),
+    ], [], libre);
+    expect(chocan(res.get("e")!.caja!, res.get("habla")!.caja!)).toBe(false);
+  });
+
+  it("si la caja completa no cabe, va la palabra sola; si tampoco, se oculta sin tapar", () => {
+    const pieza: Pieza = { id: "e", tipo: "postura", a: [0, 0], b: [100, 0], w: 90, h: 22, corta: { w: 40, h: 14 } };
+    // Un pasillo de 20 px de alto en torno a la línea: la caja (22) no entra, la palabra (14) sí.
+    const muros = [{ x: -50, y: -60, w: 200, h: 50 }, { x: -50, y: 10, w: 200, h: 50 }];
+    const corta = colocar([pieza], muros).get("e")!;
+    expect(corta.variante).toBe(1);
+    expect(corta.caja!.h).toBe(14);
+    const nada = colocar([pieza], [{ x: -200, y: -200, w: 500, h: 400 }]).get("e")!;
+    expect(nada.caja).toBeNull();
+  });
+
+  it("los rótulos esquivan una zona ocupada (la mesa flotante)", () => {
+    const mesa = { x: 100, y: 100, w: 300, h: 200 };
+    const r = colocar([rotulo("a", [95, 150])], [mesa], libre).get("a")!;
+    expect(r.caja).not.toBeNull();
+    expect(chocan(r.caja!, mesa)).toBe(false);
+  });
 });

@@ -9,7 +9,7 @@ import type { PlanoExtraccion } from "@/api/archivos-tipos";
 import { cx } from "@/components/ui";
 import { numero } from "@/lib/formato";
 import { curva, DUR, EASE, movimientoReducido } from "@/lib/movimiento";
-import { type Caja, colocar, type Pieza } from "./colocar-rotulos";
+import { type Caja, chocan, colocar, type Pieza } from "./colocar-rotulos";
 import { destinos, estado, type Linea, PASO, posicion, ubicar, VIAJE, VUELO } from "./reproduccion";
 
 /**
@@ -249,15 +249,16 @@ type Forma = "nombre" | "abrev" | "cuadro";
 /**
  * Lo que flota sobre la escena y no hay que tapar (en coordenadas de la escena). Solo cuando el
  * plano va en grande; en el plano chico no hay controles encima. Medidas de vista-revision.tsx.
+ * La mesa flotante se mueve, así que llega de afuera con su rectángulo actual.
  */
-function reservados(tam: { w: number; h: number }, alFinal: boolean): Caja[] {
+function reservados(tam: { w: number; h: number }, alFinal: boolean, mesa: Caja | null | undefined): Caja[] {
   if (tam.w < 560) return [];
   const r: Caja[] = [
     { x: 8, y: 4, w: 320, h: 26 }, // título del plano
     { x: tam.w - 12 - 260, y: 8, w: 260, h: 40 }, // selector Plano 2D / Mesa (con 3D es más ancho)
-    { x: 44, y: tam.h - 44 - 256, w: 312, h: 260 }, // la mesa (abierta)
     { x: 0, y: tam.h - 34, w: tam.w, h: 34 }, // barra de atajos del lienzo
   ];
+  if (mesa) r.push(mesa); // la mesa flotante, donde la dejó la persona
   if (alFinal) r.push({ x: tam.w - 16 - 340, y: tam.h - 56 - 56, w: 340, h: 56 }); // "Reproducir la revisión"
   return r;
 }
@@ -273,8 +274,11 @@ function reservados(tam: { w: number; h: number }, alFinal: boolean): Caja[] {
  * | 20 | rótulos de agentes                                               |
  * | 10 | líneas de respuesta                                              |
  */
+/** Qué queda bajo la mesa flotante: cuántos pines y si alguno está en juego ahora. */
+export type BajoMesa = { pines: number; activo: boolean };
+
 export function CapaAgentes({
-  rev, linea, t, ex, aPantalla, tam, elegida, alElegir,
+  rev, linea, t, ex, aPantalla, tam, elegida, alElegir, mesa, alBajoMesa,
 }: {
   rev: Revision;
   linea: Linea;
@@ -284,6 +288,9 @@ export function CapaAgentes({
   tam: { w: number; h: number };
   elegida: string | null;
   alElegir: (id: string | null) => void;
+  /** Rectángulo actual de la mesa flotante (coordenadas de la escena), si está sobre el plano. */
+  mesa?: Caja | null;
+  alBajoMesa?: (b: BajoMesa) => void;
 }) {
   const pos: Partial<Record<Rol, [number, number]>> = {};
   for (const r of ROLES) {
@@ -320,7 +327,7 @@ export function CapaAgentes({
   const piezas: Pieza[] = [
     ...pines.map(({ obs, i, x, y }): Pieza => ({ id: `p${obs.id}`, tipo: "pin", caja: { x: x + 14, y: y - 32, w: anchoPin(i), h: 24 } })),
     ...lineas.filter((l) => l.etiqueta).map(({ p, a, b, etiqueta }): Pieza => ({
-      id: `e${p.m.n}`, tipo: "postura", a, b, w: etiqueta.length * LETRA + 20, h: 22,
+      id: `e${p.m.n}`, tipo: "postura", a, b, w: etiqueta.length * LETRA + 20, h: 22, corta: { w: etiqueta.length * LETRA + 4, h: 16 },
     })),
   ];
   for (const r of ROLES) {
@@ -335,7 +342,27 @@ export function CapaAgentes({
   }
   // Se reservan los controles flotantes y el centro de cada cruz (los brazos pueden cruzarse).
   const cruces = ROLES.flatMap((r) => (pos[r] ? [{ x: pos[r][0] - 4, y: pos[r][1] - 4, w: 8, h: 8 }] : []));
-  const lugar = colocar(piezas, [...reservados(tam, t >= linea.dur - 0.01), ...cruces], { x: 0, y: 0, w: tam.w, h: tam.h });
+  const lugar = colocar(piezas, [...reservados(tam, t >= linea.dur - 0.01, mesa), ...cruces], { x: 0, y: 0, w: tam.w, h: tam.h });
+
+  // Los pines no se mueven por la mesa (están anclados al plano): se cuenta cuáles quedan debajo
+  // para avisar, y si alguno está en juego (nuevo, elegido, mirado o el que habla) la mesa se
+  // aclara mientras tanto.
+  const enJuego = new Set([...mirando, ...respuestas.filter((p) => t - p.t < PASO)].flatMap((p) => (p.obs ? [p.obs.id] : [])));
+  let debajo = 0;
+  let activo = false;
+  if (mesa) {
+    for (const x of pines) {
+      const c = lugar.get(`p${x.obs.id}`)?.caja;
+      if (!c || !chocan(c, mesa, 0)) continue;
+      debajo++;
+      if (elegida === x.obs.id || t - x.p.t < 2.5 || enJuego.has(x.obs.id)) activo = true;
+    }
+    const h = habla && pos[habla];
+    if (h && chocan({ x: h[0] - 12, y: h[1] - 12, w: 24, h: 24 }, mesa, 0)) activo = true;
+  }
+  useEffect(() => {
+    alBajoMesa?.({ pines: debajo, activo });
+  }, [alBajoMesa, debajo, activo]);
 
   const pin = ({ p, obs, i, x, y }: (typeof pines)[number]) => {
     const c = lugar.get(`p${obs.id}`)?.caja ?? { x: x + 14, y: y - 32 };
@@ -474,8 +501,16 @@ export function CapaAgentes({
             );
           })}
           {lineas.filter((l) => l.etiqueta && l.p.postura).map(({ p, etiqueta }) => {
-            const c = lugar.get(`e${p.m.n}`)?.caja;
+            const l = lugar.get(`e${p.m.n}`);
+            const c = l?.caja;
             if (!c || !p.postura) return null;
+            // Forma corta: solo la palabra, con un halo del color del lienzo para leerse sobre el plano.
+            if (l.variante === 1) {
+              return (
+                <text key={`e${p.m.n}`} x={c.x + c.w / 2} y={c.y + c.h / 2 + 4} textAnchor="middle" className="rotulo"
+                  style={{ ...TEXTO_PLANO, fill: TINTA_POSTURA[p.postura], stroke: "var(--color-lienzo)", strokeWidth: 3, paintOrder: "stroke" }}>{etiqueta}</text>
+              );
+            }
             return (
               <g key={`e${p.m.n}`}>
                 <rect x={c.x} y={c.y} width={c.w} height={c.h} style={{ fill: "var(--color-lienzo)", stroke: TINTA_POSTURA[p.postura] }} />
