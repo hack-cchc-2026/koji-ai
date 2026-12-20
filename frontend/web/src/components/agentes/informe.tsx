@@ -1,7 +1,7 @@
 "use client";
 
 import { motion } from "motion/react";
-import { Fragment, useState } from "react";
+import { Fragment, useLayoutEffect, useRef, useState } from "react";
 
 import { NOMBRE } from "@/api/agentes";
 import type { Observacion, Postura, Revision, Rol } from "@/api/agentes-tipos";
@@ -157,6 +157,12 @@ export function Conclusion({ ahora, rev, alVer }: { ahora: HastaAhora; rev: Revi
   );
 }
 
+/** Celdas de la tabla de observaciones: bloque apilado en angosto, celda de tabla en ancho. */
+const CELDA = "block @min-[66rem]:table-cell @min-[66rem]:px-2.5 @min-[66rem]:py-2.5";
+/** Las columnas de contenido ocupan su propia línea cuando la fila se apila. */
+const APILADA = "order-2 basis-full";
+const POSTURA_CORTA: Record<Postura, string> = { de_acuerdo: "de acuerdo", objeta: "objeta", interferencia: "interfiere" };
+
 /** Debajo de la escena: la tabla de observaciones con su trazabilidad y, plegado, quién respondió a quién. */
 export function InformeDetalle({ ahora, rev, linea, t, alVer, alIr, plano, pid, abierta, setAbierta, ejemplo, alDecidir, pedido, alAtender }: {
   ahora: HastaAhora; rev: Revision; linea: Linea; t: number; alVer: (obs?: string) => void;
@@ -177,6 +183,22 @@ export function InformeDetalle({ ahora, rev, linea, t, alVer, alIr, plano, pid, 
   const lista = obs.filter((o) => o.id === abierta || (!severidad || o.severidad === severidad) && (!rol || o.rol === rol) && (!pendientes || !o.decision) && !(plegarBajas && o.severidad === "baja"));
   const bajasOcultas = plegarBajas ? obs.filter((o) => o.severidad === "baja" && (!rol || o.rol === rol) && (!pendientes || !o.decision)).length : 0;
   const sinDecidir = obs.filter((o) => !o.decision).length;
+  // Abrir o plegar filas cambia la altura de lo que está arriba: se guarda dónde estaba lo que se
+  // tocó y, ya con la tabla nueva, se corrige el scroll para que siga bajo el cursor.
+  const ancla = useRef<{ el: HTMLElement; top: number } | null>(null);
+  const fijar = (el: HTMLElement | null) => { ancla.current = el ? { el, top: el.getBoundingClientRect().top } : null; };
+  const alternar = (id: string) => { fijar(document.getElementById(`traza-${id}`)); setAbierta(abierta === id ? null : id); };
+  useLayoutEffect(() => {
+    const a = ancla.current;
+    ancla.current = null;
+    if (!a?.el.isConnected) return;
+    const d = a.el.getBoundingClientRect().top - a.top;
+    if (Math.abs(d) < 1) return;
+    let caja = a.el.parentElement;
+    while (caja && !/(auto|scroll)/.test(getComputedStyle(caja).overflowY)) caja = caja.parentElement;
+    if (caja && caja !== document.body && caja !== document.documentElement) caja.scrollBy({ top: d });
+    else window.scrollBy({ top: d });
+  }, [abierta, verBajas]);
 
   return (
     <div className="space-y-5">
@@ -204,51 +226,62 @@ export function InformeDetalle({ ahora, rev, linea, t, alVer, alIr, plano, pid, 
             Solo sin decidir
           </button>
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-200 border-collapse text-meta">
-            <thead>
+        {/* Ancha: tabla de anchos fijos (abrir una fila no mueve las columnas) y la observación con
+            prioridad. Angosta (contenedor < 66rem): cada fila se apila como tarjeta en vez de comprimirse. */}
+        <div className="@container [overflow-anchor:none]">
+          <table className="block w-full border-collapse text-meta @min-[66rem]:table @min-[66rem]:table-fixed">
+            <colgroup>
+              {["w-10", "w-[4.75rem]", "w-[6.5rem]", "w-24", "", "w-36", "w-40", "w-20"].map((w, i) => <col key={i} className={w} />)}
+            </colgroup>
+            <thead className="hidden @min-[66rem]:table-header-group">
               <tr className="border-b border-borde">
                 {["", "Gravedad", "Especialidad", "Recinto", "Observación", "Respuestas", "Decisión", ""].map((h, i) => (
-                  <th key={i} className="rotulo px-4 py-2 text-left font-medium">{h}</th>
+                  <th key={i} className="rotulo px-2.5 py-2 text-left font-medium">{h}</th>
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-borde">
-              {lista.map((o) => (<Fragment key={o.id}>
-                <tr id={`traza-${o.id}`} className={cx("cursor-pointer scroll-mt-20 align-top hover:bg-superficie-2", abierta === o.id && "bg-superficie-2")} onClick={() => setAbierta(abierta === o.id ? null : o.id)}>
-                  <td className="py-2 pl-3">
+            <tbody className="block divide-y divide-borde @min-[66rem]:table-row-group">
+              {lista.map((o) => {
+                const suyas = respuestas.filter((x) => x.obs === o.id);
+                return (<Fragment key={o.id}>
+                <tr id={`traza-${o.id}`} onClick={() => alternar(o.id)}
+                  className={cx("flex cursor-pointer scroll-mt-20 flex-wrap items-center gap-x-3 gap-y-2 px-3 py-3 hover:bg-superficie-2 @min-[66rem]:table-row @min-[66rem]:p-0 @min-[66rem]:align-top", abierta === o.id && "bg-superficie-2")}>
+                  <td className={cx(CELDA, "@min-[66rem]:py-2 @min-[66rem]:pl-2.5 @min-[66rem]:pr-0")}>
                     <button type="button" aria-expanded={abierta === o.id} aria-label={`${abierta === o.id ? "Ocultar" : "Ver"} la traza de ${o.titulo}`}
-                      onClick={(e) => { e.stopPropagation(); setAbierta(abierta === o.id ? null : o.id); }} className="grid size-6 place-items-center hover:bg-superficie-2">
-                    <svg viewBox="0 0 10 10" className={cx("mt-1 size-2.5 text-texto-3 transition-transform duration-(--dur-corto)", abierta !== o.id && "-rotate-90")} fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden><path d="m2 3.5 3 3 3-3" /></svg>
+                      onClick={(e) => { e.stopPropagation(); alternar(o.id); }} className="grid size-6 place-items-center hover:bg-superficie-2">
+                    <svg viewBox="0 0 10 10" className={cx("size-2.5 text-texto-3 transition-transform duration-(--dur-corto)", abierta !== o.id && "-rotate-90")} fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden><path d="m2 3.5 3 3 3-3" /></svg>
                     </button>
                   </td>
-                  <td className="px-4 py-2.5"><span className={cx("px-1.5 py-0.5 font-mono text-rotulo font-medium uppercase ring-1 ring-inset", SEVERIDAD[o.severidad])}>{o.severidad}</span></td>
-                  <td className="whitespace-nowrap px-4 py-2.5 text-texto"><span className="mr-2 inline-block size-2" style={{ background: `var(--color-agente-${o.rol})` }} aria-hidden />{NOMBRE[o.rol]}</td>
-                  <td className="px-4 py-2.5 text-texto-2">{o.ubicacion?.recinto ?? "—"}</td>
-                  <td className="max-w-md px-4 py-2.5">
+                  <td className={CELDA}><span className={cx("px-1.5 py-0.5 font-mono text-rotulo font-medium uppercase ring-1 ring-inset", SEVERIDAD[o.severidad])}>{o.severidad}</span></td>
+                  <td className={cx(CELDA, "truncate whitespace-nowrap text-texto")} title={NOMBRE[o.rol]}><span className="mr-2 inline-block size-2" style={{ background: `var(--color-agente-${o.rol})` }} aria-hidden />{NOMBRE[o.rol]}</td>
+                  <td className={cx(CELDA, "break-words text-texto-2")}>{o.ubicacion?.recinto ?? "—"}</td>
+                  <td className={cx(CELDA, APILADA, "min-w-0")}>
                     <p className="text-cuerpo text-texto">{o.titulo}</p>
-                    {o.norma && <p className="font-mono text-texto-3">{o.norma}</p>}
+                    {o.norma && <p className="mt-0.5 font-mono text-texto-3">{o.norma}</p>}
                     {fin && o.respuestas.length === 0 && <SinContraste />}
                   </td>
-                  <td className="px-4 py-2.5">
-                    <span className="flex flex-wrap gap-1">
-                      {respuestas.filter((x) => x.obs === o.id).length === 0 ? <span className="text-texto-3">—</span> : respuestas.filter((x) => x.obs === o.id).map((r, i) => (
-                        <span key={i} className="flex items-center gap-1 text-texto-2" title={`${NOMBRE[r.rol]}: ${r.texto}`}>
-                          <span className="size-2" style={{ background: `var(--color-agente-${r.rol})` }} aria-hidden />{NOMBRE[r.rol]}
-                          <span className={cx(r.postura === "objeta" ? "text-peligro" : r.postura === "interferencia" ? "text-aviso" : "text-ok")}>· {POSTURA[r.postura].toLowerCase()}</span>
-                        </span>
-                      ))}
-                    </span>
+                  <td className={cx(suyas.length === 0 ? CELDA.replace("block ", "hidden ") : CELDA, APILADA)}>
+                    {suyas.length === 0 ? <span className="text-texto-3">—</span> : (
+                      <ul className="flex flex-wrap gap-x-3 gap-y-0.5 @min-[66rem]:flex-col">
+                        {suyas.map((r, i) => (
+                          <li key={i} className="flex items-center gap-1.5 whitespace-nowrap text-texto-2" title={`${NOMBRE[r.rol]} · ${POSTURA[r.postura].toLowerCase()}: ${r.texto}`}>
+                            <span className="size-2 shrink-0" style={{ background: `var(--color-agente-${r.rol})` }} aria-hidden />
+                            {ABREV[r.rol]}
+                            <span className={cx(r.postura === "objeta" ? "text-peligro" : r.postura === "interferencia" ? "text-aviso" : "text-ok")}>· {POSTURA_CORTA[r.postura]}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </td>
-                  <td className="px-4 py-2.5">
-                    <span className="block max-w-56"><SelloDecision rev={rev} o={o} /></span>
+                  <td className={cx(CELDA, APILADA, "min-w-0 overflow-hidden")}>
+                    <SelloDecision rev={rev} o={o} apilado />
                   </td>
-                  <td className="px-4 py-2.5 text-right"><button type="button" onClick={(e) => { e.stopPropagation(); alVer(o.id); }} className="whitespace-nowrap text-acento hover:underline">Ubicar ↑</button></td>
+                  <td className={cx(CELDA, "order-1 ml-auto text-right")}><button type="button" onClick={(e) => { e.stopPropagation(); alVer(o.id); }} className="whitespace-nowrap text-acento hover:underline">Ubicar ↑</button></td>
                 </tr>
                 {abierta === o.id && (
-                  <tr className="bg-superficie-2">
-                    <td colSpan={8} className="px-4 pb-4 pt-1">
-                      <div className="space-y-3">
+                  <tr className="block bg-superficie-2 @min-[66rem]:table-row">
+                    <td colSpan={8} className="block px-4 pb-4 pt-1 @min-[66rem]:table-cell">
+                      <div className="min-w-0 space-y-3">
                         <Traza rev={rev} o={o} linea={linea} t={t} plano={plano} alIr={alIr} pid={pid} />
                         <FormularioDecision key={o.decision ?? "nueva"} rev={rev} o={o} ejemplo={ejemplo} alDecidir={alDecidir}
                           pedido={pedido?.id === o.id ? pedido.n : undefined} alAtender={alAtender} />
@@ -256,12 +289,13 @@ export function InformeDetalle({ ahora, rev, linea, t, alVer, alIr, plano, pid, 
                     </td>
                   </tr>
                 )}
-              </Fragment>))}
+              </Fragment>);
+              })}
             </tbody>
           </table>
         </div>
         {(bajasOcultas > 0 || (verBajas && cuenta.baja > 0 && severidad !== "baja")) && (
-          <button type="button" onClick={() => setVerBajas(!verBajas)}
+          <button type="button" onClick={(e) => { fijar(e.currentTarget); setVerBajas(!verBajas); }}
             className="flex w-full items-center gap-2 border-t border-borde px-4 py-2.5 text-left text-meta text-texto-2 hover:bg-superficie-2 hover:text-texto">
             <span className="font-mono text-acento" aria-hidden>{verBajas ? "−" : "+"}</span>
             {verBajas ? "Plegar las de baja gravedad" : `${bajasOcultas} de baja gravedad plegadas · casi siempre faltan datos de otra especialidad`}
