@@ -3,7 +3,7 @@ import type { Pieza } from "./solidos-ifc";
 import type { Planta, Marca } from "./evidencia-3d";
 import { ErrorPlanoIfc } from "./federacion";
 type XY = { x: number; y: number };
-type Nodo = XY & { z: number; marca?: Marca; extremos: Extremo[] };
+type Nodo = XY & { z: number; marca?: Marca; cruz?: boolean; extremos: Extremo[] };
 type Extremo = { p: Pieza; fin: boolean; nivel: number; dir: number[] };
 const distancia = (a: XY, b: XY) => Math.hypot(a.x - b.x, a.y - b.y);
 function proyectar(t: XY & { u: number; v: number }, q: XY) {
@@ -92,6 +92,7 @@ export function conectar(plantas: Planta[], listas: Pieza[][], altura: number) {
     return n;
   };
   const aristas: { a: Nodo; b: Nodo; p: Pieza; dz: number }[] = [];
+  const pendienteIndicada = new Set<Nodo>();
   const enlaces = new Map<Nodo, Set<Nodo>>();
   const unir = (p: Pieza, nivel: number, a: Nodo, b: Nodo, pendiente = 0) => {
     const v = [b.x - a.x, b.y - a.y, b.z - a.z],
@@ -158,6 +159,34 @@ export function conectar(plantas: Planta[], listas: Pieza[][], altura: number) {
         }
       }
     }
+    // Un cruce interior solo se conecta con un rótulo explícito y dos ejes inequívocos.
+    for (const r of pl.rotulos) {
+      if (!/^\s*(?:cruz|cruceta)(?:\s+(?:de\s+)?4\s+v[ií]as)?\s*$/i.test(r.texto)) continue;
+      const candidatos = tubos
+        .map((t, j) => ({ t, j }))
+        .filter(({ t }) => t.doc.rol === r.rol && proyectar(t, r).d < 0.02);
+      if (candidatos.length !== 2) continue;
+      const [{ t: a, j }, { t: b, j: k }] = candidatos;
+      if (a.doc.id !== b.doc.id || a.color !== b.color || a.z !== b.z || a.ancho !== b.ancho) continue;
+      const ux = a.u - a.x,
+        uy = a.v - a.y,
+        vx = b.u - b.x,
+        vy = b.v - b.y;
+      if (Math.abs(ux * vx + uy * vy) > 1e-5 * Math.hypot(ux, uy) * Math.hypot(vx, vy)) continue;
+      const f = ((b.x - a.x) * vy - (b.y - a.y) * vx) / (ux * vy - uy * vx);
+      const q = { x: a.x + f * ux, y: a.y + f * uy };
+      if (
+        !(distancia(r, q) < 0.02) ||
+        proyectar(b, q).d > 1e-6 ||
+        [...cortes[j], ...cortes[k]].some((n) => distancia(n, q) <= a.ancho) ||
+        pl.marcas.some((m) => distancia(m, q) <= a.ancho)
+      )
+        continue;
+      const n = buscar(a.color, q, i * altura + a.z);
+      n.cruz = true;
+      cortes[j].push(n);
+      cortes[k].push(n);
+    }
     for (const m of pl.marcas) {
       if (m.tipo !== "reduccion" && m.tipo !== "valvula") continue;
       const opciones = tubos
@@ -201,6 +230,8 @@ export function conectar(plantas: Planta[], listas: Pieza[][], altura: number) {
           p.ancho = [...dn][0] / 1000;
           p.criterio = "Diámetro inferido por rótulo cercano. Cota estimada, pendiente sin verificar.";
         }
+        if (pl.rotulos.some((r) => r.rol === t.doc.rol && r.texto.includes("%") && proyectar(p, r).d <= 0.35))
+          pendienteIndicada.add(a);
         unir(p, i, a, b, pendiente);
       }
     }
@@ -218,10 +249,10 @@ export function conectar(plantas: Planta[], listas: Pieza[][], altura: number) {
   for (const [i, pl] of plantas.entries())
     for (const r of pl.rotulos) {
       const dato = r.texto.match(
-        /^\s*cota\s+(?:de\s+)?eje\s*[:=]\s*([+-]?\d+(?:[.,]\d+)?)\s*m\s*(?:s\/|sobre\s+|respecto\s+(?:al?\s+)?)?N\.?P\.?T\.?\s*$/i,
+        /^\s*cota\s+(?:de\s+)?eje\s*[:=]\s*([+-]?\d+(?:[.,]\d+)?)\s*(mm|cm|m)\s*(?:s\/|sobre\s+|respecto\s+(?:al?\s+)?)?N\.?P\.?T\.?\s*$/i,
       );
       if (!dato) continue;
-      const h = Number(dato[1].replace(",", "."));
+      const h = Number(dato[1].replace(",", ".")) / { mm: 1000, cm: 100, m: 1 }[dato[2].toLowerCase()]!;
       if (Math.abs(h) > altura) continue;
       const opciones = [...vecinos.keys()].filter(
         (q) => distancia(q, r) < 0.08 && q.extremos.some((e) => e.nivel === i && e.p.doc.rol === r.rol),
@@ -232,6 +263,7 @@ export function conectar(plantas: Planta[], listas: Pieza[][], altura: number) {
       cotas.get(q)!.push(h + i * altura);
     }
   const anclados = new Set<Nodo>();
+  const interpolados = new Set<Nodo>();
   const vistos = new Set<Nodo>(),
     conflictos = new Set<Nodo>();
   for (const raiz of vecinos.keys()) {
@@ -245,6 +277,39 @@ export function conectar(plantas: Planta[], listas: Pieza[][], altura: number) {
         else if (Math.abs(offsets.get(n)! - h - dz) > 0.001) conflicto = true;
       }
     }
+    // Una alineación recta sin derivaciones admite una pendiente entre cotas de eje.
+    // No sobrescribir pendientes de proyecto ni extrapolar fuera de las dos cotas.
+    const nodosRed = [...offsets.keys()];
+    const extremos = nodosRed.filter((n) => vecinos.get(n)!.length === 1);
+    if (
+      !conflicto &&
+      extremos.length === 2 &&
+      extremos.every((n) => cotas.get(n)?.length === 1) &&
+      nodosRed.every(
+        (n) => vecinos.get(n)!.length <= 2 && offsets.get(n) === 0 && !n.marca && !pendienteIndicada.has(n),
+      )
+    ) {
+      const [a, b] = extremos,
+        z = cotas.get(a)![0],
+        dz = cotas.get(b)![0] - z;
+      const l = distancia(a, b),
+        eje = { x: a.x, y: a.y, u: b.x, v: b.y };
+      if (
+        Math.abs(dz) > 0.002 &&
+        Math.abs(dz) <= 0.15 * l &&
+        nodosRed.every((n) => {
+          const q = proyectar(eje, n);
+          return q.d < 0.001 && (cotas.get(n) ?? []).every((h) => Math.abs(h - z - q.a * dz) <= 0.002);
+        })
+      ) {
+        for (const n of nodosRed) {
+          n.z = z + proyectar(eje, n).a * dz;
+          anclados.add(n);
+          interpolados.add(n);
+        }
+        continue;
+      }
+    }
     const max = Math.max(...offsets.values());
     const bases = [...offsets].flatMap(([q, h]) => (cotas.get(q) ?? []).map((z) => z - h));
     if (bases.length && Math.max(...bases) - Math.min(...bases) > 0.002) conflicto = true;
@@ -256,15 +321,21 @@ export function conectar(plantas: Planta[], listas: Pieza[][], altura: number) {
       } else n.z += h - max;
     }
   }
+  // Una pendiente documentada propaga la referencia. Un tramo sin pendiente
+  // conocida no transmite certeza a las ramas que dependen de él.
+  const respaldados = new Set([...cotas.keys()].filter((n) => anclados.has(n)));
+  for (const n of respaldados) for (const e of vecinos.get(n)!) if (e.dz) respaldados.add(e.n);
   for (const { a, b, p, dz } of aristas) {
-    p.cotaEstimada = !anclados.has(a);
+    p.cotaEstimada = !interpolados.has(a) && !(respaldados.has(a) && respaldados.has(b));
     if (conflictos.has(a)) p.criterio += " Desniveles incompatibles. Verificar.";
     else if (dz)
       p.criterio =
         "Pendiente " +
         Number(((100 * Math.abs(dz)) / distancia(a, b)).toFixed(4)) +
         "% por rótulo y longitud. Sentido hacia cámara inferido. Cota base estimada.";
-    if (anclados.has(a))
+    if (interpolados.has(a))
+      p.criterio = "Pendiente interpolada entre dos cotas de eje NPT en alineación recta. Verificar continuidad.";
+    else if (anclados.has(a))
       p.criterio =
         "Elevación propagada desde cota de eje respecto al NPT. " +
         (dz
@@ -334,7 +405,7 @@ export function conectar(plantas: Planta[], listas: Pieza[][], altura: number) {
             h: marca?.h ?? p.h,
             capa: marca?.capa ?? p.capa,
             criterio:
-              (marca ? "Símbolo CAD" : "Unión inferida de extremos") +
+              (marca ? "Símbolo CAD" : n.cruz ? "Cruz por rótulo CAD y cuatro ramales" : "Unión inferida de extremos") +
               " con envolvente estimada." +
               (sanitario && radio > nominal ? " Diámetro mínimo según el mayor tubo conectado." : "") +
               (corto ? " Boca interior por tramo corto. Verificar longitud de montaje." : ""),
