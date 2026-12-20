@@ -35,7 +35,9 @@ import { leerControlCAD, leerExtraccion, leerProyecto, leerVersion, planoParaRol
 import { proyectoIfc } from "./proyecto-ifc";
 import { analizarSolidos, revisarPatrones } from "./patrones-3d";
 import { generar,proponer } from "./desvio";
+import { actualizarIfc } from "./actualizar-ifc";
 import { lecturaModelo } from "./relectura-cad";
+import { cruzarPlantas } from "./cruces-planta";
 import { revisionGeometrica } from "./mesa-3d";
 import { disciplinas, modelo3d, type Documento3d } from "./modelo-3d";
 import { ErrorPlanoIfc, generarIfc } from "./ifc";
@@ -121,8 +123,9 @@ async function manejar(req: Request, env: Env): Promise<Response> {
     }
     const leer = (vid: string) => leerExtraccion(env.FILES, vid);
     const altura = url.searchParams.get("altura");
+    const trazos: import("./modelo-3d").Tramo[][] = [];
     const partesIfc = es3d
-      ? modelo3d(id, proyecto.nombre, seleccion, leer, unidad, altura ? Number(altura) : undefined, anclas, geometria)
+      ? modelo3d(id, proyecto.nombre, seleccion, leer, unidad, altura ? Number(altura) : undefined, anclas, geometria, true, undefined, undefined, mesa ? trazos : undefined)
       : proyectoIfc(id, proyecto.nombre, docs, leer, unidad, anclas);
     if (b === "patrones-3d.json") return json({ proyecto: id, versiones: seleccion, ...await revisarPatrones(partesIfc) });
     if (mesa) {
@@ -132,7 +135,7 @@ async function manejar(req: Request, env: Env): Promise<Response> {
         return {id,nombre,datos:datos && Array.isArray(datos.grupos)?datos:undefined};
       }));
       const control=controlInterno(piezas,resultados,fuentes);
-      const rev = revisionGeometrica(id, usuario, { contornosEstructurales: true, docs: seleccion, altura: altura ? Number(altura) : undefined, anclas: Object.fromEntries(anclas) }, unidad, resultados, control);
+      const rev = revisionGeometrica(id, usuario, { contornosEstructurales: true, docs: seleccion, altura: altura ? Number(altura) : undefined, anclas: Object.fromEntries(anclas) }, unidad, resultados, control, false, cruzarPlantas(trazos, piezas, resultados));
       await (await orquestador(env, rev.id)).registrarModelo(rev);
       await env.DB.prepare("INSERT INTO revisiones (id, proyecto_id, version_id, plano, estado, creado_por, creado_en, terminado_en, n_observaciones, tokens) VALUES (?, ?, ?, ?, 'terminada', ?, ?, ?, ?, 0)")
         .bind(rev.id, id, rev.version_id, rev.plano, usuario, rev.iniciado_en, rev.terminado_en, rev.observaciones.length).run();
@@ -340,16 +343,31 @@ async function manejar(req: Request, env: Env): Promise<Response> {
     }
     if (m === "GET" && b === "revision.ifc") {
       const rev = await orq.ver();
+      const original = url.searchParams.get("original") === "1";
+      const decisiones = !original && rev.observaciones.some(o => o.decision)
+        ? decisionesDeRevision(rev.observaciones, await new RegistroDecisiones(env.DB).listar({
+            proyecto: rev.proyecto_id, incluir_reemplazadas: true,
+          }) as unknown as DecisionLeida[])
+        : [];
       if (rev.modelo3d) {
         const { docs, altura, anclas } = rev.modelo3d;
         const proyecto = await leerProyecto(env.FILES, rev.proyecto_id);
-        const partes = modelo3d(rev.proyecto_id, proyecto.nombre, docs, lecturaModelo(vid=>leerExtraccion(env.FILES,vid),rev.modelo3d),rev.unidad_ifc,altura,new Map(Object.entries(anclas)),false,rev.modelo3d.contornosEstructurales === true);
-        return respuestaIfc(partes, "koji-"+rev.id+".ifc", false);
+        const cache = new Map<string,ReturnType<typeof leerExtraccion>>();
+        const leer = (vid: string) => {
+          if (!cache.has(vid)) cache.set(vid, leerExtraccion(env.FILES, vid));
+          return cache.get(vid)!;
+        };
+        const {rutas,cambios} = original ? {rutas:[],cambios:[]} : await actualizarIfc(rev,decisiones,leer);
+        const partes = modelo3d(
+          rev.proyecto_id, proyecto.nombre, docs, lecturaModelo(leer, rev.modelo3d), rev.unidad_ifc,
+          altura, new Map(Object.entries(anclas)), false, rev.modelo3d.contornosEstructurales === true, rutas, cambios,
+        );
+        return respuestaIfc(partes, (cambios.length ? "Muzubi-actualizado-" : "koji-")+rev.id+".ifc", false);
       }
       const [x, proyecto] = await Promise.all([leerExtraccion(env.FILES, rev.version_id), leerProyecto(env.FILES, rev.proyecto_id)]);
       const secundaria = rev.version_ids?.[1];
       const otro = secundaria ? await leerExtraccion(env.FILES, secundaria) : undefined;
-      return new Response(generarIfc(rev, x, proyecto.nombre, otro), {
+      return new Response(generarIfc(rev, x, proyecto.nombre, otro, decisiones), {
         headers: {
           "content-type": "application/x-step",
           "content-disposition": `attachment; filename="koji-${rev.id}.ifc"`,

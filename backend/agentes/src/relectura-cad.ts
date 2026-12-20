@@ -4,6 +4,7 @@ import type { Pieza } from "../../../frontend/web/src/lib/solapes-3d";
 import { aMetros } from "./expediente";
 import { modelo3d } from "./modelo-3d";
 import { analizarSolidos } from "./patrones-3d";
+import { cruzarPlantas } from "./cruces-planta";
 import { revisionGeometrica } from "./mesa-3d";
 import { controlInterno, type Control } from "../../../frontend/web/src/lib/control-3d";
 
@@ -120,6 +121,7 @@ export async function revisarCAD(
     if (!planos.has(k)) planos.set(k, leer(k));
     return planos.get(k)!;
   };
+  const trazos: import("./modelo-3d").Tramo[][] = [];
   const calcular = (modelo: Modelo) =>
     analizarSolidos(
       modelo3d(
@@ -132,6 +134,7 @@ export async function revisarCAD(
         new Map(Object.entries(modelo.anclas)),
         true,
         modelo.contornosEstructurales === true,
+        undefined, undefined, trazos,
       ),
     );
   const anterior = await calcular(m);
@@ -219,6 +222,7 @@ export async function revisarCAD(
   if (anterior.piezas.filter((p) => p.doc.id === objetivo.doc.id && p.h === objetivo.h).length !== 1)
     return registrar(sinCambio);
   const modelo = { ...m, cotas: [...(m.cotas ?? []), ...propuestas] };
+  trazos.length = 0;
   const nuevo = await calcular(modelo);
   const cambios: NonNullable<Revision["auditoriaCAD"]>[number]["cambios"] = [];
   if (anterior.piezas.length !== nuevo.piezas.length) return registrar(sinCambio);
@@ -255,6 +259,7 @@ export async function revisarCAD(
     nuevo.resultados,
     control,
     true,
+    cruzarPlantas(trazos, nuevo.piezas, nuevo.resultados),
   );
   const previos = new Map(s.observaciones.map((x) => [clave(x), x]));
   const retenidos = new Set<string>();
@@ -305,7 +310,7 @@ export async function revisarCAD(
       " nuevos. Quedan " +
       observaciones.length +
       " hallazgos.",
-    { ...s, modelo3d: modelo, observaciones, mensajes, resumen: recalculo.resumen },
+    { ...s, modelo3d: modelo, controlPlanta: recalculo.controlPlanta, observaciones, mensajes, resumen: recalculo.resumen },
     cambios,
     retirados,
   );
