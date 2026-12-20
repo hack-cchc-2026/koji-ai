@@ -60,6 +60,9 @@ const NOMBRE_GRUPO: Record<string, string> = {
 const SEVERIDAD: Record<string, string> = { alta: "Alta", media: "Media", baja: "Baja" };
 /** Color del pin por gravedad: lo grave se reconoce sin hacer clic. */
 const TOKEN_SEVERIDAD: Record<string, string> = { alta: "peligro", media: "aviso", baja: "texto-2" };
+const ORDEN_SEVERIDAD = ["alta", "media", "baja"];
+/** Cuántas observaciones caben como botones sobre el modelo sin taparlo. */
+const MAX_BOTONES = 6;
 
 /** Lo que se encontró en el punto de la interferencia elegida. */
 interface Hallazgo { id: string; muros: string[]; capas: { capa: string; grupo: string }[]; porGuid: boolean; x: number; y: number; z: number }
@@ -99,6 +102,13 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
   const [piso, setPiso] = useState<string | null>(null);
   const obsPorId = new Map(observaciones.map((o) => [o.id, o]));
   const elegida = seleccion ? obsPorId.get(seleccion) : undefined;
+  const tonoElegida = `var(--color-${TOKEN_SEVERIDAD[elegida?.severidad ?? ""] ?? "texto-2"})`;
+  // Sobre el modelo van solo las más graves: con decenas de observaciones, los botones taparían
+  // la maqueta. El resto sigue en la lista de observaciones de la escena.
+  const ordenadas = [...observaciones].sort((a, b) => ORDEN_SEVERIDAD.indexOf(a.severidad) - ORDEN_SEVERIDAD.indexOf(b.severidad));
+  const visibles = ordenadas.slice(0, MAX_BOTONES);
+  if (elegida && !visibles.some((o) => o.id === elegida.id)) visibles.push(elegida);
+  const ocultas = observaciones.length - visibles.length;
 
   useEffect(() => {
     elegir.current = onSeleccion;
@@ -594,7 +604,12 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
             latido = requestAnimationFrame(latir);
           }
           if (pin && elegido) {
-            ficha.textContent = `${elegido} · ${SEVERIDAD[severidades.current.get(elegido) ?? ""] ?? "Observación"}`;
+            const sev = severidades.current.get(elegido) ?? "";
+            ficha.textContent = `${elegido} · ${SEVERIDAD[sev] ?? "Observación"}`;
+            // Coral solo para lo grave: la etiqueta toma el color de la gravedad.
+            const tono = `var(--color-${TOKEN_SEVERIDAD[sev] ?? "texto-2"})`;
+            ficha.style.color = tono;
+            ficha.style.borderColor = tono;
             etiqueta.position.copy(cruce);
           }
           if (pin && elegido !== ultimo) {
@@ -679,13 +694,15 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
             </p>
           </div>
             <div className="flex flex-wrap gap-1">
-            {[...observaciones].sort((a, b) => ["alta", "media", "baja"].indexOf(a.severidad) - ["alta", "media", "baja"].indexOf(b.severidad)).map((o) => (
+            {visibles.map((o) => (
               <button key={o.id} type="button" onClick={() => onSeleccion(o.id === seleccion ? null : o.id)} aria-pressed={o.id === seleccion}
-                className={`rotulo border px-2 py-1 ${o.id === seleccion ? "border-peligro bg-superficie text-texto" : "border-borde bg-superficie/80 text-texto-2 hover:text-texto"}`}>
+                style={o.id === seleccion ? { borderColor: `var(--color-${TOKEN_SEVERIDAD[o.severidad] ?? "texto-2"})` } : undefined}
+                className={`rotulo border px-2 py-1 ${o.id === seleccion ? "bg-superficie text-texto" : "border-borde bg-superficie/80 text-texto-2 hover:text-texto"}`}>
                 <span className="mr-1 inline-block size-2" style={{ background: `var(--color-${TOKEN_SEVERIDAD[o.severidad] ?? "texto-2"})` }} />
                 {o.id} · {SEVERIDAD[o.severidad] ?? o.severidad}
               </button>
             ))}
+            {ocultas > 0 && <span className="rotulo px-1 py-1 text-texto-3" title="El resto está en la lista de observaciones, a la derecha">+{ocultas} en la lista</span>}
             <button type="button" onClick={() => { onSeleccion(null); escena.current?.general(); }} className="rotulo border border-borde bg-superficie/80 px-2 py-1 text-texto-2 hover:text-texto">Vista general</button>
           </div>
           </div>
@@ -701,8 +718,8 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
             ))}
           </div>
           {elegida && (
-            <aside className="absolute right-6 top-16 grid w-72 gap-2 border border-peligro bg-superficie p-3">
-              <p className="rotulo text-peligro">{elementos.length >= 2 ? "Interferencia" : "Observación"} {elegida.id} · {SEVERIDAD[elegida.severidad] ?? elegida.severidad}</p>
+            <aside className="absolute right-6 top-16 grid max-h-[calc(100%-6rem)] w-72 gap-2 overflow-y-auto border bg-superficie p-3" style={{ borderColor: tonoElegida }}>
+              <p className="rotulo" style={{ color: tonoElegida }}>{elementos.length >= 2 ? "Interferencia" : "Observación"} {elegida.id} · {SEVERIDAD[elegida.severidad] ?? elegida.severidad}</p>
               <p className="text-texto">{elegida.titulo}</p>
               {elementos.length > 0 ? (
                 <div className="grid gap-0.5">
