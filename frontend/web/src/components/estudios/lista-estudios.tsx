@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 
+import type { Resultado } from "@/api/estudios-tipos";
 import { useEstudios } from "@/hooks/use-estudios";
 import { hace } from "@/lib/formato";
 import { EstadoVacio, FilasEsqueleto, MensajeError, Tarjeta } from "@/components/ui";
 import { Migas } from "@/components/archivos/migas";
-import { FASES, PildoraEstudio } from "./comun";
+import { Carpeta, FASES, Persona, PildoraEstudio, plural } from "./comun";
 
 export function ListaEstudios() {
   const { data, error } = useEstudios();
@@ -33,14 +34,20 @@ export function ListaEstudios() {
                 <Link href={`/estudios/${e.id}`} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 hover:bg-superficie-2">
                   <div className="min-w-0">
                     <p className="text-cuerpo font-semibold text-texto">{e.nombre}</p>
-                    <p className="text-meta text-texto-2">
-                      <span className="font-mono">{e.carpeta}</span> · {e.proyectos.length} proyectos · {e.creado_por} · {hace(e.creado_en)}
+                    <p className="text-cuerpo text-texto-2">
+                      {plural(e.proyectos.length, "proyecto", "proyectos")}
+                      {e.resultado && <> · {plural(criteriosDe(e.resultado), "criterio", "criterios")}</>}
+                    </p>
+                    <p className="text-meta text-texto-3">
+                      <Carpeta ruta={e.carpeta} /> · <Persona quien={e.creado_por} /> · {hace(e.creado_en)}
                     </p>
                   </div>
-                  <div className="flex items-center gap-3">
-                    <span className="text-meta text-texto-2">{FASES.find((f) => f.fase === e.fase)?.texto}</span>
-                    <PildoraEstudio estado={e.estado} />
-                  </div>
+                  {e.estado === "en_curso" && (
+                    <div className="flex items-center gap-3">
+                      <span className="text-meta text-texto-2">{FASES.find((f) => f.fase === e.fase)?.texto}</span>
+                      <PildoraEstudio estado={e.estado} />
+                    </div>
+                  )}
                 </Link>
               </li>
             ))}
@@ -50,3 +57,5 @@ export function ListaEstudios() {
     </main>
   );
 }
+
+const criteriosDe = (r: Resultado) => r.coordinador.criterios.length + r.perfiles.reduce((n, p) => n + p.criterios.length, 0);

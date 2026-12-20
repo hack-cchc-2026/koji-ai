@@ -48,3 +48,26 @@ export function duracion(s: number): string {
   const m = Math.floor(s / 60);
   return m ? `${m} min ${s % 60} s` : `${s} s`;
 }
+
+/** Nombre visible de una persona: la parte antes de @ si es un correo. El correo completo va en `title`. */
+export function Persona({ quien, className }: { quien: string; className?: string }) {
+  const nombre = quien.includes("@") ? quien.slice(0, quien.indexOf("@")) : quien;
+  return (
+    <span className={className} title={quien}>
+      {nombre}
+    </span>
+  );
+}
+
+/** Solo la última carpeta de una ruta de disco; la ruta completa va en `title`. */
+export function Carpeta({ ruta, className }: { ruta: string; className?: string }) {
+  const partes = ruta.split(/[\\/]+/).filter(Boolean);
+  return (
+    <span className={className} title={ruta}>
+      {partes.at(-1) ?? ruta}
+    </span>
+  );
+}
+
+/** "1 proyecto" / "3 proyectos". */
+export const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`;

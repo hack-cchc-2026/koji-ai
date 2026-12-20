@@ -9,7 +9,7 @@ import { fecha, numero } from "@/lib/formato";
 import { Migas } from "@/components/archivos/migas";
 import { cx, EstadoVacio, FilasEsqueleto, MensajeError, Tarjeta } from "@/components/ui";
 import { AplicarAgentes, marcadosIniciales } from "./aplicar-agentes";
-import { disciplina, duracion, FASES, PildoraConfianza, PildoraEstudio } from "./comun";
+import { Carpeta, disciplina, duracion, FASES, Persona, PildoraConfianza, PildoraEstudio, plural } from "./comun";
 
 /** Un estudio de proyectos: qué revisó el agente, con qué métricas, con qué evidencia y qué concluyó. */
 export function VistaEstudio({ eid }: { eid: string }) {
@@ -48,7 +48,7 @@ export function VistaEstudio({ eid }: { eid: string }) {
           {e.nombre} <PildoraEstudio estado={e.estado} />
         </h1>
         <p className="text-meta text-texto-2">
-          <span className="font-mono">{e.carpeta}</span> · {e.creado_por} · empezó {fecha(e.creado_en)}
+          <Carpeta ruta={e.carpeta} className="font-mono" /> · <Persona quien={e.creado_por} /> · empezó {fecha(e.creado_en)}
           {m.duracion_s != null && <> · duró {duracion(m.duracion_s)}</>}
         </p>
       </div>
@@ -159,27 +159,32 @@ function Cifra({ rotulo, valor, detalle }: { rotulo: string; valor: string; deta
   );
 }
 
+/** Calidad de los datos: contexto, no alarma. Coral queda para lo grave; aquí basta ámbar. */
 const NIVEL = {
-  alta: "border-ok-borde bg-ok-fondo text-ok",
-  media: "border-aviso-borde bg-aviso-fondo text-aviso",
-  baja: "border-peligro-borde bg-peligro-fondo text-peligro",
-  insuficiente: "border-peligro-borde bg-peligro-fondo text-peligro",
+  alta: "text-ok",
+  media: "text-aviso",
+  baja: "text-aviso",
+  insuficiente: "text-aviso",
 } as const;
 
 function ResultadoEstudio({ e, marcados, alternar }: { e: EstudioDetalle; marcados: Set<string> | null; alternar: (clave: string) => void }) {
   const r = e.resultado!;
+  // Criterios ya aprobados para algún proyecto (clave → quién y cuándo), para marcarlos en su fila.
+  const aprobados = new Map<string, string>();
+  for (const a of e.aplicaciones ?? []) {
+    for (const c of a.criterios) if (!aprobados.has(c.clave)) aprobados.set(c.clave, `Aprobado por ${a.aprobado_por} el ${fecha(a.aprobado_en)}`);
+  }
   return (
     <section className="space-y-5" aria-label="Resultado">
-      <div className={cx("border px-4 py-3", NIVEL[r.calidad_global.nivel])}>
-        <p className="rotulo">Calidad global de los datos</p>
-        <p className="text-titulo-s font-semibold capitalize">{r.calidad_global.nivel}</p>
-        <p className="mt-1 max-w-prose text-cuerpo text-texto">{r.calidad_global.explicacion}</p>
-      </div>
+      <p className="max-w-prose text-cuerpo text-texto-2">
+        <span className={cx("font-medium", NIVEL[r.calidad_global.nivel])}>Datos de calidad {r.calidad_global.nivel}:</span>{" "}
+        {r.calidad_global.explicacion}
+      </p>
 
-      <div className="grid gap-5 md:grid-cols-2">
-        <Perfil titulo="Coordinador: cómo decide" resumen={r.coordinador.resumen} criterios={r.coordinador.criterios} prefijo="coordinador" marcados={marcados} alternar={alternar} />
+      <div className="grid items-start gap-5 md:grid-cols-2">
+        <Perfil titulo="Coordinador: cómo decide" resumen={r.coordinador.resumen} criterios={r.coordinador.criterios} prefijo="coordinador" marcados={marcados} alternar={alternar} aprobados={aprobados} />
         {r.perfiles.map((p) => (
-          <Perfil key={p.disciplina} titulo={`${disciplina(p.disciplina)}: cómo revisa`} resumen={p.resumen} criterios={p.criterios} prefijo={p.disciplina} marcados={marcados} alternar={alternar} />
+          <Perfil key={p.disciplina} titulo={`${disciplina(p.disciplina)}: cómo revisa`} resumen={p.resumen} criterios={p.criterios} prefijo={p.disciplina} marcados={marcados} alternar={alternar} aprobados={aprobados} />
         ))}
       </div>
 
@@ -225,15 +230,26 @@ const TIPO: Record<Criterio["tipo"], string> = {
 };
 
 /** Un perfil y sus criterios. Con `marcados`, cada criterio lleva su casilla para aprobarlo. */
-function Perfil({ titulo, resumen, criterios, prefijo, marcados, alternar }: {
+function Perfil({ titulo, resumen, criterios, prefijo, marcados, alternar, aprobados }: {
   titulo: string; resumen: string; criterios: Criterio[]; prefijo: string; marcados: Set<string> | null; alternar: (clave: string) => void;
+  aprobados: Map<string, string>;
 }) {
   return (
     <Tarjeta titulo={titulo}>
-      <p className="max-w-prose border-b border-borde px-4 py-3 text-cuerpo text-texto">{resumen}</p>
+      <div className="border-b border-borde px-4 py-3">
+        <p className="max-w-prose text-cuerpo text-texto">{resumen}</p>
+      </div>
       {criterios.length ? (
         <ul className="divide-y divide-borde">
-          {criterios.map((c, i) => (
+          {criterios.map((c, i) => {
+            const aprobado = aprobados.get(`${prefijo}/${i}`);
+            const soporte = [
+              c.proyectos > 0 && plural(c.proyectos, "proyecto", "proyectos"),
+              c.soporte_casos > 0 && plural(c.soporte_casos, "caso", "casos"),
+              c.fuentes.length > 0 && plural(c.fuentes.length, "documento", "documentos"),
+            ].filter(Boolean);
+            const fuentes = [...c.evidencia, ...c.fuentes];
+            return (
             <li key={i} className="flex items-start gap-3 px-4 py-2.5">
               {marcados && (
                 <input type="checkbox" className="mt-1 accent-acento" checked={marcados.has(`${prefijo}/${i}`)} onChange={() => alternar(`${prefijo}/${i}`)}
@@ -243,17 +259,29 @@ function Perfil({ titulo, resumen, criterios, prefijo, marcados, alternar }: {
               <div className="flex flex-wrap items-center gap-2">
                 <PildoraConfianza confianza={c.confianza} />
                 <span className="rotulo">{TIPO[c.tipo]}</span>
-                <span className="font-mono text-meta text-texto-3">
-                  {c.soporte_casos} casos · {c.proyectos} proyectos{c.fuentes.length ? ` · ${c.fuentes.length} documentos` : ""}
-                </span>
+                {aprobado && (
+                  <span className="inline-flex items-center gap-1.5 text-meta font-medium text-acento" title={aprobado}>
+                    <span className="size-1.5 bg-acento" aria-hidden />
+                    Aprobado
+                  </span>
+                )}
               </div>
               <p className="text-cuerpo text-texto">{c.enunciado}</p>
-              {(c.evidencia.length > 0 || c.fuentes.length > 0) && (
-                <p className="font-mono text-rotulo text-texto-3">{[...c.evidencia, ...c.fuentes].join(" · ")}</p>
+              {soporte.length > 0 && <p className="text-meta text-texto-2">Visto en {soporte.join(" · ")}</p>}
+              {fuentes.length > 0 && (
+                <details className="text-meta">
+                  <summary className="cursor-pointer text-texto-3 hover:text-texto-2">Ver fuentes</summary>
+                  <ul className="mt-1 space-y-0.5 font-mono text-rotulo text-texto-3">
+                    {fuentes.map((f, j) => (
+                      <li key={j} className="break-all">{f}</li>
+                    ))}
+                  </ul>
+                </details>
               )}
               </div>
             </li>
-          ))}
+            );
+          })}
         </ul>
       ) : (
         <p className="px-4 py-3 text-cuerpo text-texto-2">Sin criterios con evidencia.</p>

@@ -10,6 +10,7 @@ import { useProyecto } from "@/hooks/use-archivos";
 import { Migas } from "@/components/archivos/migas";
 import { hace } from "@/lib/formato";
 import { boton, campo, cx, FilasEsqueleto, MensajeError, Tarjeta } from "@/components/ui";
+import { Persona, plural } from "@/components/estudios/comun";
 import { COLOR } from "./estado";
 
 /** Bloques de criterios aprobados desde un estudio (los escribe koji-ai-agentes, aplicaciones.ts). */
@@ -77,7 +78,7 @@ export function VistaContextos({ pid }: { pid: string }) {
                       {rol === abierto && sucio && <span className="text-meta font-normal text-aviso">· sin guardar</span>}
                     </span>
                     <span className="mt-0.5 block text-meta text-texto-3">
-                      {contexto ? `${hace(contexto.actualizado_en)}${contexto.actualizado_por ? ` · ${contexto.actualizado_por}` : ""}` : "Sin contexto"}
+                      {contexto ? resumenContexto(contexto) : "Sin contexto"}
                     </span>
                   </button>
                 </li>
@@ -120,6 +121,23 @@ function EditorContexto({ pid, rol, contexto, alCambiar, alGuardar }: {
 
   return (
     <div className="min-w-0 space-y-5">
+      <Tarjeta titulo={`Criterios de la empresa · ${bloques.length}`}>
+        {bloques.length === 0 ? (
+          <p className="px-4 py-3 text-cuerpo text-texto-2">
+            Aún no usa criterios de la empresa. Entran solo cuando una persona los aprueba en un{" "}
+            <Link className="text-acento hover:underline" href="/estudios">estudio de proyectos →</Link>
+          </p>
+        ) : (
+          <ul className="divide-y divide-borde">
+            {bloques.map((b) => (
+              <li key={b.id} className="space-y-2 px-4 py-3">
+                <Link href={`/estudios/${b.id}`} className="rotulo text-acento hover:underline">Estudio {b.id}</Link>
+                <pre className="whitespace-pre-wrap font-mono text-meta text-texto-2">{b.texto}</pre>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Tarjeta>
       <Tarjeta
         titulo={
           <span className="flex items-center gap-2">
@@ -132,9 +150,11 @@ function EditorContexto({ pid, rol, contexto, alCambiar, alGuardar }: {
             <button className={boton.secundario} onClick={() => hacer("generando")} disabled={ocupado !== null}>
               {ocupado === "generando" ? "Generando…" : contexto ? "Regenerar" : "Generar desde normas"}
             </button>
-            <button className={boton.primario} onClick={() => hacer("guardando")} disabled={ocupado !== null || !texto.trim() || !cambiado}>
-              {ocupado === "guardando" ? "Guardando…" : "Guardar"}
-            </button>
+            {cambiado && (
+              <button className={boton.primario} onClick={() => hacer("guardando")} disabled={ocupado !== null || !texto.trim()}>
+                {ocupado === "guardando" ? "Guardando…" : "Guardar"}
+              </button>
+            )}
           </div>
         }
       >
@@ -148,25 +168,22 @@ function EditorContexto({ pid, rol, contexto, alCambiar, alGuardar }: {
           {contexto && contexto.fuentes.length > 0 && (
             <p className="text-meta text-texto-2">Fuentes: {contexto.fuentes.join(", ")}.</p>
           )}
+          {contexto && (
+            <p className="text-meta text-texto-3">
+              Actualizado {hace(contexto.actualizado_en)}
+              {contexto.actualizado_por && <> por <Persona quien={contexto.actualizado_por} /></>}
+            </p>
+          )}
           {error != null && <MensajeError error={error} servicio="agentes" />}
         </div>
       </Tarjeta>
-      <Tarjeta titulo={`Criterios de la empresa · ${bloques.length}`}>
-        {bloques.length === 0 ? (
-          <p className="px-4 py-3 text-meta text-texto-2">
-            Ninguno. Entran solo cuando una persona los aprueba en un <Link className="text-acento hover:underline" href="/estudios">estudio de proyectos</Link>.
-          </p>
-        ) : (
-          <ul className="divide-y divide-borde">
-            {bloques.map((b) => (
-              <li key={b.id} className="space-y-2 px-4 py-3">
-                <Link href={`/estudios/${b.id}`} className="rotulo text-acento hover:underline">Estudio {b.id}</Link>
-                <pre className="whitespace-pre-wrap font-mono text-meta text-texto-2">{b.texto}</pre>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Tarjeta>
     </div>
   );
+}
+
+/** Lista lateral: cuántas normas y cuántos criterios de la empresa lee el especialista. */
+function resumenContexto(c: Contexto) {
+  const normas = c.fuentes.filter((f) => !f.startsWith("estudio: ")).length;
+  const criterios = separar(c.markdown).bloques.length;
+  return `${plural(normas, "norma", "normas")} · ${plural(criterios, "criterio", "criterios")} de empresa`;
 }

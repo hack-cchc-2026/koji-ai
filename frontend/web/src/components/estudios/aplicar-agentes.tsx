@@ -8,6 +8,7 @@ import type { Aplicacion, Criterio, EstudioDetalle, RolAgente } from "@/api/estu
 import { useProyectos } from "@/hooks/use-archivos";
 import { fecha } from "@/lib/formato";
 import { boton, campo, cx, MensajeError, Tarjeta } from "@/components/ui";
+import { Persona } from "./comun";
 
 const AGENTE: Record<RolAgente, string> = { electrico: "Eléctrico", sanitario: "Sanitario", gas: "Gas", arquitecto: "Arquitecto" };
 
@@ -62,9 +63,13 @@ export function AplicarAgentes({ e, marcados, alAplicar }: { e: EstudioDetalle; 
             </option>
           ))}
         </select>
-        <button className={boton.primario} onClick={aplicar} disabled={enviando || !proyecto || marcados.size === 0}>
-          {enviando ? "Aplicando…" : `Aprobar ${marcados.size} ${marcados.size === 1 ? "criterio" : "criterios"}`}
-        </button>
+        {marcados.size === 0 ? (
+          <span className="text-cuerpo text-texto-2">Marca los criterios que usarán los agentes.</span>
+        ) : (
+          <button className={boton.primario} onClick={aplicar} disabled={enviando || !proyecto}>
+            {enviando ? "Aplicando…" : `Aprobar ${marcados.size} ${marcados.size === 1 ? "criterio" : "criterios"}`}
+          </button>
+        )}
         <span className="text-meta text-texto-3">Queda registrado con tu cuenta.</span>
       </div>
       {error != null && <MensajeError error={error} className="mx-4 mb-3" />}
@@ -88,7 +93,7 @@ export function AplicarAgentes({ e, marcados, alAplicar }: { e: EstudioDetalle; 
               <li key={a.id} className="grid gap-1 px-4 py-2.5 text-cuerpo md:grid-cols-[auto_1fr] md:gap-4">
                 <span className="font-mono text-meta text-texto-3">{fecha(a.aprobado_en)}</span>
                 <span className="text-texto-2">
-                  <span className="font-semibold text-texto">{a.aprobado_por}</span> aplicó {a.criterios.length}{" "}
+                  <Persona quien={a.aprobado_por} className="font-semibold text-texto" /> aplicó {a.criterios.length}{" "}
                   {a.criterios.length === 1 ? "criterio" : "criterios"} a{" "}
                   <Link className="underline" href={`/proyectos/${a.proyecto_id}/agentes`}>
                     {nombreProyecto(a.proyecto_id)}
