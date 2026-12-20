@@ -11,7 +11,7 @@ import { cx } from "@/components/ui";
 
 /**
  * El ciclo de una revisión de coordinación, como pasos de obra: Leyó → Midió → Discutieron →
- * Decidiste → Verificó en v2. Cada paso dice qué hizo Muzubi con cifras reales (si un dato no
+ * Decidiste → Próxima versión. Cada paso dice qué hizo Muzubi con cifras reales (si un dato no
  * existe, no se muestra cifra) y salta a su evidencia. Al bajar, queda fija en una línea bajo la
  * barra superior.
  */
@@ -91,10 +91,12 @@ export function pasosCiclo({ rev, ex, v2, siguiente }: {
       estado: estado(3),
     },
     {
-      verbo: "Verificó en v2",
-      cifra: v2 ? `v${v2.numero} subida · pendiente` : `Sube la versión ${siguiente}`,
-      ayuda: v2 ? `La versión ${v2.numero} del plano ya está subida: falta verificar las decisiones en ella` : `Sube la versión ${siguiente} del plano para verificar que las decisiones quedaron hechas`,
-      estado: estado(4),
+      // La verificación contra la versión siguiente todavía no existe con datos: el paso queda
+      // tenue (pendiente), nunca como fallido ni como paso en curso.
+      verbo: "Próxima versión",
+      cifra: v2 ? `pendiente: v${v2.numero} subida` : `pendiente: sube la v${siguiente} del plano`,
+      ayuda: "Cuando subas la siguiente versión del plano, Muzubi revisará si las decisiones se aplicaron.",
+      estado: "pendiente",
     },
   ];
   return { pasos, pendientes: total - decididas, vivo, total };
@@ -193,20 +195,20 @@ export function FranjaCiclo({ pasos, llamado }: { pasos: PasoCiclo[]; llamado: R
   );
 }
 
-/** Paso del ciclo de una observación: sin decidir → decidida → verificada en v2. */
+/** Paso del ciclo de una observación: sin decidir → decidida → revisada en la próxima versión. */
 export function CicloObs({ o }: { o: Observacion }) {
-  // La verificación en v2 todavía no existe en los datos: ninguna llega a verificada.
+  // La revisión en la próxima versión todavía no existe en los datos: ninguna llega a verificada.
   const paso = o.decision ? 1 : 0;
   const texto = paso === 0 ? "Sin decidir" : "Decidida";
   return (
-    <span className="inline-flex items-center gap-2 text-meta" title="Ciclo de esta observación: sin decidir → decidida → verificada en v2">
+    <span className="inline-flex items-center gap-2 text-meta" title="Ciclo de esta observación: sin decidir → decidida → revisada en la próxima versión del plano">
       <span className="flex gap-0.5" aria-hidden>
         <span className="h-1.5 w-3 bg-texto-3" />
         <span className={cx("h-1.5 w-3", paso >= 1 ? "bg-ok" : "border border-borde-fuerte")} />
         <span className="h-1.5 w-3 border border-borde-fuerte" />
       </span>
       <span className={paso >= 1 ? "text-ok" : "text-texto-2"}>{texto}</span>
-      {paso === 1 && <span className="text-texto-3">· falta verificar en v2</span>}
+      {paso === 1 && <span className="text-texto-3">· pendiente: próxima versión</span>}
     </span>
   );
 }

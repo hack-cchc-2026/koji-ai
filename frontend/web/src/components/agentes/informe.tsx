@@ -17,15 +17,20 @@ import type { HastaAhora, Linea } from "./reproduccion";
 
 export const ROLES_INF: Rol[] = ["arquitecto", "electrico", "sanitario", "gas"];
 export const ABREV: Record<Rol, string> = { arquitecto: "Arq.", electrico: "Eléc.", sanitario: "San.", gas: "Gas" };
-/** La síntesis del orquestador: va arriba, junto a las cifras, porque es el veredicto. */
 // ---------- Conclusión: el Markdown del orquestador, legible y enlazado ----------
 
 type Bloque = { tipo: "titulo" | "numerado" | "vineta" | "parrafo"; texto: string };
 
-/** Corta el Markdown del orquestador en bloques. Solo lo que escribe: títulos, listas y párrafos. */
+/**
+ * Corta el Markdown del orquestador en bloques. Solo lo que escribe: títulos, listas y párrafos.
+ * A veces la lista llega pegada en una sola línea ("1. **A.** … 2. **B.** …"): se separa por " N. **".
+ */
 export function bloquesConclusion(md: string): Bloque[] {
   const bloques: Bloque[] = [];
-  for (const cruda of md.split("\n")) {
+  const separado = md
+    .replace(/[ \t]+(\d+[.)]\s+\*\*)/g, "\n$1")
+    .replace(/([.;:])[ \t]+([-•]\s+\*\*)/g, "$1\n$2");
+  for (const cruda of separado.split("\n")) {
     const linea = cruda.trim();
     if (!linea) continue;
     const titulo = linea.match(/^#{1,6}\s+(.*)$/);
@@ -44,22 +49,91 @@ export function bloquesConclusion(md: string): Bloque[] {
   return bloques;
 }
 
-/** Negritas y referencias a observaciones ("san-3", "INT-01") dentro de una línea. */
-function EnLinea({ texto, ids, alVer }: { texto: string; ids: Set<string>; alVer?: (id: string) => void }) {
-  const partes = texto.split(/(\*\*[^*]+\*\*|\b[A-Za-z]{2,4}-\d+\b)/g);
+const ID_OBS = /\b[A-Za-z]{2,4}-\d+\b/g;
+
+/** Un ítem de la conclusión, partido para leerlo de un vistazo: título, cuerpo y las observaciones que cita. */
+export function partirItem(texto: string): { titulo: string | null; cuerpo: string; ids: string[] } {
+  const ids = [...new Set(texto.match(ID_OBS) ?? [])];
+  const t = texto.match(/^\*\*(.+?)\*\*\s*/);
+  const titulo = t ? t[1].trim().replace(/[:.]$/, "") : null;
+  const cuerpo = (t ? texto.slice(t[0].length) : texto)
+    // La lista de IDs del final va como chips, no como texto.
+    .replace(/\s*\bIDs?\s*:\s*(?:\*\*)?[A-Za-z]{2,4}-\d+(?:[\s,/y]*[A-Za-z]{2,4}-\d+)*(?:\*\*)?\.?\s*$/, "")
+    // Una referencia en negrita dentro del cuerpo se lee como texto: el enlace está en los chips.
+    .replace(/\*\*([A-Za-z]{2,4}-\d+(?:[\s,/y]*[A-Za-z]{2,4}-\d+)*)\*\*/g, "$1")
+    .trim();
+  return { titulo, cuerpo, ids };
+}
+
+/** Negritas dentro de una línea. */
+function EnLinea({ texto }: { texto: string }) {
+  const partes = texto.split(/(\*\*[^*]+\*\*)/g);
   return (
     <>
-      {partes.map((p, i) => {
-        if (p.startsWith("**") && p.endsWith("**")) return <strong key={i} className="font-semibold text-texto">{p.slice(2, -2)}</strong>;
-        if (ids.has(p) && alVer) {
-          return (
-            <button key={i} type="button" onClick={() => alVer(p)} title={`Ver la observación ${p} en el plano y su traza`}
-              className="font-mono text-acento underline decoration-dotted underline-offset-2 hover:decoration-solid">{p}</button>
-          );
-        }
-        return <Fragment key={i}>{p}</Fragment>;
-      })}
+      {partes.map((p, i) => (p.startsWith("**") && p.endsWith("**")
+        ? <strong key={i} className="font-semibold text-texto">{p.slice(2, -2)}</strong>
+        : <Fragment key={i}>{p}</Fragment>))}
     </>
+  );
+}
+
+/** Las observaciones que cita un ítem: chips que llevan a cada una en el plano y su traza. */
+function ChipsIds({ lista, ids, alVer }: { lista: string[]; ids: Set<string>; alVer?: (id: string) => void }) {
+  if (!lista.length) return null;
+  return (
+    <ul className="flex flex-wrap gap-1.5" aria-label="Observaciones citadas">
+      {lista.map((id) => (
+        <li key={id}>
+          {ids.has(id) && alVer ? (
+            <button type="button" onClick={() => alVer(id)} title={`Ver la observación ${id} en el plano y su traza`}
+              className="px-1.5 py-0.5 font-mono text-rotulo text-acento ring-1 ring-inset ring-acento-borde hover:bg-acento-fondo">{id}</button>
+          ) : (
+            <span className="px-1.5 py-0.5 font-mono text-rotulo text-texto-3 ring-1 ring-inset ring-borde" title="No está entre las observaciones de esta revisión">{id}</span>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Un punto de la conclusión: número, título, dos líneas de cuerpo con "ver más" y los IDs. */
+function ItemConclusion({ texto, numero, primera, ids, alVer }: {
+  texto: string; numero: number | null; primera: boolean; ids: Set<string>; alVer?: (id: string) => void;
+}) {
+  const { titulo, cuerpo, ids: citadas } = partirItem(texto);
+  const [abierto, setAbierto] = useState(false);
+  const [corta, setCorta] = useState(false);
+  const ref = useRef<HTMLParagraphElement>(null);
+  // "Ver más" solo si el cuerpo de verdad no cabe en dos líneas.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || abierto) return;
+    const medir = () => setCorta(el.scrollHeight > el.clientHeight + 1);
+    medir();
+    const ro = new ResizeObserver(medir);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [cuerpo, abierto]);
+  return (
+    <li className="grid grid-cols-[2.5rem_1fr] gap-x-3">
+      <span className={cx("font-mono text-titulo-s leading-[1.4]", primera ? "text-acento" : "text-texto-3")} aria-hidden={numero == null}>
+        {numero ?? "—"}
+      </span>
+      <div className="min-w-0 space-y-2">
+        {titulo && <p className="text-cuerpo font-semibold text-texto">{titulo}</p>}
+        {cuerpo && (
+          <div>
+            <p ref={ref} className={cx("text-cuerpo text-texto-2", !abierto && "line-clamp-2")}><EnLinea texto={cuerpo} /></p>
+            {(corta || abierto) && (
+              <button type="button" onClick={() => setAbierto((a) => !a)} aria-expanded={abierto} className="mt-1 text-meta text-acento hover:underline">
+                {abierto ? "Ver menos" : "Ver más"}
+              </button>
+            )}
+          </div>
+        )}
+        <ChipsIds lista={citadas} ids={ids} alVer={alVer} />
+      </div>
+    </li>
   );
 }
 
@@ -80,22 +154,38 @@ export function Conclusion({ ahora, rev, alVer }: { ahora: HastaAhora; rev: Revi
     if (b.tipo === "numerado" || b.tipo === "vineta") vistos++;
     return true;
   });
+  // Agrupa los ítems seguidos en una lista; títulos y párrafos van sueltos.
+  const grupos: (Bloque | Bloque[])[] = [];
+  for (const b of mostrados) {
+    const ultimo = grupos.at(-1);
+    if (b.tipo === "numerado" || b.tipo === "vineta") {
+      if (Array.isArray(ultimo)) ultimo.push(b);
+      else grupos.push([b]);
+    } else grupos.push(b);
+  }
   let n = 0;
   return (
-    <section className="space-y-3 border border-borde bg-superficie p-4">
+    <section className="space-y-4 border border-borde bg-superficie p-4">
       <h2 className="rotulo">Conclusión del orquestador</h2>
-      <div className="grid max-w-[80ch] gap-2 text-cuerpo text-texto-2">
-        {mostrados.map((b, i) => {
-          if (b.tipo === "titulo") return <h3 key={i} className="rotulo pt-1 text-texto">{b.texto}</h3>;
-          if (b.tipo === "parrafo") return <p key={i}><EnLinea texto={b.texto} ids={ids} alVer={alVer} /></p>;
-          const numero = b.tipo === "numerado" ? ++n : null;
-          // La primera prioridad va marcada: es lo primero que hay que resolver.
-          const primera = numero === 1;
+      <div className="max-w-[72ch] space-y-5">
+        {grupos.map((g, i) => {
+          if (!Array.isArray(g)) {
+            if (g.tipo === "titulo") return <h3 key={i} className="rotulo pt-2 text-texto-2">{g.texto}</h3>;
+            const { ids: citadas } = partirItem(g.texto);
+            return (
+              <div key={i} className="space-y-2">
+                <p className="text-cuerpo text-texto-2"><EnLinea texto={g.texto.replace(/\*\*([A-Za-z]{2,4}-\d+)\*\*/g, "$1")} /></p>
+                <ChipsIds lista={citadas} ids={ids} alVer={alVer} />
+              </div>
+            );
+          }
           return (
-            <div key={i} className={cx("grid grid-cols-[2rem_1fr] gap-2 border-l-2 pl-3", primera ? "border-acento" : "border-borde")}>
-              <span className={cx("font-mono", primera ? "text-acento" : "text-texto-3")}>{numero ?? "·"}</span>
-              <p><EnLinea texto={b.texto} ids={ids} alVer={alVer} /></p>
-            </div>
+            <ol key={i} className="space-y-6">
+              {g.map((b, j) => {
+                const numero = b.tipo === "numerado" ? ++n : null;
+                return <ItemConclusion key={j} texto={b.texto} numero={numero} primera={numero === 1} ids={ids} alVer={alVer} />;
+              })}
+            </ol>
           );
         })}
       </div>
