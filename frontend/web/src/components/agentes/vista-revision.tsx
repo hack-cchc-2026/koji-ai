@@ -3,7 +3,7 @@
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { Fragment, type KeyboardEvent as EventoTecla, type PointerEvent as EventoPuntero, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, type KeyboardEvent as EventoTecla, type MouseEvent as EventoRaton, type PointerEvent as EventoPuntero, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { detenerRevision, enCurso, NOMBRE, urlIfc } from "@/api/agentes";
 import type { Autor, Revision, Rol } from "@/api/agentes-tipos";
@@ -32,15 +32,23 @@ const MODELO_3D_PRINCIPAL = false;
 
 /**
  * La mesa chica parte abajo a la izquierda del plano (w-76; h-64 abierta) y se puede arrastrar
- * desde su cabecera. El plano se encuadra en el espacio libre de esa posición inicial.
+ * desde su cabecera. El plano se encuadra una sola vez en el espacio libre de esa posición
+ * inicial (con la mesa abierta): plegarla o moverla no reencuadra el plano.
  */
-const RESERVA_MESA = {
-  abierta: { izquierda: 48, abajo: 44, ancho: 304, alto: 256 },
-  plegada: { izquierda: 48, abajo: 44, ancho: 304, alto: 30 },
-} as const;
+const RESERVA_MESA = { izquierda: 48, abajo: 44, ancho: 304, alto: 256 } as const;
 
-/** Medidas de la mesa flotante (w-76, h-64 abierta, solo la cabecera plegada) y su lugar inicial. */
+/**
+ * Medidas de la mesa flotante antes de medirla (w-76, h-64 abierta, solo la cabecera plegada) y su
+ * lugar inicial. Plegada, el ancho sigue a su cabecera.
+ */
 const MESA = { w: 304, alto: { abierta: 256, plegada: 30 }, izquierda: 48, abajo: 44 } as const;
+/** Bajo este recorrido (px) entre pointerdown y pointerup, tocar la cabecera es un clic. */
+const UMBRAL_ARRASTRE = 4;
+/**
+ * Lugar de la mesa: x y el borde al que va anclada (el más cercano del lienzo). Así, al plegar o
+ * abrir, ese borde queda quieto: abajo crece hacia arriba, arriba crece hacia abajo.
+ */
+type LugarMesa = { x: number; arriba?: number; abajo?: number };
 
 // Dónde dejó la persona la mesa flotante, por sesión. Un store mínimo sobre sessionStorage.
 const CLAVE_MESA = "muzubi:revision:mesa";
@@ -52,9 +60,9 @@ const leerMesa = () => {
     return null;
   }
 };
-const guardarMesa = (p: { x: number; y: number }) => {
+const guardarMesa = (p: LugarMesa) => {
   try {
-    sessionStorage.setItem(CLAVE_MESA, JSON.stringify({ x: Math.round(p.x), y: Math.round(p.y) }));
+    sessionStorage.setItem(CLAVE_MESA, JSON.stringify(p));
   } catch {
     // sin almacenamiento: la mesa queda donde está hasta recargar
   }
@@ -64,11 +72,14 @@ const suscribirMesa = (f: () => void) => {
   avisosMesa.add(f);
   return () => avisosMesa.delete(f);
 };
-const posGuardada = (crudo: string | null): { x: number; y: number } | null => {
+const posGuardada = (crudo: string | null): LugarMesa | null => {
   if (!crudo) return null;
   try {
     const p = JSON.parse(crudo);
-    return Number.isFinite(p?.x) && Number.isFinite(p?.y) ? { x: p.x, y: p.y } : null;
+    if (!Number.isFinite(p?.x)) return null;
+    if (Number.isFinite(p.abajo)) return { x: p.x, abajo: p.abajo };
+    if (Number.isFinite(p.arriba)) return { x: p.x, arriba: p.arriba };
+    return null;
   } catch {
     return null;
   }
@@ -241,17 +252,38 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
   const guardada = posGuardada(useSyncExternalStore(suscribirMesa, leerMesa, () => null));
   const [arrastre, setArrastre] = useState<{ x: number; y: number } | null>(null);
   const agarre = useRef<{ px: number; py: number; x: number; y: number; moviendo: boolean } | null>(null);
+  // Tras un arrastre, el clic que el navegador dispara al soltar no debe plegar la mesa.
+  const tragarClic = useRef(false);
   const [bajoMesa, setBajoMesa] = useState<BajoMesa>({ pines: 0, activo: false });
   const flotante = grande === "plano" && conPlano;
-  const altoMesa = MESA.alto[mesaPlegada ? "plegada" : "abierta"];
+  // Ancho real de la mesa (plegada, depende de su cabecera).
+  const mesaRef = useRef<HTMLDivElement>(null);
+  const [medida, setMedida] = useState<{ w: number } | null>(null);
+  useEffect(() => {
+    const el = mesaRef.current;
+    if (!el || !flotante) return;
+    const ro = new ResizeObserver(() => setMedida({ w: el.offsetWidth }));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [flotante]);
+  const wMesa = medida?.w ?? MESA.w;
+  // El alto se conoce de antemano (h-64 o la cabecera): así, al plegar o abrir, el borde anclado no
+  // salta un cuadro mientras llega la medida.
+  const hMesa = MESA.alto[mesaPlegada ? "plegada" : "abierta"];
   const encajar = (p: { x: number; y: number }) => ({
-    x: Math.max(0, Math.min(p.x, tamEscena.w - MESA.w)),
-    y: Math.max(0, Math.min(p.y, tamEscena.h - altoMesa)),
+    x: Math.max(0, Math.min(p.x, tamEscena.w - wMesa)),
+    y: Math.max(0, Math.min(p.y, tamEscena.h - hMesa)),
   });
+  const lugarMesa = guardada ?? { x: MESA.izquierda, abajo: MESA.abajo };
+  const desdeLugar = (l: LugarMesa) => ({ x: l.x, y: l.abajo !== undefined ? tamEscena.h - l.abajo - hMesa : (l.arriba ?? 0) });
   const cajaMesa: Caja | null = flotante && tamEscena.w > 0
-    ? { ...encajar(arrastre ?? guardada ?? { x: MESA.izquierda, y: tamEscena.h - MESA.abajo - altoMesa }), w: MESA.w, h: altoMesa }
+    ? { ...encajar(arrastre ?? desdeLugar(lugarMesa)), w: wMesa, h: hMesa }
     : null;
+  // Se ancla al borde más cercano: lo que quede arriba de la mitad, por arriba; lo demás, por abajo.
+  const aLugar = (p: { x: number; y: number }): LugarMesa =>
+    p.y + hMesa / 2 < tamEscena.h / 2 ? { x: Math.round(p.x), arriba: Math.round(p.y) } : { x: Math.round(p.x), abajo: Math.round(tamEscena.h - p.y - hMesa) };
   const tomarMesa = (e: EventoPuntero<HTMLDivElement>) => {
+    tragarClic.current = false;
     if (e.button !== 0 || !cajaMesa) return;
     agarre.current = { px: e.clientX, py: e.clientY, x: cajaMesa.x, y: cajaMesa.y, moviendo: false };
   };
@@ -260,28 +292,40 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
     if (!a) return;
     const dx = e.clientX - a.px;
     const dy = e.clientY - a.py;
-    // Recién pasado el umbral se captura el puntero: así un clic corto sigue plegando la mesa.
+    // Recién pasado el umbral se captura el puntero y se bloquea la selección de texto.
     if (!a.moviendo) {
-      if (Math.hypot(dx, dy) < 4) return;
+      if (Math.hypot(dx, dy) < UMBRAL_ARRASTRE) return;
       a.moviendo = true;
       e.currentTarget.setPointerCapture(e.pointerId);
+      document.body.style.userSelect = "none";
+      window.getSelection()?.removeAllRanges();
     }
     setArrastre(encajar({ x: a.x + dx, y: a.y + dy }));
   };
   const soltarMesa = (e: EventoPuntero<HTMLDivElement>) => {
     const a = agarre.current;
     agarre.current = null;
-    if (!a?.moviendo) return;
+    if (!a) return;
+    // El recorrido total decide: desde UMBRAL_ARRASTRE px es arrastre, no clic.
+    if (a.moviendo || Math.hypot(e.clientX - a.px, e.clientY - a.py) >= UMBRAL_ARRASTRE) tragarClic.current = true;
+    if (!a.moviendo) return;
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
-    if (arrastre) guardarMesa(arrastre);
+    document.body.style.userSelect = "";
+    guardarMesa(aLugar(encajar({ x: a.x + e.clientX - a.px, y: a.y + e.clientY - a.py })));
     setArrastre(null);
+  };
+  const clicMesa = (e: EventoRaton) => {
+    if (!tragarClic.current) return;
+    tragarClic.current = false;
+    e.preventDefault();
+    e.stopPropagation();
   };
   const teclaMesa = (e: EventoTecla) => {
     const paso = e.shiftKey ? 48 : 16;
     const d = { ArrowLeft: [-paso, 0], ArrowRight: [paso, 0], ArrowUp: [0, -paso], ArrowDown: [0, paso] }[e.key];
     if (!d || !cajaMesa) return;
     e.preventDefault();
-    guardarMesa(encajar({ x: cajaMesa.x + d[0], y: cajaMesa.y + d[1] }));
+    guardarMesa(aLugar(encajar({ x: cajaMesa.x + d[0], y: cajaMesa.y + d[1] })));
   };
 
   const capa = (aPantalla: (x: number, y: number) => [number, number], tam: { w: number; h: number }) => (
@@ -377,18 +421,18 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
                 compacto={grande === "mesa"}
                 mapaAbierto={false}
                 capa={capa}
-                reserva={grande === "plano" ? RESERVA_MESA[mesaPlegada ? "plegada" : "abierta"] : undefined}
+                reserva={grande === "plano" ? RESERVA_MESA : undefined}
               />
             </motion.div>
           )}
           {/* La mesa: chica arriba a la izquierda, o en grande */}
-          <motion.div layout={!arrastre} transition={transicion}
+          <motion.div ref={mesaRef} layout={!arrastre} transition={transicion}
             data-sobre-lienzo={flotante || undefined}
             style={cajaMesa ? { left: cajaMesa.x, top: cajaMesa.y } : undefined}
-            className={cx("absolute z-10 flex flex-col border-borde-fuerte bg-lienzo", grande === "modelo" ? "hidden" : !conPlano ? "inset-0 border-0 p-6" : grande === "mesa" ? "inset-0 border-0 px-6 pt-6 pb-58" : cx("w-76 border transition-opacity duration-(--dur-corto) motion-reduce:transition-none", !cajaMesa && "bottom-11 left-12", !mesaPlegada && "h-64", bajoMesa.activo && !arrastre && "opacity-35 hover:opacity-100"))}>
+            className={cx("absolute z-10 flex flex-col border-borde-fuerte bg-lienzo", grande === "modelo" ? "hidden" : !conPlano ? "inset-0 border-0 p-6" : grande === "mesa" ? "inset-0 border-0 px-6 pt-6 pb-58" : cx("border transition-opacity duration-(--dur-corto) motion-reduce:transition-none", mesaPlegada ? "w-max max-w-[min(28rem,calc(100%-1rem))]" : "h-64 w-76", !cajaMesa && "bottom-11 left-12", bajoMesa.activo && !arrastre && "opacity-35 hover:opacity-100"))}>
             {flotante && (
-              <div className={cx("flex touch-none items-center border-b border-borde", arrastre ? "cursor-grabbing" : "cursor-grab")}
-                onPointerDown={tomarMesa} onPointerMove={moverMesa} onPointerUp={soltarMesa} onPointerCancel={soltarMesa}>
+              <div className={cx("flex touch-none select-none items-center whitespace-nowrap", !mesaPlegada && "border-b border-borde", arrastre ? "cursor-grabbing" : "cursor-grab")}
+                onPointerDown={tomarMesa} onPointerMove={moverMesa} onPointerUp={soltarMesa} onPointerCancel={soltarMesa} onClickCapture={clicMesa}>
                 <button type="button" onKeyDown={teclaMesa} title="Arrastra para mover la mesa (o usa las flechas)" aria-label="Mover la mesa con las flechas"
                   className="grid h-7 w-5 shrink-0 cursor-[inherit] place-items-center pl-1.5 text-texto-3 hover:text-texto">
                   <svg viewBox="0 0 6 10" className="h-2.5 w-1.5" fill="currentColor" aria-hidden>
@@ -396,10 +440,11 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
                   </svg>
                 </button>
                 <button type="button" onClick={() => setMesaPlegada((v) => !v)} aria-expanded={!mesaPlegada}
-                  className="rotulo flex flex-1 cursor-[inherit] items-center gap-2 px-2 py-1.5 text-left hover:text-texto-2">
-                  <svg viewBox="0 0 10 10" className={cx("size-2.5 transition-transform duration-(--dur-corto) motion-reduce:transition-none", mesaPlegada && "-rotate-90")} fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden><path d="m2 3.5 3 3 3-3" /></svg>
-                  Mesa · quién habla con quién
-                  {bajoMesa.pines > 0 && <span className="text-aviso" title="Arrastra la mesa para verlos">· {bajoMesa.pines} {bajoMesa.pines === 1 ? "pin" : "pines"} debajo</span>}
+                  title={bajoMesa.pines > 0 ? `Mesa · quién habla con quién · ${bajoMesa.pines} ${bajoMesa.pines === 1 ? "pin" : "pines"} debajo` : undefined}
+                  className="rotulo flex min-w-0 flex-1 cursor-[inherit] items-center gap-2 whitespace-nowrap px-2 py-1.5 text-left hover:text-texto-2">
+                  <svg viewBox="0 0 10 10" className={cx("size-2.5 shrink-0 transition-transform duration-(--dur-corto) motion-reduce:transition-none", mesaPlegada && "-rotate-90")} fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden><path d="m2 3.5 3 3 3-3" /></svg>
+                  <span className="min-w-0 truncate">Mesa · quién habla con quién</span>
+                  {bajoMesa.pines > 0 && <span className="shrink-0 normal-case tracking-normal text-aviso">· {bajoMesa.pines} {bajoMesa.pines === 1 ? "pin" : "pines"} debajo</span>}
                 </button>
                 <button type="button" onClick={() => setGrande("mesa")} title="Ver la mesa en grande" aria-label="Ver la mesa en grande"
                   className="grid size-7 place-items-center text-texto-3 hover:text-texto">
