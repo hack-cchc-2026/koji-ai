@@ -27,6 +27,7 @@ import { controlInterno } from "../../../frontend/web/src/lib/control-3d";
 import { leerControlCAD, leerExtraccion, leerProyecto, leerVersion, planoParaRol } from "./expediente";
 import { proyectoIfc } from "./proyecto-ifc";
 import { analizarSolidos, revisarPatrones } from "./patrones-3d";
+import { lecturaModelo } from "./relectura-cad";
 import { revisionGeometrica } from "./mesa-3d";
 import { disciplinas, modelo3d, type Documento3d } from "./modelo-3d";
 import { ErrorPlanoIfc, generarIfc } from "./ifc";
@@ -234,11 +235,11 @@ async function manejar(req: Request, env: Env): Promise<Response> {
     if (m === "GET" && b === "material") return json(await orq.materialPlano());
     if (m === "GET" && !b) return json(await orq.ver());
     if (m === "POST" && b === "detener") return json(await orq.detener());
-    if (m === "POST" && b === "consultar-3d" && !c) {
+    if (m === "POST" && (b === "consultar-3d" || b === "revisar-cad") && !c) {
       if (!usuario) throw new ErrorHttp(401,"La consulta requiere sesión.");
       const {observacion}=await cuerpo<{observacion?:string}>(req);
       if(typeof observacion!=="string" || !observacion) throw new ErrorHttp(400,"Selecciona un hallazgo.");
-      const resultado = await orq.consultarModelo(observacion);
+      const resultado = await orq.consultarModelo(observacion,b==="revisar-cad");
       if(typeof resultado==="string") throw new ErrorHttp(409,resultado);
       return json(resultado);
     }
@@ -273,7 +274,7 @@ async function manejar(req: Request, env: Env): Promise<Response> {
       if (rev.modelo3d) {
         const { docs, altura, anclas } = rev.modelo3d;
         const proyecto = await leerProyecto(env.FILES, rev.proyecto_id);
-        const partes = modelo3d(rev.proyecto_id, proyecto.nombre, docs, vid=>leerExtraccion(env.FILES,vid),rev.unidad_ifc,altura,new Map(Object.entries(anclas)));
+        const partes = modelo3d(rev.proyecto_id, proyecto.nombre, docs, lecturaModelo(vid=>leerExtraccion(env.FILES,vid),rev.modelo3d),rev.unidad_ifc,altura,new Map(Object.entries(anclas)));
         return respuestaIfc(partes, "koji-"+rev.id+".ifc", false);
       }
       const [x, proyecto] = await Promise.all([leerExtraccion(env.FILES, rev.version_id), leerProyecto(env.FILES, rev.proyecto_id)]);
