@@ -1,5 +1,13 @@
 # Kōji AI
 
+| | |
+|---|---|
+| **Web (Muzubi)** | **https://muzubi.win** |
+| **Servidor MCP** | **https://mcp.muzubi.win/mcp** |
+
+Las dos piden iniciar sesión con Google; un admin habilita cada cuenta en `/admin`. Para usar el
+MCP desde Claude: Configuración → Conectores → Agregar conector personalizado y pega la URL del MCP.
+
 En el proyecto, abre **Revisión con agentes → Modelo 3D preliminar · IFC4** para elegir arquitectura, estructura, agua potable y alcantarillado. Consulta el [contrato de descarga y los límites del modelo 3D](docs/archivos/modelo-3d.md).
 
 Repositorio del equipo **Kōji AI** en el Hack 2026 CChC (18 al 20 de diciembre de 2026).
