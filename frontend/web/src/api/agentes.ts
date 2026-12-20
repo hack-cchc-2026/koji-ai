@@ -11,6 +11,7 @@ const enviar = <T>(metodo: "POST" | "PUT", path: string, body?: unknown) =>
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 
+export const consultarModelo = (rid:string,observacion:string) => enviar<Revision>("POST",`/revisiones/${encodeURIComponent(rid)}/consultar-3d`,{observacion});
 export const getContextos = (pid: string) =>
   apiFetch<{ rol: Rol; contexto: Contexto | null }[]>(`${BASE}/proyectos/${pid}/contextos`);
 export const generarContexto = (pid: string, rol: Rol) => enviar<Contexto>("POST", `/proyectos/${pid}/contextos/${rol}/generar`);

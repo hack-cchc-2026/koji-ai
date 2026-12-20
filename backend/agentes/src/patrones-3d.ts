@@ -1,4 +1,4 @@
-import { categoria } from "../../../frontend/web/src/lib/control-3d";
+import { categoria, paraMesa } from "../../../frontend/web/src/lib/control-3d";
 // Reutilizar el mismo motor geométrico puro y las reglas de la revisión interactiva.
 import { revisar, type Resultado } from "../../../frontend/web/src/lib/clasificar-3d";
 import type { Pieza } from "../../../frontend/web/src/lib/solapes-3d";
@@ -6,7 +6,7 @@ import { ErrorPlanoIfc, guidIfc } from "./ifc";
 
 const mm = (v: number) => Math.round(v * 1000);
 const porPar = (r: Resultado) => [r.a.guid, r.b.guid].sort().join("/");
-const abierto = (r: Resultado) => r.estado === "Revisar" || r.estado === "Conflicto probable";
+const abierto = paraMesa;
 
 // Las coordenadas Z son locales a la planta. No agrupar por mera semejanza de
 // nombres o por coincidencia de handles, que cambian entre copias de una planta.
@@ -91,7 +91,7 @@ export async function analizarSolidos(datos: AsyncIterable<string>) {
   }
   const piezas: Pieza[] = JSON.parse(json);
   try {
-    return { elementos: piezas.length, resultados: revisar(piezas) };
+    return { piezas, elementos: piezas.length, resultados: revisar(piezas) };
   } catch (e) {
     throw new ErrorPlanoIfc(e instanceof Error ? e.message : "No se pudo revisar el modelo.");
   }

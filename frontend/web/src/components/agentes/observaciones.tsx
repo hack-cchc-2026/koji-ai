@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
-import { NOMBRE } from "@/api/agentes";
+import { NOMBRE, consultarModelo } from "@/api/agentes";
 import type { Autor, Observacion, Postura, Revision } from "@/api/agentes-tipos";
 import { useBusquedaNormas } from "@/hooks/use-archivos";
 import { articuloCitado } from "@/lib/cad";
@@ -19,9 +19,21 @@ export function Punto({ autor, className }: { autor: Autor; className?: string }
   return <span className={cx("inline-block size-2 shrink-0", COLOR[autor], className)} aria-hidden />;
 }
 
-export function TarjetaObservacion({ rev, o, activa, t, linea, alElegir, pid, alDecidir }: {
-  rev: Revision; o: Observacion; activa: boolean; t: number; linea: Linea; alElegir: () => void; pid: string; alDecidir: () => void;
+export function TarjetaObservacion({ rev, o, activa, t, linea, alElegir, pid, alDecidir, alConsultar }: {
+  rev: Revision; o: Observacion; activa: boolean; t: number; linea: Linea; alElegir: () => void; pid: string; alDecidir: () => void; alConsultar?: (r:Revision)=>void;
 }) {
+  const [consultando,setConsultando]=useState(false);
+  const [aviso,setAviso]=useState("");
+  async function consultar(){
+    setConsultando(true);
+    setAviso("");
+    try {
+      const nueva=await consultarModelo(rev.id,o.id);
+      alConsultar?.(nueva);
+      if((nueva.observaciones.find(x=>x.id===o.id)?.respuestas.length??0)<2) setAviso("Consulta incompleta. Revisa el registro antes de reintentar.");
+    } catch(e) {setAviso(e instanceof Error?e.message:"No se pudo consultar la mesa.");}
+    finally {setConsultando(false);}
+  }
   const fila = useRef<HTMLLIElement>(null);
   useEffect(() => {
     // Desplaza solo la lista que la contiene, nunca la página: si la observación se eligió desde el
@@ -36,7 +48,7 @@ export function TarjetaObservacion({ rev, o, activa, t, linea, alElegir, pid, al
     else if (r.bottom > c.bottom) caja.scrollBy({ top: r.bottom - c.bottom, behavior: "smooth" });
   }, [activa]);
   // En la reproducción, una respuesta aparece cuando llega su mensaje.
-  const respuestas = o.respuestas.filter((x) => linea.pasos.some((p) => p.m.tipo === "respuesta" && p.obs?.id === o.id && p.m.de === x.rol && p.t <= t));
+  const respuestas = o.categoria3d ? o.respuestas : o.respuestas.filter((x) => linea.pasos.some((p) => p.m.tipo === "respuesta" && p.obs?.id === o.id && p.m.de === x.rol && p.t <= t));
   return (
     <li ref={fila} className={cx("space-y-1.5 border-l-2 px-4 py-3", activa ? "border-acento bg-acento-fondo" : "border-transparent hover:bg-superficie-2")}>
       <button type="button" onClick={alElegir} aria-pressed={activa} className="block w-full space-y-1.5 text-left focus-visible:outline-1 focus-visible:outline-acento">
@@ -50,7 +62,14 @@ export function TarjetaObservacion({ rev, o, activa, t, linea, alElegir, pid, al
       </button>
       <p className="max-w-prose text-cuerpo text-texto-2">{o.detalle}</p>
       {o.norma && <p className="text-meta text-texto-2">Norma: <NormaCitada pid={pid} norma={o.norma} /></p>}
-      {o.respuestas.length === 0 && t >= linea.dur - 0.01 && <SinContraste />}
+      {!o.categoria3d && o.respuestas.length === 0 && t >= linea.dur - 0.01 && <SinContraste />}
+      {o.categoria3d && activa && !o.decision && alConsultar && o.respuestas.length<2 && <div className="space-y-1 text-meta">
+        <button type="button" className="font-medium text-acento hover:underline" disabled={consultando} onClick={consultar}>
+          {consultando?"Consultando…":"Consultar a arquitectura y sanitaria"}
+        </button>
+        <p>Usa el presupuesto de agentes. El coordinador decide.</p>
+        {aviso && <p role="status">{aviso}</p>}
+      </div>}
       {respuestas.length > 0 && (
         <ul className="mt-1 space-y-1 border-l border-borde-fuerte pl-3">
           {respuestas.map((r, i) => (

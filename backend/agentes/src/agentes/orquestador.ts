@@ -25,7 +25,7 @@ import { fusionar } from "../fusion";
 import { pedirJson, type Uso } from "../llm";
 import { configLLM } from "../modelos";
 import type { Autor, Encargo, Entrega, Env, Mensaje, Observacion, Revision, Rol } from "../tipos";
-import { lineaObservacion } from "./prompts";
+import { lineaObservacion, quedaPresupuesto } from "./prompts";
 
 const MAX_MENSAJES = 300;
 const TERMINALES = new Set(["terminada", "vencida", "detenida", "error"]);
@@ -100,6 +100,47 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
     if(!rev.modelo3d||rev.estado!=="terminada")throw new Error("Revisión geométrica inválida");
     this.setState(rev);
     return this.state;
+  }
+
+  private consultandoModelo = false;
+
+  // El inventario ya está completo. Cada consulta se limita al caso que abrió el coordinador.
+  async consultarModelo(id:string):Promise<Revision|string>{
+    const s=this.state;
+    const o=s.observaciones.find(x=>x.id===id);
+    if(!s.modelo3d || !o?.categoria3d || o.categoria3d==="Descartados" || o.decision)
+      return "Selecciona un hallazgo pendiente del modelo.";
+    if(this.consultandoModelo) return "Hay una consulta en curso en esta mesa.";
+    this.consultandoModelo=true;
+    try {
+      const decisiones=await this.decisiones();
+      for(const rol of ["arquitecto","sanitario"] as const){
+        const actual=this.state.observaciones.find(x=>x.id===id)!;
+        if(actual.decision) break;
+        if(actual.respuestas.some(r=>r.rol===rol)) continue;
+        const agente=this.state.agentes.find(a=>a.rol===rol)!;
+        if(this.state.tokens>=s.max_tokens || !quedaPresupuesto(agente.tokens,agente.llamadas))
+          return actual.respuestas.length>o.respuestas.length ? this.state : "Presupuesto de agentes agotado. Las respuestas recibidas quedan guardadas.";
+        const contexto=await leerContexto(this.env.DB,s.proyecto_id,rol);
+        const normas=await normasParaRol(this.env.FILES,s.proyecto_id,rol);
+        const material=JSON.stringify({
+          hallazgo:actual,criterios:contexto?.markdown.slice(0,LIMITES.max_contexto_md),
+          decisiones:decisionesMd(decisiones,rol),normas:normas.md
+        });
+        const stub=await getAgentByName(this.env.EspecialistaAgent,nombreEspecialista(s.id,rol));
+        const {respuesta,uso}=await stub.contrastarModelo(rol,material);
+        this.setState({...this.state,tokens:this.state.tokens+uso.tokens,
+          agentes:this.state.agentes.map(a=>a.rol!==rol?a:{...a,estado:respuesta?"entregó":"error",tokens:a.tokens+uso.tokens,llamadas:a.llamadas+uso.llamadas}),
+          observaciones:this.state.observaciones.map(x=>x.id!==id || !respuesta?x:{...x,respuestas:[...x.respuestas,{rol,...respuesta}]})
+        });
+        this.agregarMensajes([{de:rol,para:"todos",tipo:respuesta?"respuesta":"error",ref:id,
+          texto:respuesta?respuesta.texto:"Consulta incompleta. El hallazgo sigue abierto."}]);
+        await this.env.DB.prepare("UPDATE revisiones SET tokens = ? WHERE id = ?").bind(this.state.tokens,s.id).run();
+      }
+      return this.state;
+    } finally {
+      this.consultandoModelo=false;
+    }
   }
 
   async materialPlano() {
@@ -407,7 +448,7 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
     const t = new Date().toISOString();
     let n = this.state.mensajes.at(-1)?.n ?? 0;
     const mensajes = [...this.state.mensajes, ...nuevos.map((m) => ({ ...m, n: ++n, t }))];
-    this.setState({ ...this.state, mensajes: mensajes.slice(-MAX_MENSAJES) });
+    this.setState({ ...this.state, mensajes: this.state.modelo3d ? mensajes : mensajes.slice(-MAX_MENSAJES) });
   }
 }
 
