@@ -12,11 +12,21 @@ export function estimada(p: Pieza) {
   );
 }
 export function categoria(p: Resultado) {
-  if (p.soloPlanta || p.estado === "Revisar") return categorias[1];
-  if (p.estado === "Conexión directa" || p.estado === "Falso positivo probable") return categorias[2];
+  if (p.soloPlanta || p.estado === "Revisar" || p.estado === "Falso positivo probable") return categorias[1];
+  if (p.estado === "Conexión directa") {
+    // Una boca coincidente no explica dos tuberías superpuestas en todo su recorrido.
+    if (
+      ![p.a, p.b].some((q) =>
+        ["IFCPIPEFITTING", "IFCVALVE", "IFCSANITARYTERMINAL", "IFCDISTRIBUTIONCHAMBERELEMENT"].includes(q.clase),
+      )
+    )
+      return categorias[1];
+    return p.mm <= 500 * Math.min(p.a.ancho, p.b.ancho) + 1 ? categorias[2] : categorias[1];
+  }
   return p.mm > 0 && !estimada(p.a) && !estimada(p.b) ? categorias[0] : categorias[1];
 }
-export const paraMesa = (r: Resultado) => r.estado === "Conflicto probable" && !r.soloPlanta && r.mm > 0;
+export const paraMesa = (r: Resultado) => categoria(r) !== categorias[2];
+export const prioritario = (r: Resultado) => r.estado === "Conflicto probable" && !r.soloPlanta && r.mm > 0;
 
 export type Control = { id: string; nombre: string; datos?: ChoquesPlano };
 export type Pendiente = {

@@ -42,8 +42,12 @@ it("exige volumen y separa cotas estimadas de conflictos 3D", () => {
   expect(categoria(r)).toBe("Conflictos 3D");
   expect(categoria({ ...r, a: { ...a, cotaEstimada: true } })).toBe("Requieren verificación");
   expect(categoria({ ...r, mm: 0 })).toBe("Requieren verificación");
-  expect(categoria({ ...r, estado: "Conexión directa" })).toBe("Descartados");
-  expect(paraMesa({ ...r, soloPlanta: true })).toBe(false);
+  expect(categoria({ ...r, estado: "Conexión directa" })).toBe("Requieren verificación");
+  const union = { ...r, estado: "Conexión directa" as const, b: { ...b, clase: "IFCPIPEFITTING" } };
+  expect(paraMesa(union)).toBe(false);
+  expect(paraMesa({ ...union, mm: 80 })).toBe(true);
+  expect(paraMesa({ ...r, estado: "Falso positivo probable" })).toBe(true);
+  expect(paraMesa({ ...r, soloPlanta: true })).toBe(true);
 });
 it("contrasta referencias por versión y respeta pares ya evaluados", () => {
   expect(controlInterno([a, b], [r], [fuente]).pendientes).toHaveLength(0);

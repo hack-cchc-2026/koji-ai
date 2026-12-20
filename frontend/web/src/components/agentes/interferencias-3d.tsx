@@ -10,6 +10,7 @@ import {
   controlInterno,
   estimada,
   paraMesa,
+  prioritario,
   type Control,
   type Pendiente,
 } from "@/lib/control-3d";
@@ -44,7 +45,6 @@ export function Interferencias3d({
   const [regla, setRegla] = useState("");
   const [buscar, setBuscar] = useState("");
   const [limite, setLimite] = useState(15);
-  const [decisiones, setDecisiones] = useState<Record<string, string>>({});
   const [avisosLosa, setAvisosLosa] = useState<string[]>([]);
   const [espesores, setEspesores] = useState<Record<string, string>>({});
   async function analizar() {
@@ -102,8 +102,9 @@ export function Interferencias3d({
         <p role="status">{estado}</p>
       </div>
     );
-  const probables = datos.filter(paraMesa).length;
-  const prioridad = datos.filter((p) => paraMesa(p) && categoria(p) === categorias[1]).length;
+  const abiertos =
+    datos.filter(paraMesa).length + control.pendientes.filter((p) => p.categoria !== categorias[2]).length;
+  const prioridad = datos.filter((p) => prioritario(p) && categoria(p) === categorias[1]).length;
   const cantidad = (c: string) =>
     datos.filter((p) => categoria(p) === c).length + control.pendientes.filter((p) => p.categoria === c).length;
   const extras = control.pendientes.filter(
@@ -134,10 +135,10 @@ export function Interferencias3d({
     }
   const filtrados = datos
     .filter((p) => categoria(p) === filtro)
-    .sort((a, b) => Number(paraMesa(b)) - Number(paraMesa(a)));
+    .sort((a, b) => Number(prioritario(b)) - Number(prioritario(a)));
   const visibles = filtrados.filter(
     (p) =>
-      (!regla || (regla === "prioridad" ? paraMesa(p) : p.regla === regla)) &&
+      (!regla || (regla === "prioridad" ? prioritario(p) : p.regla === regla)) &&
       [p.a, p.b].some((q) =>
         [q.doc.nombre, q.h, q.guid, q.clase, q.capa, q.tipo ?? "", p.motivo]
           .join(" ")
@@ -155,7 +156,6 @@ export function Interferencias3d({
               categoria: categoria(p),
               ...p,
               escenario: escenario(p, espesores),
-              dictamenManual: decisiones[clave(p)] || null,
             })),
           },
           null,
@@ -187,7 +187,7 @@ export function Interferencias3d({
       <h3 className="font-semibold text-texto">Detección de interferencias</h3>
       <p>
         El modelo 3D determina los conflictos. Los cruces en planta y las cotas estimadas requieren verificación. Los
-        descartes automáticos incluyen conexiones y falsos positivos probables.
+        descartes se limitan a conexiones compatibles y separaciones documentadas.
       </p>
       {control.avisos.map((nota, i) => (
         <p key={i} role="status" className="text-aviso">
@@ -305,21 +305,18 @@ export function Interferencias3d({
           setLimite(15);
         }}
       />
-      <p role="status">
-        {visibles.length + extras.length} resultados. Las decisiones manuales se conservan hasta cambiar de modelo o
-        cerrar la página. Exporta antes de salir.
-      </p>
+      <p role="status">{visibles.length + extras.length} resultados. Las decisiones se registran en la mesa.</p>
       <button type="button" className={boton.secundario} onClick={exportar}>
         Exportar revisión completa JSON
       </button>
-      {probables > 0 && (
+      {abiertos > 0 && (
         <div className="space-y-2">
           <p>
-            La mesa recibe los solapes probables con volumen, incluidos los que requieren verificar cotas. Exporta tus
-            dictámenes manuales antes de continuar.
+            La mesa recibe todos los hallazgos abiertos, incluidos los cruces en planta. Consulta a los especialistas
+            allí antes de decidir.
           </p>
           <button type="button" className={boton.primario} disabled={ocupado || bloqueado} onClick={llevarMesa}>
-            Llevar a la mesa · {probables}
+            Llevar a la mesa · {abiertos}
           </button>
           <p role="status">{estado}</p>
         </div>
@@ -329,8 +326,7 @@ export function Interferencias3d({
           <details key={clave(p)} className="rounded-lg border border-borde p-3">
             <summary className="cursor-pointer font-semibold text-texto">
               {p.a.clase.slice(3)} × {p.b.clase.slice(3)} · {p.regla}{" "}
-              {paraMesa(p) && categoria(p) === categorias[1] ? "· Verificar elevación" : ""}{" "}
-              {decisiones[clave(p)] && " · " + decisiones[clave(p)]}
+              {prioritario(p) && categoria(p) === categorias[1] ? "· Verificar elevación" : ""}{" "}
             </summary>
             <p className="mt-2">{p.motivo}</p>
             <p>
@@ -358,17 +354,6 @@ export function Interferencias3d({
                 <p>{q.criterio}</p>
               </div>
             ))}
-            <select
-              aria-label="Dictamen manual"
-              className={campo}
-              value={decisiones[clave(p)] ?? ""}
-              onChange={(e) => setDecisiones({ ...decisiones, [clave(p)]: e.target.value })}
-            >
-              <option value="">Sin dictamen manual</option>
-              <option>Conflicto confirmado</option>
-              <option>Falso positivo</option>
-              <option>Faltan antecedentes</option>
-            </select>
           </details>
         ))}
         {extras.slice(0, Math.max(0, limite - visibles.length)).map(({ archivo, grupo: g, motivo }, i) => (

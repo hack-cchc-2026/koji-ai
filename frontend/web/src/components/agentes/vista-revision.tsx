@@ -140,9 +140,13 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
     return () => window.removeEventListener("keydown", tecla);
   }, [r]);
 
-  const aparecidas = rev.observaciones.filter((o) => linea.pasos.some((p) => p.obs?.id === o.id && p.m.tipo === "observacion" && p.t <= r.t));
+  const [busqueda,setBusqueda]=useState("");
+  const idsVisibles = new Set(linea.pasos.filter(p=>p.m.tipo==="observacion" && p.t<=r.t).map(p=>p.obs?.id));
+  const aparecidas = rev.observaciones.filter(o=>idsVisibles.has(o.id));
+  const termino=busqueda.trim().toLowerCase();
   // La lista lateral muestra todo, ordenado por gravedad; el filtro de gravedad vive en la tabla.
   const visibles = aparecidas
+    .filter(o=>!termino || [o.id,o.titulo,o.detalle,...(o.elementos??[]).map(e=>e.guid)].join(" ").toLowerCase().includes(termino))
     .filter((o) => !filtro || o.rol === filtro)
     .sort((a, b) => ORDEN_GRAVEDAD[a.severidad] - ORDEN_GRAVEDAD[b.severidad]);
 
@@ -337,6 +341,9 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
               </button>
             ))}
           </div>
+          {pestana==="observaciones" && rev.observaciones.some(o=>o.categoria3d) && (
+            <input type="search" value={busqueda} onChange={e=>setBusqueda(e.target.value)} className="w-full border-b border-borde bg-superficie px-3 py-2 text-meta" aria-label="Buscar hallazgos" placeholder="Buscar por capa, regla, nivel o GUID"/>
+          )}
           {filtro && (
             <div className="flex items-center justify-between border-b border-borde px-3 py-1.5 text-meta text-texto-2">
               <span className="flex items-center gap-2"><span className="size-2" style={{ background: TINTA[filtro] }} aria-hidden />Solo {NOMBRE[filtro]}</span>
@@ -352,7 +359,7 @@ function Escena({ pid, rid, rev, ex, ejemplo, proyecto, alDetener, alDecidir }: 
               <ul className="divide-y divide-borde">
                 {visibles.map((o) => (
                   <TarjetaObservacion key={o.id} rev={rev} o={o} activa={elegida === o.id} t={r.t} linea={linea} alElegir={() => setElegida(elegida === o.id ? null : o.id)}
-                    pid={pid} alDecidir={() => verTraza(o.id)} />
+                    pid={pid} alConsultar={alDecidir} alDecidir={() => verTraza(o.id)} />
                 ))}
               </ul>
             )}
