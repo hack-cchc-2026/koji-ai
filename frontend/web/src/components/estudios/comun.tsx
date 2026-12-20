@@ -33,14 +33,12 @@ export function PildoraEstudio({ estado }: { estado: Estudio["estado"] }) {
   );
 }
 
-const CONFIANZA: Record<Confianza, string> = {
-  alta: "bg-ok-fondo text-ok ring-ok-borde",
-  media: "bg-aviso-fondo text-aviso ring-aviso-borde",
-  baja: "bg-superficie-2 text-texto-2 ring-borde",
-};
-
-export function PildoraConfianza({ confianza }: { confianza: Confianza }) {
-  return <span className={cx("px-1.5 py-0.5 font-mono text-rotulo font-medium uppercase ring-1 ring-inset", CONFIANZA[confianza])}>{confianza}</span>;
+/**
+ * La confianza va como texto tenue, sin color: en el resto de Muzubi el color de una etiqueta
+ * ("ALTA" en coral) habla de gravedad, y aquí no se debe confundir con eso.
+ */
+export function TextoConfianza({ confianza, className }: { confianza: Confianza; className?: string }) {
+  return <span className={cx("text-meta text-texto-3", className)}>confianza {confianza}</span>;
 }
 
 /** Duración "12 min 4 s". */
