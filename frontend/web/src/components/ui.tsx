@@ -48,7 +48,7 @@ const ESTADOS: Record<EstadoVersion, { texto: string; clase: string; punto: stri
   procesando: {
     texto: "Procesando",
     clase: "bg-acento-fondo text-acento ring-acento-borde",
-    punto: "bg-acento animate-pulse",
+    punto: "bg-acento",
   },
   listo: { texto: "Listo", clase: "bg-ok-fondo text-ok ring-ok-borde", punto: "bg-ok" },
   error: { texto: "Error", clase: "bg-peligro-fondo text-peligro ring-peligro-borde", punto: "bg-peligro" },
@@ -72,7 +72,7 @@ export function PildoraEstado({
         e.clase,
       )}
     >
-      <span className={cx("size-1.5 rounded-full", e.punto)} aria-hidden />
+      <span className={cx("size-1.5", e.punto)} aria-hidden />
       {e.texto}
       {estado === "en_cola" && posicion != null && (
         <span className="font-mono text-texto-2">· pos. {posicion}</span>

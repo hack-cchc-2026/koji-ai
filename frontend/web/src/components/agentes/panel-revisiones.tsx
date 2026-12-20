@@ -49,11 +49,8 @@ export function PanelRevisiones({ pid, planos }: { pid: string; planos: Document
       }
     >
       <div className="space-y-2 p-4">
-        <p className="text-meta text-texto-2">
-          Eléctrico, sanitario, gas y arquitecto revisan el plano con las normas del proyecto y discuten entre ellos. El
-          coordinador consolida las observaciones; se descargan en un modelo IFC para abrir en Revit o Navisworks.
-        </p>
-        <VerEjemplo pid={pid} />
+        <p className="text-meta text-texto-2">Cuatro especialistas revisan el plano contra las normas y tú decides sobre lo que encuentren.</p>
+        {revisiones.data?.length === 0 && <VerEjemplo pid={pid} />}
         {listos.length === 0 ? (
           <p className="text-cuerpo text-texto-2">Sube un plano y espera que esté listo para revisarlo.</p>
         ) : (
@@ -193,7 +190,7 @@ export function RevisionesDelPlano({ pid, versiones, version }: { pid: string; v
     <Tarjeta
       titulo="Revisiones con agentes"
       accion={
-        <button type="button" className={cx(boton.secundario, "whitespace-nowrap")} onClick={iniciar} disabled={enviando || !lista}
+        <button type="button" className={cx(boton.primario, "whitespace-nowrap")} onClick={iniciar} disabled={enviando || !lista}
           title={lista ? undefined : "Espera a que esta versión termine de procesarse"}>
           {enviando ? "Iniciando…" : `Revisar v${version.numero} con agentes`}
         </button>
@@ -237,7 +234,7 @@ function AntesDeRevisar({ pid }: { pid: string }) {
   const normas = data?.documentos.filter((d) => d.tipo === "norma") ?? [];
   return (
     <p className="text-meta text-texto-2">
-      4 especialistas y un coordinador · contra{" "}
+      4 especialistas y un orquestador · contra{" "}
       {normas.length === 0 ? (
         <span className="text-aviso">ninguna norma del proyecto (solo normas generales)</span>
       ) : (

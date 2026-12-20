@@ -3,9 +3,10 @@
 // - Leer: las decisiones vigentes del proyecto van al encargo de cada especialista y al resumen,
 //   para que no reabran lo ya decidido y respeten las restricciones.
 // - Escribir: el coordinador decide sobre una observación de una revisión.
-import { RegistroDecisiones, type NuevaDecision } from "../../mcp/src/decisiones";
+import { z } from "zod";
+import { DISCIPLINA, RegistroDecisiones, type NuevaDecision } from "../../mcp/src/decisiones";
 import { LIMITES } from "./config";
-import type { Observacion, Revision, Rol } from "./tipos";
+import type { Observacion, Revision, Rol, Sugerencia } from "./tipos";
 
 export { RegistroDecisiones };
 export { ErrorParaModelo as ErrorDecision } from "../../mcp/src/tools/comun";
@@ -17,6 +18,29 @@ export const DISCIPLINA_DE_ROL: Record<Rol, string> = {
   gas: "gas",
   arquitecto: "arquitectura",
 };
+
+/** Lo que el orquestador propone decidir sobre una observación, tal como lo pide al LLM. */
+export const SUGERENCIA = z.object({
+  observacion: z.string().describe("id de la observación"),
+  decision: z.string().min(3).describe("qué queda: la solución concreta"),
+  cede: z.string().nullable().describe("disciplina que cede: estructura, sanitaria, electrica, clima, gas o arquitectura; null si ninguna"),
+  motivo: z.string().min(3).describe("por qué esta solución y no las otras"),
+});
+
+/**
+ * Pone en cada observación la sugerencia del orquestador. Se ignoran las de ids que no existen y
+ * las de observaciones ya decididas; una disciplina que no existe queda como null.
+ */
+export function aplicarSugerencias(obs: Observacion[], sugerencias: z.infer<typeof SUGERENCIA>[]): Observacion[] {
+  const por = new Map(sugerencias.map((s) => [s.observacion, s]));
+  return obs.map((o) => {
+    const s = por.get(o.id);
+    if (!s || o.decision) return o;
+    const cede = DISCIPLINA.safeParse(s.cede).success ? s.cede : null;
+    const sugerencia: Sugerencia = { decision: s.decision.trim(), cede, motivo: s.motivo.trim() };
+    return { ...o, sugerencia };
+  });
+}
 
 /** Una decisión tal como la devuelve RegistroDecisiones.listar. */
 export interface Decision {

@@ -101,18 +101,21 @@ export const REVISION_EJEMPLO: Revision = {
       id: "arq-1", rol: "arquitecto", ronda: 1, severidad: "alta", titulo: "Altura de cielo bajo el mínimo en el estar",
       detalle: "El plano anota 2,35 m de cielo en el estar-comedor. La ordenanza v2 subió el mínimo a 2,40 m en recintos habitables.",
       norma: "Ordenanza Los Aromos v2, art. 4.1.2", ubicacion: { recinto: "Estar-comedor", x: 2.3, y: 3.65 }, respuestas: [],
+      sugerencia: { decision: "Subir el cielo del estar-comedor a 2,40 m", cede: "arquitectura", motivo: "Ningún especialista necesita ese espacio sobre el cielo y la ordenanza v2 no admite menos." },
     },
     {
       id: "ele-1", rol: "electrico", ronda: 1, severidad: "alta", titulo: "Enchufe junto a la tina",
       detalle: "El enchufe del baño queda pegado a la tina, dentro de la zona donde no se permiten tomas de corriente.",
       norma: "NCh Elec. 4/2003", ubicacion: { recinto: "Baño", x: 6.6, y: 3.05 },
       respuestas: [{ rol: "sanitario", postura: "de_acuerdo", texto: "Si el enchufe pasa al muro del pasillo no topa con la descarga." }],
+      sugerencia: { decision: "El enchufe del baño pasa al muro del pasillo", cede: "electrica", motivo: "Sale de la zona prohibida y Sanitario confirma que no topa con la descarga." },
     },
     {
       id: "san-1", rol: "sanitario", ronda: 1, severidad: "media", titulo: "Descarga del WC sin ventilación al shaft",
       detalle: "La descarga del WC llega al shaft, pero no se dibuja su ventilación.",
       norma: "RIDAA", ubicacion: { recinto: "Baño", x: 7.2, y: 3.6 },
       respuestas: [{ rol: "gas", postura: "objeta", texto: "Esa ventilación no puede compartir ducto con la evacuación del calefón." }],
+      sugerencia: { decision: "Ventilación del WC por un ducto propio en el shaft, separado de la evacuación del calefón", cede: "sanitaria", motivo: "Resuelve la falta de ventilación sin compartir ducto con el gas, como objetó Gas." },
     },
     {
       id: "arq-2", rol: "arquitecto", ronda: 1, severidad: "alta", titulo: "Logia con calefón sin ventilación al exterior",
@@ -128,6 +131,7 @@ export const REVISION_EJEMPLO: Revision = {
       detalle: "Con la puerta abierta, el tablero del hall queda tapado.",
       norma: "NCh Elec. 4/2003", ubicacion: { recinto: "Hall", x: 8.3, y: 2.25 },
       respuestas: [{ rol: "arquitecto", postura: "objeta", texto: "Mover el tablero deja el hall muy angosto; mejor cambiar el giro de la puerta." }],
+      sugerencia: { decision: "Cambiar el giro de la puerta del dormitorio; el tablero se queda donde está", cede: "arquitectura", motivo: "Deja el tablero a la vista sin angostar el hall." },
     },
   ],
   mensajes: [

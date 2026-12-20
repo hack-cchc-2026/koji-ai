@@ -15,13 +15,9 @@ export function ListaEstudios() {
       <div className="space-y-1">
         <Migas items={[{ texto: "Estudios" }]} />
         <h1 className="text-titulo-l font-bold tracking-tight text-texto">Estudios de proyectos</h1>
-        <p className="max-w-prose text-cuerpo text-texto-2">
-          Lo que el agente aprendió de las carpetas de proyectos de una empresa: calidad de los datos, casos de
-          interferencias resueltas y cómo revisa cada disciplina. Se inician desde Claude con la rutina
-          <span className="font-mono"> estudiar_proyectos</span> del conector de Muzubi.
-        </p>
+        <p className="max-w-prose text-cuerpo text-texto-2">Cómo revisa y decide la empresa, aprendido de sus proyectos anteriores.</p>
       </div>
-      <Tarjeta titulo="Estudios">
+      <Tarjeta>
         {error ? (
           <MensajeError error={error} className="m-4" servicio="agentes" />
         ) : !data ? (

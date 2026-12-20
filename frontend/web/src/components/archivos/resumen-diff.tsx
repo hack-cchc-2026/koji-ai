@@ -44,7 +44,7 @@ export function LeyendaDiff() {
     <ul className="flex flex-wrap gap-4 text-meta text-texto-2" aria-label="Leyenda">
       {items.map(([t, texto]) => (
         <li key={t} className="flex items-center gap-1.5">
-          <span className={cx("h-1 w-4 rounded-full", MUESTRA[t])} aria-hidden />
+          <span className={cx("h-1 w-4", MUESTRA[t])} aria-hidden />
           {texto}
         </li>
       ))}

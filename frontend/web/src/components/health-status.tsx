@@ -2,15 +2,9 @@
 
 import { useHealth } from "@/hooks/use-health";
 
+/** El estado de la API solo se muestra si falla: cuando todo anda, no aporta. */
 export function HealthStatus() {
-  const { data, error, isLoading } = useHealth();
-
-  if (isLoading) return <p>API: consultando…</p>;
-  if (error) return <p>API: sin conexión ({error.message})</p>;
-
-  return (
-    <p className="font-mono">
-      API: {data?.status} · {data?.env} · v{data?.version}
-    </p>
-  );
+  const { error } = useHealth();
+  if (!error) return null;
+  return <p role="status" className="text-aviso">No hay conexión con la API ({error.message}). Algunas funciones pueden no responder.</p>;
 }

@@ -15,7 +15,7 @@ export function PildoraRevision({ estado }: { estado: EstadoRevision }) {
   const e = REVISION[estado];
   return (
     <span className={cx("inline-flex items-center gap-1.5 whitespace-nowrap px-2 py-0.5 text-meta font-medium ring-1 ring-inset", e.clase)}>
-      {e.vivo && <span className="size-1.5 animate-pulse rounded-full bg-acento" aria-hidden />}
+      {e.vivo && <span className="size-1.5 bg-acento" aria-hidden />}
       {e.texto}
     </span>
   );

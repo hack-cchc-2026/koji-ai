@@ -36,6 +36,7 @@ export function MenuCuenta() {
   const { data: yo } = useYo();
   const [abierto, setAbierto] = useState(false);
   const caja = useRef<HTMLDivElement>(null);
+  const boton = useRef<HTMLButtonElement>(null);
   const tema = useSyncExternalStore(suscribirTema, leerTema, () => "oscuro" as Tema);
 
   useEffect(() => {
@@ -44,8 +45,13 @@ export function MenuCuenta() {
       if (!caja.current?.contains(e.target as Node)) setAbierto(false);
     };
     const tecla = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setAbierto(false);
+      if (e.key === "Escape") {
+        setAbierto(false);
+        boton.current?.focus();
+      }
     };
+    // Al abrir, el foco va al primer elemento del menú.
+    caja.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus();
     document.addEventListener("pointerdown", fuera);
     document.addEventListener("keydown", tecla);
     return () => {
@@ -70,6 +76,7 @@ export function MenuCuenta() {
   return (
     <div ref={caja} className="relative flex items-stretch">
       <button
+        ref={boton}
         type="button"
         onClick={() => setAbierto((v) => !v)}
         aria-haspopup="menu"

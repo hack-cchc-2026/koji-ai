@@ -8,19 +8,19 @@ import type { Autor, Observacion, Postura, Revision } from "@/api/agentes-tipos"
 import { useBusquedaNormas } from "@/hooks/use-archivos";
 import { articuloCitado } from "@/lib/cad";
 import { cx } from "@/components/ui";
+import { SelloDecision, textoDecision } from "./decision";
 import { COLOR, SEVERIDAD } from "./estado";
 import { POSTURA } from "./mesa-revision";
 import type { Linea } from "./reproduccion";
 
-/** Piezas de una observación: su tarjeta, su estado (simulado), su norma verificable y su exportación. */
+/** Piezas de una observación: su tarjeta, su norma verificable y su exportación. */
 
 export function Punto({ autor, className }: { autor: Autor; className?: string }) {
-  return <span className={cx("inline-block size-2 shrink-0 rounded-full", COLOR[autor], className)} aria-hidden />;
+  return <span className={cx("inline-block size-2 shrink-0", COLOR[autor], className)} aria-hidden />;
 }
 
-export function TarjetaObservacion({ o, activa, t, linea, alElegir, estado, alCambiarEstado, pid, alVerTraza }: {
-  o: Observacion; activa: boolean; t: number; linea: Linea; alElegir: () => void; estado: EstadoObs; alCambiarEstado: (e: EstadoObs) => void;
-  pid: string; alVerTraza: () => void;
+export function TarjetaObservacion({ rev, o, activa, t, linea, alElegir, pid, alDecidir }: {
+  rev: Revision; o: Observacion; activa: boolean; t: number; linea: Linea; alElegir: () => void; pid: string; alDecidir: () => void;
 }) {
   const fila = useRef<HTMLLIElement>(null);
   useEffect(() => {
@@ -38,23 +38,19 @@ export function TarjetaObservacion({ o, activa, t, linea, alElegir, estado, alCa
   // En la reproducción, una respuesta aparece cuando llega su mensaje.
   const respuestas = o.respuestas.filter((x) => linea.pasos.some((p) => p.m.tipo === "respuesta" && p.obs?.id === o.id && p.m.de === x.rol && p.t <= t));
   return (
-    <li ref={fila} onClick={alElegir} className={cx("cursor-pointer space-y-1.5 border-l-2 px-4 py-3", activa ? "border-acento bg-acento-fondo" : "border-transparent hover:bg-superficie-2")}>
-      <div className="flex flex-wrap items-center gap-2">
-        <Punto autor={o.rol} />
-        <span className="font-mono text-meta text-texto-3">{o.id}</span>
-        <span className={cx("px-1.5 py-0.5 font-mono text-rotulo font-medium uppercase ring-1 ring-inset", SEVERIDAD[o.severidad])}>{o.severidad}</span>
-        {o.ubicacion?.recinto && <span className="text-meta text-texto-2">{o.ubicacion.recinto}</span>}
-      </div>
-      <p className="text-cuerpo font-semibold text-texto">{o.titulo}</p>
+    <li ref={fila} className={cx("space-y-1.5 border-l-2 px-4 py-3", activa ? "border-acento bg-acento-fondo" : "border-transparent hover:bg-superficie-2")}>
+      <button type="button" onClick={alElegir} aria-pressed={activa} className="block w-full space-y-1.5 text-left focus-visible:outline-1 focus-visible:outline-acento">
+        <span className="flex flex-wrap items-center gap-2">
+          <Punto autor={o.rol} />
+          <span className="font-mono text-meta text-texto-3">{o.id}</span>
+          <span className={cx("px-1.5 py-0.5 font-mono text-rotulo font-medium uppercase ring-1 ring-inset", SEVERIDAD[o.severidad])}>{o.severidad}</span>
+          {o.ubicacion?.recinto && <span className="text-meta text-texto-2">{o.ubicacion.recinto}</span>}
+        </span>
+        <span className="block text-cuerpo font-semibold text-texto">{o.titulo}</span>
+      </button>
       <p className="max-w-prose text-cuerpo text-texto-2">{o.detalle}</p>
       {o.norma && <p className="text-meta text-texto-2">Norma: <NormaCitada pid={pid} norma={o.norma} /></p>}
       {o.respuestas.length === 0 && t >= linea.dur - 0.01 && <SinContraste />}
-      {o.decision && (
-        <p className="flex items-center gap-2 text-meta text-texto-2">
-          <span className="rotulo border border-borde-fuerte px-1.5 py-px text-texto">Decisión del coordinador</span>
-          <span className="font-mono">{o.decision}</span>
-        </p>
-      )}
       {respuestas.length > 0 && (
         <ul className="mt-1 space-y-1 border-l border-borde-fuerte pl-3">
           {respuestas.map((r, i) => (
@@ -69,49 +65,23 @@ export function TarjetaObservacion({ o, activa, t, linea, alElegir, estado, alCa
           ))}
         </ul>
       )}
-      {/* Simulado: el estado todavía no existe en el servidor; vive en este navegador. */}
-      <div className="flex flex-wrap items-center gap-2 pt-1" onClick={(e) => e.stopPropagation()}>
-        <button type="button" onClick={alVerTraza} className="mr-auto text-meta text-acento hover:underline">Ver traza ↓</button>
-        <EstadoSegmentado titulo={o.titulo} estado={estado} alCambiar={alCambiarEstado} />
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <SelloDecision rev={rev} o={o} />
+        <button type="button" onClick={alDecidir} className="text-meta text-acento hover:underline">{o.decision ? "Ver decisión" : "Decidir"}</button>
       </div>
     </li>
   );
 }
 
-export type EstadoObs = "abierta" | "aceptada" | "descartada";
-export const ESTADO_OBS: Record<EstadoObs, string> = { abierta: "Abierta", aceptada: "Aceptada", descartada: "Descartada" };
-
-/** Estado de cada observación, simulado en localStorage hasta que el backend lo guarde. */
-export function useEstadosSimulados(rid: string) {
-  const clave = `koji-estados-${rid}`;
-  const [valor, setValor] = useState<Record<string, EstadoObs>>(() => {
-    if (typeof window === "undefined") return {};
-    try {
-      return JSON.parse(localStorage.getItem(clave) ?? "{}") as Record<string, EstadoObs>;
-    } catch {
-      return {};
-    }
-  });
-  const poner = (id: string, e: EstadoObs) =>
-    setValor((v) => {
-      const n = { ...v, [id]: e };
-      try {
-        localStorage.setItem(clave, JSON.stringify(n));
-      } catch {}
-      return n;
-    });
-  return { valor, poner };
-}
-
 /** Las observaciones en una planilla (CSV con ; y BOM, para que Excel en español la abra bien). */
-export function exportarCsv(rev: Revision, estados: Record<string, EstadoObs>) {
+export function exportarCsv(rev: Revision) {
   const celda = (x: string | null | undefined) => `"${(x ?? "").replace(/"/g, '""')}"`;
   const filas = [
-    ["id", "especialidad", "gravedad", "recinto", "título", "detalle", "norma", "respuestas", "estado (simulado)"],
+    ["id", "especialidad", "gravedad", "recinto", "título", "detalle", "norma", "respuestas", "decisión del coordinador"],
     ...rev.observaciones.map((o) => [
       o.id, NOMBRE[o.rol], o.severidad, o.ubicacion?.recinto ?? "", o.titulo, o.detalle, o.norma ?? "",
       o.respuestas.map((r) => `${NOMBRE[r.rol]}: ${POSTURA[r.postura]} — ${r.texto}`).join(" | "),
-      ESTADO_OBS[estados[o.id] ?? "abierta"],
+      textoDecision(rev, o) ?? (o.decision ? o.decision : ""),
     ]),
   ];
   const csv = "\uFEFF" + filas.map((f) => f.map(celda).join(";")).join("\r\n");
@@ -160,20 +130,6 @@ export function NormaCitada({ pid, norma }: { pid: string; norma: string }) {
           )}
         </span>
       )}
-    </span>
-  );
-}
-
-/** El estado de una observación: el mismo control en la tarjeta y en la tabla. */
-export function EstadoSegmentado({ titulo, estado, alCambiar }: { titulo: string; estado: EstadoObs; alCambiar: (e: EstadoObs) => void }) {
-  return (
-    <span className="inline-flex" role="group" aria-label={`Estado de «${titulo}» (simulado)`}>
-      {(Object.keys(ESTADO_OBS) as EstadoObs[]).map((e) => (
-        <button key={e} type="button" aria-pressed={estado === e} onClick={() => alCambiar(e)}
-          className={cx("-ml-px whitespace-nowrap border px-2 py-0.5 text-meta first:ml-0", estado === e ? "relative z-10 border-acento-borde bg-acento-fondo text-acento" : "border-borde-fuerte text-texto-2 hover:text-texto")}>
-          {ESTADO_OBS[e]}
-        </button>
-      ))}
     </span>
   );
 }
