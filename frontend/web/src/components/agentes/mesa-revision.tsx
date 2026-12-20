@@ -7,6 +7,7 @@ import { NOMBRE, ROLES } from "@/api/agentes";
 import type { Autor, Contexto, Postura, Revision, Rol } from "@/api/agentes-tipos";
 import type { PlanoExtraccion } from "@/api/archivos-tipos";
 import { cx } from "@/components/ui";
+import { leerConsulta, tieneJsonLargo } from "@/lib/consulta-cad";
 import { numero } from "@/lib/formato";
 import { curva, DUR, EASE, movimientoReducido } from "@/lib/movimiento";
 import { type Caja, chocan, colocar, type Pieza } from "./colocar-rotulos";
@@ -546,6 +547,8 @@ export function Hilo({ linea, t, filtro, alIr }: { linea: Linea; t: number; filt
         {pasos.map((p) => {
           const futuro = p.t > t;
           const dest = p.m.para === "todos" ? "todos" : p.m.para.map((d) => NOMBRE[d]).join(", ");
+          const consulta = leerConsulta(p.m.texto);
+          const largo = !consulta && tieneJsonLargo(p.m.texto);
           return (
             <motion.li key={p.m.n} data-n={p.m.n} initial={{ opacity: 0, y: 4 }} animate={{ opacity: futuro ? 0.32 : 1, y: 0 }} transition={{ duration: DUR.corto, ease: EASE.entrada }}>
               <button
@@ -563,14 +566,46 @@ export function Hilo({ linea, t, filtro, alIr }: { linea: Linea; t: number; filt
                   <span className={cx("rotulo mr-2 inline-block border px-1.5 py-px", p.m.tipo === "error" ? "border-peligro-borde text-peligro" : p.m.tipo === "observacion" ? "border-borde-fuerte text-texto" : p.postura === "interferencia" ? "border-aviso-borde text-aviso" : p.postura === "objeta" ? "border-peligro-borde text-peligro" : p.postura === "de_acuerdo" ? "border-ok-borde text-ok" : "border-borde-fuerte text-texto-2")}>
                     {p.m.tipo === "observacion" ? "Observación" : p.postura ? POSTURA[p.postura] : TIPO_MENSAJE[p.m.tipo]}
                   </span>
-                  {p.m.texto}
+                  {consulta ? (
+                    <>
+                      <span className="text-texto">{consulta.frase}</span>
+                      {consulta.resultado && <span className="text-texto-2"> → {consulta.resultado}</span>}
+                    </>
+                  ) : (
+                    <span className={cx(largo && "line-clamp-3 break-all")}>{p.m.texto}</span>
+                  )}
                 </span>
               </button>
+              {consulta && (
+                <div className="space-y-1 pr-3 pb-2.5 pl-[calc(0.75rem+10px+0.625rem+2px)] text-meta text-texto-3">
+                  {consulta.ejemplos.length > 0 && (
+                    <ul className="space-y-0.5">
+                      {consulta.ejemplos.map((e, i) => <li key={i} className="truncate" title={e}>{e}</li>)}
+                    </ul>
+                  )}
+                  <Datos texto={consulta.datos} />
+                </div>
+              )}
+              {largo && (
+                <div className="pr-3 pb-2.5 pl-[calc(0.75rem+10px+0.625rem+2px)] text-meta text-texto-3">
+                  <Datos texto={p.m.texto} etiqueta="Ver todo" />
+                </div>
+              )}
             </motion.li>
           );
         })}
       </AnimatePresence>
     </ol>
+  );
+}
+
+/** Los datos crudos de un mensaje, plegados: mono, acotados en alto y con scroll horizontal. */
+function Datos({ texto, etiqueta = "Ver datos" }: { texto: string; etiqueta?: string }) {
+  return (
+    <details className="text-meta text-texto-3">
+      <summary className="enlace w-fit cursor-pointer">{etiqueta}</summary>
+      <pre className="mt-1.5 max-h-64 max-w-full overflow-auto border border-borde bg-superficie-2 p-2 font-mono text-meta text-texto-2 whitespace-pre">{texto}</pre>
+    </details>
   );
 }
 
