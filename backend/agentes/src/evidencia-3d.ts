@@ -1,3 +1,4 @@
+import { redAgua, redDesague } from "./capas-sanitarias";
 import { medirEntrepisos } from "./geometria-cortes";
 import { recogerLosas, type DatosLosa } from "./losas-3d";
 import type { Documento3d, Tramo } from "./modelo-3d";
@@ -137,7 +138,7 @@ export function recoger(
       if (dentro(a, 3) && dentro(b, 3) && Math.hypot(a.x - b.x, a.y - b.y) > 0.1)
         (planta.externos ??= []).push({ ...a, u: b.x, v: b.y, doc, capa: e.c, h: e.h });
     }
-    if (doc.rol === "alcantarillado" && e.geo?.k === "c" && /alcant|sewer|desag/i.test(e.c)) {
+    if (doc.rol === "alcantarillado" && e.geo?.k === "c" && redDesague.test(e.c)) {
       const q = mapa(...e.geo.c),
         diametro = 2 * e.geo.r * escala;
       if (diametro >= 0.04 && diametro <= 0.2 && dentro(q, 0))
@@ -156,7 +157,13 @@ export function recoger(
           : null;
       if (!tipo) continue;
       if (dentro(q, 0)) planta.marcas.push({ ...q, capa: e.c, h: e.h, tipo });
-      else if (tipo === "valvula" && e.b && e.partes && /agua|water/i.test(e.c) && !/texto|text/i.test(e.c)) {
+      else if (
+        tipo === "valvula" &&
+        e.b &&
+        e.partes &&
+        (/agua|water/i.test(e.c) || redAgua.test(e.c)) &&
+        !/texto|text/i.test(e.c)
+      ) {
         // Una definición desplazada puede tener su origen muy lejos del símbolo.
         const candidatos = new Map<string, ReturnType<typeof mapa>>();
         for (const g of e.partes) {

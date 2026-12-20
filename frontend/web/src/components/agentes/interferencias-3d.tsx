@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { boton, campo } from "@/components/ui";
 import type { Resultado } from "@/lib/clasificar-3d";
 
@@ -17,6 +18,7 @@ function escenario(p: Resultado, espesores: Record<string, string>) {
   };
 }
 export function Interferencias3d({ url, bloqueado }: { url: string; bloqueado: boolean }) {
+  const router = useRouter();
   const [datos, setDatos] = useState<Resultado[]>();
   const [estado, setEstado] = useState("");
   const [ocupado, setOcupado] = useState(false);
@@ -64,6 +66,23 @@ export function Interferencias3d({ url, bloqueado }: { url: string; bloqueado: b
       </div>
     );
   const directos = datos.filter((p) => p.estado === "Conexión directa").length;
+  const candidatos = datos.filter((p) => p.soloPlanta).length;
+  const probables = datos.filter((p) => p.estado === "Conflicto probable").length;
+  async function llevarMesa() {
+    setOcupado(true);
+    setEstado("Preparando la revisión geométrica…");
+    try {
+      const res = await fetch(url.replace("/solidos-3d.json?", "/revisiones-3d?"), { method: "POST" });
+      const rev = await res.json();
+      if (!res.ok) throw Error(rev.error || "No se pudo crear la revisión.");
+      router.push(
+        "/proyectos/" + encodeURIComponent(rev.proyecto_id) + "/revisiones/" + encodeURIComponent(rev.id),
+      );
+    } catch (e) {
+      setEstado(e instanceof Error ? e.message : "No se pudo abrir la mesa.");
+      setOcupado(false);
+    }
+  }
   const grupos = new Map<string, Resultado[]>();
   for (const p of datos)
     if (p.limiteEspesorMm !== undefined) {
@@ -117,7 +136,21 @@ export function Interferencias3d({ url, bloqueado }: { url: string; bloqueado: b
           ))}
         </aside>
       )}
-      <h3 className="font-semibold text-texto">{datos.length - directos} pares sin conexión directa</h3>
+      <h3 className="font-semibold text-texto">{datos.length - directos - candidatos} solapes sin conexión directa</h3>
+      {candidatos > 0 && (
+        <button
+          type="button"
+          className={boton.secundario}
+          onClick={() => {
+            setFiltro("Revisar");
+            setRegla("cruce en planta");
+            setBuscar("");
+            setLimite(15);
+          }}
+        >
+          Ver candidatos 2D pendientes de cota · {candidatos}
+        </button>
+      )}
       <p>
         Evaluación preliminar del modelo. Verifica las cotas estimadas, las reservas y los diámetros antes de confirmar
         un conflicto. Los contactos sin volumen quedan fuera.
@@ -222,6 +255,18 @@ export function Interferencias3d({ url, bloqueado }: { url: string; bloqueado: b
       <button type="button" className={boton.secundario} onClick={exportar}>
         Exportar revisión completa JSON
       </button>
+      {probables > 0 && (
+        <div className="space-y-2">
+          <p>
+            Se creará una revisión con los conflictos probables del motor. Exporta tus dictámenes manuales antes de
+            continuar.
+          </p>
+          <button type="button" className={boton.primario} disabled={ocupado || bloqueado} onClick={llevarMesa}>
+            Llevar a la mesa · {probables}
+          </button>
+          <p role="status">{estado}</p>
+        </div>
+      )}
       <div className="max-h-96 space-y-2 overflow-y-auto">
         {visibles.slice(0, limite).map((p) => (
           <details key={clave(p)} className="rounded-lg border border-borde p-3">

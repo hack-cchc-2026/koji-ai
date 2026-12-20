@@ -93,7 +93,16 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
     return this.state;
   }
 
+  /** Revisión geométrica bajo demanda. No ejecuta rondas ni consume tokens. */
+  async registrarModelo(rev:Revision):Promise<Revision>{
+    if(this.state.iniciado_en)throw new Error("La revisión ya existe");
+    if(!rev.modelo3d||rev.estado!=="terminada")throw new Error("Revisión geométrica inválida");
+    this.setState(rev);
+    return this.state;
+  }
+
   async materialPlano() {
+    if(this.state.modelo3d)return [];
     return this.sql<{ rol: Rol; json: string }>`SELECT rol, json FROM material ORDER BY rol`
       .map(f => ({ rol: f.rol, texto: (JSON.parse(f.json) as Material).plano_md }));
   }

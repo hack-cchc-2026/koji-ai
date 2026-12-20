@@ -30,7 +30,7 @@ const GRUPOS: { id: Grupo; nombre: string; token: string }[] = [
   { id: "aguaCaliente", nombre: "Agua caliente", token: "agente-gas" },
   { id: "alcantarillado", nombre: "Alcantarillado", token: "agente-arquitecto" },
   { id: "recintos", nombre: "Recintos (piso)", token: "borde" },
-  { id: "sanitario", nombre: "Sanitario · cañerías", token: "agente-sanitario" },
+  { id: "sanitario", nombre: "Sanitario · artefactos y cañerías", token: "agente-sanitario" },
   { id: "electrico", nombre: "Eléctrico · circuitos", token: "agente-electrico" },
   { id: "estructura", nombre: "Estructura · trazos", token: "texto" },
   { id: "arquitectura", nombre: "Arquitectura · trazos", token: "agente-arquitecto" },
@@ -171,7 +171,7 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
       // Muros de estructura: el volumen sólido de la maqueta.
       const muros: THREE.Mesh[] = [];
       // Índice GlobalId → malla: una interferencia puede nombrar exactamente sus dos elementos.
-      const porGuid = new Map<string, { malla: THREE.Mesh; clase: "muro" | "viga" | "tuberia"; capa: string; grupo: Grupo; eje?: { a: THREE.Vector3; b: THREE.Vector3 } }>();
+      const porGuid = new Map<string, { malla: THREE.Mesh; clase: "muro" | "viga" | "tuberia" | "aparato"; capa: string; grupo: Grupo; eje?: { a: THREE.Vector3; b: THREE.Vector3 } }>();
       const porPiso = new Map<string, THREE.Object3D[]>();
       const enPiso = (piso: string, ...o: THREE.Object3D[]) => { if (piso) porPiso.set(piso, [...(porPiso.get(piso) ?? []), ...o]); };
       const muro = new THREE.MeshLambertMaterial({ color: color("borde-fuerte"), transparent: true, opacity: 1 });
@@ -218,6 +218,15 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
         if (v.guid) porGuid.set(v.guid, { malla: mv, clase: "viga", capa: v.capa, grupo: "vigas" });
       }
       const materialRed = new Map<Grupo, THREE.MeshLambertMaterial>();
+      for (const p of modelo.aparatos) {
+        const mat = materialRed.get("sanitario") ?? new THREE.MeshLambertMaterial({ color: color("agente-sanitario"), transparent: true });
+        materialRed.set("sanitario", mat);
+        const m = new THREE.Mesh(malla(p), mat);
+        objetos.sanitario.push(m);
+        enPiso(p.piso, m);
+        scene.add(m);
+        if (p.guid) porGuid.set(p.guid, { malla: m, clase: "aparato", capa: p.capa, grupo: "sanitario" });
+      }
       for (const t of modelo.tuberias) {
         const red = redDeCapa(t.capa);
         const mat = materialRed.get(red) ?? materialRed.set(red, new THREE.MeshLambertMaterial({ color: color(GRUPOS.find((x) => x.id === red)!.token), transparent: true })).get(red)!;
@@ -242,7 +251,7 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
       const lineas = new Map<Grupo, number[]>();
       const materialesTrazo: THREE.LineBasicMaterial[] = [];
       const segmentos: { a: THREE.Vector3; b: THREE.Vector3; grupo: Grupo; capa: string }[] = [];
-      const cuenta: Partial<Record<Grupo, number>> = { muros: modelo.muros.length, recintos: modelo.recintos.length, vigas: modelo.vigas.length };
+      const cuenta: Partial<Record<Grupo, number>> = { muros: modelo.muros.length, recintos: modelo.recintos.length, vigas: modelo.vigas.length, sanitario: modelo.aparatos.length };
       for (const e of ejes) {
         cuenta[e.grupo] = (cuenta[e.grupo] ?? 0) + 1;
         segmentos.push({ a: e.a, b: e.b, grupo: e.grupo, capa: e.capa });
@@ -533,7 +542,10 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
             const elegidos = (obsRef.current.get(elegido)?.elementos ?? []).map((e) => porGuid.get(e.guid)).filter((x) => !!x);
             // Con GUID, se destacan exactamente los elementos que nombra la interferencia.
             for (const e of elegidos) {
-              if (e.clase === "tuberia" && e.eje) {
+              if (e.clase === "aparato") {
+                capas.set(e.capa,e.grupo);
+                resaltado.add(new THREE.Mesh(e.malla.geometry.clone(), new THREE.MeshLambertMaterial({color: coloresGrupo.get(e.grupo)})));
+              } else if (e.clase === "tuberia" && e.eje) {
                 capas.set(e.capa, e.grupo);
                 const l = new THREE.Line3(plano(e.eje.a), plano(e.eje.b));
                 const t = l.closestPointToPointParameter(punto, true);
@@ -573,12 +585,13 @@ export function VisorIfc({ url, observaciones, seleccion, onSeleccion, plano, al
               tubo(a, b, coloresGrupo.get(s.grupo)!);
             }
             // La mira va en el cruce real (a la altura de la cañería), no en el pin.
-            cruce.set(punto.x, alto ?? pin!.position.y, punto.z);
+            const zIfc = obsRef.current.get(elegido)?.posicion?.[2];
+            cruce.set(punto.x, zIfc ?? alto ?? pin!.position.y, punto.z);
             encuadre = { eje: ejeX };
             const h: Hallazgo = {
               id: elegido, muros: [...new Set(murosEn)].sort(), porGuid: elegidos.length > 0,
               capas: [...capas].map(([capa, grupo]) => ({ capa, grupo })).sort((a, b) => a.capa.localeCompare(b.capa)),
-              x: punto.x, y: -punto.z, z: pin!.position.y,
+              x: punto.x, y: -punto.z, z: zIfc ?? pin!.position.y,
             };
             const clave = (x: Hallazgo) => `${x.id}|${x.muros.join()}|${x.capas.map((c) => c.capa).join()}`;
             // Solo actualiza si cambió: el padre puede pasar un arreglo nuevo en cada render.

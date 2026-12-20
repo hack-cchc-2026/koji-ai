@@ -80,7 +80,7 @@ export function agruparPatrones(resultados: Resultado[]) {
   };
 }
 
-export async function revisarPatrones(datos: AsyncIterable<string>) {
+export async function analizarSolidos(datos: AsyncIterable<string>) {
   let json = "";
   for await (const parte of datos) {
     json += parte;
@@ -89,8 +89,13 @@ export async function revisarPatrones(datos: AsyncIterable<string>) {
   }
   const piezas: Pieza[] = JSON.parse(json);
   try {
-    return { elementos: piezas.length, ...agruparPatrones(revisar(piezas)) };
+    return { elementos: piezas.length, resultados: revisar(piezas) };
   } catch (e) {
     throw new ErrorPlanoIfc(e instanceof Error ? e.message : "No se pudo revisar el modelo.");
   }
+}
+
+export async function revisarPatrones(datos: AsyncIterable<string>) {
+  const { elementos, resultados } = await analizarSolidos(datos);
+  return { elementos, ...agruparPatrones(resultados) };
 }

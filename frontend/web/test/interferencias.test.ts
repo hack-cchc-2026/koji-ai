@@ -127,6 +127,35 @@ it("sigue la alimentación dentro del artefacto y conserva la revisión si el re
     expect(r.estado).toBe(x > 1 ? "Falso positivo probable" : "Revisar");
   }
 });
+it("separa candidatos sanitarios de las interferencias con volumen y respeta cotas documentadas", () => {
+  const m = { ...muro, doc: { ...muro.doc, rol: "estructura" } };
+  const d = { ...tramo("d", 1, -1, 1, 1, -0.35), color: "saneamiento", cotaEstimada: true };
+  expect(detectar([m, d])).toHaveLength(0);
+  expect(revisar([m, d])[0]).toMatchObject({ estado: "Revisar", soloPlanta: true, posicion: [1, 0, -0.35] });
+  expect(revisar([m, { ...d, cotaEstimada: false }])).toHaveLength(0);
+  expect(revisar([m, { ...d, nivel: 1 }])).toHaveLength(0);
+  expect(revisar([m, { ...d, z: 0.5, zFin: 0.5 }])).toHaveLength(1);
+  const superior = { ...m, guid: "ms", nivel: 1, base: 3 };
+  const red = { ...d, nivel: 1, base: 3 };
+  const cruces = revisar([m, superior, red]).filter((r) => r.a === red || r.b === red);
+  expect(cruces).toHaveLength(1);
+  expect(cruces[0]).toMatchObject({ estado: "Conflicto probable", posicion: [1, 0, 2.65] });
+  expect(cruces[0].motivo).toContain("estimada");
+  const copia = { ...muro, guid: "arq", ancho: 0.1 };
+  const avisos = (y: number) =>
+    revisar([m, { ...copia, y, v: y }, red]).filter(
+      (r) => r.estado === "Conflicto probable" && (r.a === red || r.b === red),
+    );
+  expect(avisos(0)).toHaveLength(1);
+  expect(avisos(0.3)).toHaveLength(2);
+  expect(revisar([m, { ...superior, h: "otro" }, red]).some((r) => r.soloPlanta)).toBe(true);
+});
+it("mantiene a la vista los pasos por tabique sin equipararlos a un muro estructural", () => {
+  const t = tramo("t", 2, -1, 2, 1);
+  const m = { ...muro, capa: "ARQ-TABIQUE" };
+  expect(revisar([m, t])[0].estado).toBe("Revisar");
+  expect(revisar([{ ...m, doc: { ...m.doc, rol: "estructura" } }, t])[0].estado).toBe("Conflicto probable");
+});
 it("detecta penetración en ambos sentidos y separa un empotramiento", () => {
   const a = tramo("t", 2, -1, 2, 1);
   expect(revisar([muro, a])[0].regla).toBe("atraviesa");

@@ -1,4 +1,5 @@
 import { registros, transformar, type Registro } from "./coordinacion";
+import { capaArtefactos, redAgua, redDesague } from "./capas-sanitarias";
 import type { Geo, PlanoExtraccion, Revision } from "./tipos";
 
 export class ErrorPlanoIfc extends Error {}
@@ -66,6 +67,7 @@ export function federar(
         continue;
       if (
         !(conEjes && /eje|grid|axis|axes/i.test(e.c) && !/cota|texto|dimens/i.test(e.c)) &&
+        !redAgua.test(e.c) && !redDesague.test(e.c) && !capaArtefactos.test(e.c) &&
         !/muro|wall|tabiq|puerta|ventana|artefact|recinto|room|space|alcantar|sanit|tuber|desag|agua|duct|elect|enchuf|canaliz|cable|gas|viga|pilar|losa|estruct|ilum|clima|red|fierro/i.test(
           e.c,
         )
