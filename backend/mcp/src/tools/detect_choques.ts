@@ -17,7 +17,10 @@ export function registrarDetectChoques(server: McpServer, archivos: ClienteArchi
         "(polilíneas cerradas, círculos y bloques) chocan si se superponen; tocarse en el borde no " +
         "cuenta, y un bloque es un solo cuerpo. " +
         "Los fierros solo se revisan contra tuberías: chocan si la cruzan o entran en ella. Fierros " +
-        "y tuberías se reconocen por el nombre de su capa. Los sombreados (hatch) no se revisan. " +
+        "y tuberías se reconocen por el nombre de su capa. Una tubería dibujada con líneas que cruza " +
+        "las caras de un muro o tabique choca (regla tuberia_muro: grave contra muro, medio contra " +
+        "tabique); si el cruce cae en una pasada o camisa dibujada, el choque trae la pasada y es " +
+        "agudo. Una pasada dentro de un muro no es choque. Los sombreados (hatch) no se revisan. " +
         "Los choques de un mismo evento (las piezas de una cañería que cruzan un muro) vienen " +
         "agrupados. Cada grupo tiene un nivel según las disciplinas de sus capas: grave (fierro " +
         "contra tubería, o estructura contra instalaciones), medio (instalaciones entre sí, o " +
@@ -55,7 +58,7 @@ export function registrarDetectChoques(server: McpServer, archivos: ClienteArchi
       return {
         version: version.numero,
         unidades: extraccion.unidades,
-        revisados: { cuerpos: r.cuerpos, fierros: r.fierros, tuberias: r.tuberias },
+        revisados: { cuerpos: r.cuerpos, fierros: r.fierros, tuberias: r.tuberias, muros: r.muros },
         choques: r.choques.length,
         resumen,
         grupos: {

@@ -1005,7 +1005,7 @@ export function LienzoCad({
                     </p>
                   ))}
                   <p className="border-t border-borde pt-2 text-texto-2">
-                    {g.regla === "fierro_tuberia" ? "Un fierro cruza o entra en una tubería." : "Los dos elementos comparten área en planta."}
+                    {g.regla === "fierro_tuberia" ? "Un fierro cruza o entra en una tubería." : g.regla === "tuberia_muro" ? (g.pasada ? "La tubería cruza el muro por una pasada dibujada." : "La tubería cruza el muro sin pasada.") : "Los dos elementos comparten área en planta."}
                     {g.area != null && <> Superposición <span className="font-mono text-texto">{numero(g.area, 3)} {unidades}²</span>.</>}
                   </p>
                   <p className="text-rotulo text-texto-3">Plano 2D: si chocan en altura lo confirma el especialista.</p>

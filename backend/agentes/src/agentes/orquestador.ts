@@ -20,11 +20,11 @@ import { DEF_ROL, LIMITES, nombreEspecialista, ROLES } from "../config";
 import { generarContexto, leerContexto } from "../contextos";
 import { aplicarSugerencias, decisionesMd, RegistroDecisiones, SUGERENCIA, type Decision } from "../decisiones";
 import { compararPlanos } from "../coordinacion";
-import { capasDeRol, leerExtraccion, leerVersion, normasParaRol, planoParaRol } from "../expediente";
+import { capasDeRol, leerExtraccion, leerVersion, normasParaRol, planoDeRevision } from "../expediente";
 import { pedirJson, type Uso } from "../llm";
 import { configLLM } from "../modelos";
 import type { Autor, Encargo, Entrega, Env, Mensaje, Observacion, Revision, Rol } from "../tipos";
-import { lineaObservacion } from "./especialista";
+import { lineaObservacion } from "./prompts";
 
 const MAX_MENSAJES = 300;
 const TERMINALES = new Set(["terminada", "vencida", "detenida", "error"]);
@@ -164,9 +164,7 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
             const normas = await normasParaRol(this.env.FILES, s.proyecto_id, rol);
             return [rol, {
               contexto_md: contexto?.markdown ?? `# ${DEF_ROL[rol].nombre}\nRevisas ${DEF_ROL[rol].foco}.`,
-              plano_md: evidencia ? [evidencia, ...planos.map(p =>
-                "# " + p.nombre.slice(0, 100) + "\n" + planoParaRol(p.x, rol, 5750)
-              )].join("\n") : planoParaRol(planos[0].x, rol),
+              plano_md: planoDeRevision(planos, evidencia, rol),
               normas_md: normas.md,
               decisiones_md: decisionesMd(decisiones, rol),
               con_capas: planos.some(p => capasDeRol(p.x, rol).size > 0),
@@ -323,7 +321,7 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
     if (ronda === 1) await this.env.DB.prepare(`UPDATE revisiones SET estado = 'en_curso' WHERE id = ?`).bind(this.state.id).run();
     await Promise.all(
       activos.map(async (rol) => {
-        const { con_capas: _, decisiones_md, ...m } = materiales.get(rol)!;
+        const { con_capas, decisiones_md, ...m } = materiales.get(rol)!;
         const encargo: Encargo = {
           revision_id: this.state.id,
           version_ids: this.state.version_ids ?? [this.state.version_id],
@@ -331,6 +329,7 @@ export class OrquestadorAgent extends Agent<Env, Revision> {
           ronda,
           ...m,
           decisiones_md: decisiones_md ?? "",
+          con_capas: con_capas !== false,
           otras: ronda === 1 ? [] : this.state.observaciones.filter((o) => o.rol !== rol),
         };
         const stub = await getAgentByName(this.env.EspecialistaAgent, nombreEspecialista(this.state.id, rol));

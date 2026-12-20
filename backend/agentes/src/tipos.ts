@@ -135,6 +135,8 @@ export interface Encargo {
   decisiones_md: string;
   /** Ronda 2+: lo que dijeron los otros especialistas. */
   otras: Observacion[];
+  /** Los planos traen capas de su disciplina. Si es false, en la ronda 2 solo responde (sin observaciones nuevas). */
+  con_capas?: boolean;
 }
 
 /** Lo que el especialista devuelve al terminar una ronda. */

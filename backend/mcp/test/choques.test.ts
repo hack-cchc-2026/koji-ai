@@ -133,6 +133,8 @@ describe("niveles", () => {
     expect(nivelDe("superposicion", "estructura", "estructura")).toBe("medio");
     expect(nivelDe("superposicion", "arquitectura", "gas")).toBe("agudo");
     expect(nivelDe("superposicion", "otra", "estructura")).toBe("agudo");
+    expect(nivelDe("tuberia_muro", "sanitaria", "estructura")).toBe("grave");
+    expect(nivelDe("tuberia_muro", "sanitaria", "arquitectura")).toBe("medio");
   });
 
   test("cada choque lleva el nivel de sus disciplinas", () => {
@@ -176,5 +178,82 @@ describe("grupos", () => {
       rectangulo(200, 0, 10, 10, "TUBERIAS"), rectangulo(205, 0, 1, 1, "ELECTRICIDAD"),
     ]);
     expect(r.map((g) => g.nivel)).toEqual(["grave", "medio", "agudo"]);
+  });
+});
+
+describe("tubería contra muro", () => {
+  const detectar = (entidades: EntidadPlano[]) => detectarChoques(entidades);
+  // Muro HA de 0,2 de espesor entre x=10 y x=10,2.
+  const muro = () => rectangulo(10, 0, 0.2, 5, "MUROS-HA");
+
+  test("una tubería de línea que cruza un muro cerrado es un solo choque grave entre sus caras", () => {
+    const m = muro();
+    const tubo = linea(9, 2, 11, 2, "ALCANTARILLADO-TUBERIA");
+    const r = detectar([m, tubo]);
+    expect(r.choques).toHaveLength(1);
+    expect(r.grupos).toHaveLength(1);
+    const [g] = r.grupos;
+    expect(g).toMatchObject({ regla: "tuberia_muro", nivel: "grave", choques: 1 });
+    expect(g.a.handles).toEqual([tubo.h]);
+    expect(g.b.handles).toEqual([m.h]);
+    expect(g.punto[0]).toBeCloseTo(10.1);
+    expect(g.punto[1]).toBeCloseTo(2);
+    expect(g.pasada).toBeUndefined();
+    expect(r.muros).toBe(1);
+  });
+
+  test("un muro de dos líneas sueltas: las dos caras son un solo evento", () => {
+    const caras = [linea(10, 0, 10, 5, "MUROS"), linea(10.2, 0, 10.2, 5, "MUROS")];
+    const [g, ...otros] = detectar([...caras, linea(9, 2, 11, 2, "TUBERIAS")]).grupos;
+    expect(otros).toEqual([]);
+    expect(g).toMatchObject({ regla: "tuberia_muro", nivel: "grave", choques: 2 });
+    expect(g.b.elementos).toBe(2);
+    expect(g.punto[0]).toBeCloseTo(10.1);
+  });
+
+  test("dos muros separados que cruza la misma tubería son dos eventos", () => {
+    const r = detectar([muro(), rectangulo(13, 0, 0.2, 5, "MUROS-HA"), linea(9, 2, 14, 2, "TUBERIAS")]);
+    expect(r.grupos.map((g) => g.punto[0].toFixed(1))).toEqual(["10.1", "13.1"]);
+  });
+
+  test("pasar por el vano de una puerta no es choque", () => {
+    // Muro con vano entre y=2 e y=3: dos paños.
+    const panos = [rectangulo(10, 0, 0.2, 2, "MUROS-HA"), rectangulo(10, 3, 0.2, 2, "MUROS-HA")];
+    expect(detectar([...panos, linea(9, 2.5, 11, 2.5, "TUBERIAS")]).choques).toEqual([]);
+  });
+
+  test("el cruce por una pasada dibujada es agudo, lleva la pasada y la pasada no choca con el muro", () => {
+    const pasada = entidad({ k: "c", c: [10.1, 2], r: 0.08 }, "PASADAS");
+    const r = detectar([muro(), pasada, linea(9, 2, 11, 2, "TUBERIAS")]);
+    expect(r.choques).toHaveLength(1);
+    const [g] = r.grupos;
+    expect(g).toMatchObject({ regla: "tuberia_muro", nivel: "agudo", pasada: { handle: pasada.h, capa: "PASADAS" } });
+    expect(r.choques.some((c) => c.regla === "superposicion")).toBe(false);
+  });
+
+  test("una pasada lejos del cruce no lo cubre", () => {
+    const r = detectar([muro(), entidad({ k: "c", c: [10.1, 4], r: 0.08 }, "PASADAS"), linea(9, 2, 11, 2, "TUBERIAS")]);
+    expect(r.grupos[0]).toMatchObject({ nivel: "grave" });
+    expect(r.grupos[0].pasada).toBeUndefined();
+  });
+
+  test("contra un tabique es medio", () => {
+    const [g] = detectar([rectangulo(10, 0, 0.1, 5, "TABIQUES"), linea(9, 2, 11, 2, "TUBERIAS")]).grupos;
+    expect(g).toMatchObject({ regla: "tuberia_muro", nivel: "medio" });
+  });
+
+  test("cámaras, artefactos y textos de la red no son tubos", () => {
+    const red = [linea(9, 2, 11, 2, "ALCANTARILLADO-TUBERIA-CAMARAS"), linea(9, 3, 11, 3, "TUBERIA-ARTEFACTOS")];
+    expect(detectar([muro(), ...red]).choques).toEqual([]);
+  });
+
+  test("llegar a la cara del muro no es choque", () => {
+    expect(detectar([muro(), linea(9, 2, 10, 2, "TUBERIAS")]).choques).toEqual([]);
+  });
+
+  test("una tubería que termina dentro del muro choca en la cara que cruza", () => {
+    const [c] = detectar([muro(), linea(9, 2, 10.1, 2, "TUBERIAS")]).choques;
+    expect(c.regla).toBe("tuberia_muro");
+    expect(c.punto[0]).toBeCloseTo(10);
   });
 });
