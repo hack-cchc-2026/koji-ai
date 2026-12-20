@@ -40,13 +40,21 @@ export function PanelAgente({ version, pid, vista = "lienzo" }: { version: Versi
 
   return (
     <div className="space-y-5 p-4">
-      {data.advertencias.length > 0 && <Avisos avisos={data.advertencias} />}
+      {data.advertencias.length > 0 && <Avisos avisos={data.advertencias.map(avisoLegible)} />}
       {data.tipo === "plano" ? <ExtraccionPlano version={version} ex={data} vista={vista} /> : <ExtraccionNorma version={version} pid={pid} ex={data} />}
     </div>
   );
 }
 
 /** Avisos de lectura en una línea, desplegables. Son información, no errores. */
+/** Avisos guardados antes del texto en español: se traducen al pintarlos. */
+function avisoLegible(a: string): string {
+  if (!a.startsWith("No hay lectura con IA")) return a;
+  return /aborted due to timeout|timed? ?out/i.test(a)
+    ? "La clasificación con IA no respondió a tiempo; se usaron los nombres de capa. Puedes reprocesar el plano."
+    : "La clasificación con IA falló; se usaron los nombres de capa. Puedes reprocesar el plano.";
+}
+
 function Avisos({ avisos }: { avisos: string[] }) {
   return (
     <details className="group border border-borde bg-fondo">

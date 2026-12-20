@@ -2,7 +2,7 @@
 import { ahora, type FilaVersion } from "./datos";
 import { leerDwg } from "./dwg";
 import { ErrorDeContenido } from "./errores";
-import { leerConIA } from "./lectura-ia";
+import { avisoSinIA, leerConIA } from "./lectura-ia";
 import { leerNorma } from "./norma";
 import { extraerPlano, firmaVersion, nombreVersionCad } from "./plano";
 import { vistaPlano } from "./svg";
@@ -121,7 +121,8 @@ async function procesarPlano(env: Env, carpeta: string, v: FilaVersion, bytes: U
     x.ia = await leerConIA(env, x);
   } catch (e) {
     x.ia = null;
-    x.advertencias.push(`No hay lectura con IA: ${e instanceof Error ? e.message : String(e)}.`);
+    console.warn("lectura con IA", e);
+    x.advertencias.push(avisoSinIA(e));
   }
   await Promise.all([
     env.BUCKET.put(`${carpeta}/extraccion.json`, JSON.stringify(x), { httpMetadata: { contentType: "application/json" } }),
