@@ -1,3 +1,4 @@
+import { descomponer, type Ruta } from "./ruta-agua";
 import { aguaCaliente } from "./capas-sanitarias";
 import { conectarArtefactos } from "./terminales-3d";
 import { cabecera, estructura, num, texto, ErrorPlanoIfc } from "./ifc";
@@ -67,6 +68,18 @@ function piezas(tramos: Tramo[], altura: number) {
         z: desague ? -0.18 : caliente ? 0.55 : 0.4,
         criterio: "Recorrido XY del CAD. Diámetro y cota estimados, pendiente sin verificar.",
         color: desague ? "saneamiento" : caliente ? "caliente" : "fria",
+      });
+      continue;
+    }
+    if (t.anchoCAD) {
+      agregar({
+        ...t,
+        clase: "IFCWALL",
+        ancho: t.anchoCAD,
+        alto: altura,
+        z: 0,
+        color: t.doc.rol,
+        criterio: "Eje y ancho medidos en contorno rectangular cerrado. Altura estimada.",
       });
       continue;
     }
@@ -172,6 +185,19 @@ function piezas(tramos: Tramo[], altura: number) {
       const min = Math.min(inicio, fin),
         max = Math.max(inicio, fin);
       if (max <= 0 || min >= longitud) continue;
+      if (
+        p.anchoCAD &&
+        s.anchoCAD &&
+        distancia(s.x, s.y) < 0.001 &&
+        distancia(s.u, s.v) < 0.001 &&
+        s.ancho - p.ancho > 0.001 &&
+        min <= 0.001 &&
+        max >= longitud - 0.001 &&
+        !s.criterio.includes("contornos coincidentes")
+      ) {
+        s.criterio +=
+          " Hay contornos coincidentes con distintos anchos. Se representa la envolvente mayor. Verificar espesor resistente.";
+      }
       partes = partes.flatMap(([a, b]) =>
         max <= a || min >= b
           ? [[a, b]]
@@ -200,6 +226,7 @@ export function* escribirSolidos(
   unidad: { unidad: string; motivo: string },
   perfiles: Contorno[] = [],
   geometria = false,
+  ruta?: Ruta,
 ) {
   const losas = losasPorNivel(plantas);
   const avisosLosa = [...new Set(plantas.flatMap((p) => p.avisosLosa ?? []))];
@@ -255,15 +282,25 @@ export function* escribirSolidos(
     ["pieza", i, p.doc.id, p.h, p.clase, p.color, ...[p.x, p.y, p.u, p.v, p.z].map((x) => Math.round(x * 1e5))].join(
       "/",
     );
+  if (ruta) {
+    let n = 0;
+    for (const [i, m] of modelos.entries()) {
+      m.piezas = m.piezas.flatMap((p) => {
+        if (g(identidad(p, i)).slice(1, -1) !== ruta.guid) return [p];
+        n++;
+        return descomponer(p, ruta.puntos);
+      });
+    }
+    if (n !== 1 || modelos.reduce((k, m) => k + m.piezas.length, 0) > 5000)
+      throw new ErrorPlanoIfc("Desvío sin tramo único o modelo demasiado grande.");
+  }
   if (geometria) {
     yield "[";
     let primero = true;
     for (const [i, m] of modelos.entries())
       for (const p of m.piezas) {
-        yield (
-          (primero ? "" : ",") +
-          JSON.stringify({ ...p, guid: g(identidad(p, i)).slice(1, -1), nivel: i, base: i * alto.altura })
-        );
+        yield (primero ? "" : ",") +
+          JSON.stringify({ ...p, guid: g(identidad(p, i)).slice(1, -1), nivel: i, base: i * alto.altura });
         primero = false;
       }
     yield "]";

@@ -81,8 +81,9 @@ export interface AgenteEnRevision {
 }
 
 export interface Revision {
+  desvio?: import("./desvio").Aprobacion;
   auditoriaCAD?: {fecha:string; hallazgo:string; informe:string; cambios?:{guid:string; nuevo:string; antes:number[]; despues:number[]}[]; retirados?:Observacion[]}[];
-  modelo3d?: {cotas?:import("./relectura-cad").CotaCAD[];docs:import("./modelo-3d").Documento3d[];altura?:number;anclas:Record<string,number[]>};
+  modelo3d?: {contornosEstructurales?:boolean;cotas?:import("./relectura-cad").CotaCAD[];docs:import("./modelo-3d").Documento3d[];altura?:number;anclas:Record<string,number[]>};
   id: string;
   proyecto_id: string;
   version_id: string;

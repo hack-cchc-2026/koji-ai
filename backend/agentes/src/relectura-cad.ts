@@ -1,3 +1,4 @@
+import { comprobarPaso } from "./paso-muro";
 import type { Observacion, PlanoExtraccion, Revision } from "./tipos";
 import type { Pieza } from "../../../frontend/web/src/lib/solapes-3d";
 import { aMetros } from "./expediente";
@@ -130,6 +131,7 @@ export async function revisarCAD(
         modelo.altura,
         new Map(Object.entries(modelo.anclas)),
         true,
+        modelo.contornosEstructurales === true,
       ),
     );
   const anterior = await calcular(m);
@@ -170,6 +172,8 @@ export async function revisarCAD(
     );
   }
   if (par.length !== 2) return registrar("No se reprodujo el par IFC. Revisar la alineación antes de corregir.");
+  const medida = comprobarPaso(par[0],par[1]);
+  if (medida) notas.push(medida);
   const propuestas: CotaCAD[] = [];
   for (const p of par) {
     const x = await fuente(p.doc.id);
