@@ -94,20 +94,21 @@ export function datosDecision(rev: Revision, o: Observacion) {
 }
 
 /** Sello de una observación: decidida (con su texto), con sugerencia del orquestador o pendiente. */
-export function SelloDecision({ rev, o }: { rev: Revision; o: Observacion }) {
+export function SelloDecision({ rev, o, apilado = false }: { rev: Revision; o: Observacion; /** Rótulo arriba y texto debajo, para columnas angostas. */ apilado?: boolean }) {
+  const caja = cx("max-w-full gap-1.5 text-meta", apilado ? "flex flex-col items-start gap-1" : "inline-flex items-baseline");
   if (!o.decision && o.sugerencia) {
     return (
-      <span className="inline-flex max-w-full items-baseline gap-1.5 text-meta text-texto-2">
+      <span className={cx(caja, "text-texto-2")}>
         <span className="rotulo shrink-0 border border-borde-fuerte px-1.5 py-px">Sugerida</span>
-        <span className="truncate" title={o.sugerencia.decision}>{o.sugerencia.decision}</span>
+        <span className="max-w-full truncate" title={o.sugerencia.decision}>{o.sugerencia.decision}</span>
       </span>
     );
   }
   if (!o.decision) return <span className="rotulo text-texto-3">Sin decisión</span>;
   return (
-    <span className="inline-flex max-w-full items-baseline gap-1.5 text-meta text-texto">
+    <span className={cx(caja, "text-texto")}>
       <span className="rotulo shrink-0 border border-ok-borde px-1.5 py-px text-ok">Decidida</span>
-      <span className="truncate" title={textoDecision(rev, o) ?? o.decision}>{textoDecision(rev, o) ?? o.decision}</span>
+      <span className="max-w-full truncate" title={textoDecision(rev, o) ?? o.decision}>{textoDecision(rev, o) ?? o.decision}</span>
     </span>
   );
 }
