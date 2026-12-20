@@ -1,0 +1,130 @@
+{
+ "ejes": {
+  "elemento": [
+   "muro_ha",
+   "tabique",
+   "pilar"
+  ],
+  "pasada": [
+   "ninguna",
+   "dibujada",
+   "solo_texto",
+   "desplazada",
+   "insuficiente"
+  ],
+  "geometria": [
+   "linea",
+   "polilinea",
+   "doble_linea"
+  ],
+  "alineacion": [
+   "identica",
+   "desplazada",
+   "rotada",
+   "otra_unidad"
+  ],
+  "capas": [
+   "estandar",
+   "no_estandar"
+  ],
+  "tamano": [
+   "pequeno",
+   "mediano",
+   "muchos_cruces"
+  ],
+  "red": [
+   "alcantarillado",
+   "agua_potable"
+  ]
+ },
+ "casos": [
+  {
+   "id": "c01",
+   "conjunto": "desarrollo",
+   "alineacion": "identica",
+   "capas": "estandar",
+   "tamano": "pequeno",
+   "red": "alcantarillado"
+  },
+  {
+   "id": "c02",
+   "conjunto": "desarrollo",
+   "alineacion": "desplazada",
+   "capas": "estandar",
+   "tamano": "pequeno",
+   "red": "alcantarillado"
+  },
+  {
+   "id": "c03",
+   "conjunto": "desarrollo",
+   "alineacion": "rotada",
+   "capas": "estandar",
+   "tamano": "pequeno",
+   "red": "alcantarillado"
+  },
+  {
+   "id": "c04",
+   "conjunto": "desarrollo",
+   "alineacion": "otra_unidad",
+   "capas": "estandar",
+   "tamano": "pequeno",
+   "red": "alcantarillado"
+  },
+  {
+   "id": "c05",
+   "conjunto": "desarrollo",
+   "alineacion": "identica",
+   "capas": "no_estandar",
+   "tamano": "pequeno",
+   "red": "alcantarillado"
+  },
+  {
+   "id": "c06",
+   "conjunto": "desarrollo",
+   "alineacion": "identica",
+   "capas": "estandar",
+   "tamano": "mediano",
+   "red": "alcantarillado"
+  },
+  {
+   "id": "c07",
+   "conjunto": "desarrollo",
+   "alineacion": "identica",
+   "capas": "estandar",
+   "tamano": "muchos_cruces",
+   "red": "alcantarillado"
+  },
+  {
+   "id": "c08",
+   "conjunto": "desarrollo",
+   "alineacion": "identica",
+   "capas": "estandar",
+   "tamano": "pequeno",
+   "red": "agua_potable"
+  },
+  {
+   "id": "c09",
+   "conjunto": "ciego",
+   "alineacion": "rotada",
+   "capas": "no_estandar",
+   "tamano": "mediano",
+   "red": "alcantarillado"
+  },
+  {
+   "id": "c10",
+   "conjunto": "ciego",
+   "alineacion": "otra_unidad",
+   "capas": "estandar",
+   "tamano": "pequeno",
+   "red": "agua_potable"
+  },
+  {
+   "id": "c11",
+   "conjunto": "ciego",
+   "alineacion": "desplazada",
+   "capas": "no_estandar",
+   "tamano": "muchos_cruces",
+   "red": "agua_potable"
+  }
+ ]
+}

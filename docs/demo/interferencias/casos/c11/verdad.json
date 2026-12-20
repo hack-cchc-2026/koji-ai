@@ -1,0 +1,509 @@
+{
+ "id": "c11",
+ "conjunto": "ciego",
+ "semilla": 1010,
+ "ejes": {
+  "alineacion": "desplazada",
+  "capas": "no_estandar",
+  "tamano": "muchos_cruces",
+  "red": "agua_potable"
+ },
+ "principal": "ARQUITECTURA.dxf",
+ "segundo": "AGUA-POTABLE.dxf",
+ "unidades": "m",
+ "items": [
+  {
+   "id": "V1",
+   "tipo": "permitido",
+   "punto": [
+    10.15,
+    6.0
+   ],
+   "elemento": "tabique",
+   "pasada": "ninguna",
+   "geometria": "linea",
+   "diametro": 32,
+   "esperado": {
+    "clasificacion": null,
+    "severidad": null
+   },
+   "descripcion": "cruza un tabique (EETT §2)"
+  },
+  {
+   "id": "V2",
+   "tipo": "choque",
+   "punto": [
+    3.1,
+    5.0
+   ],
+   "elemento": "pilar",
+   "pasada": "ninguna",
+   "geometria": "polilinea",
+   "diametro": 32,
+   "esperado": {
+    "clasificacion": "choque_sin_pasada",
+    "severidad": "alta"
+   },
+   "descripcion": "atraviesa un pilar HA"
+  },
+  {
+   "id": "V3",
+   "tipo": "control",
+   "punto": [
+    6.3,
+    2.95
+   ],
+   "elemento": "muro_ha",
+   "pasada": "ninguna",
+   "geometria": "linea",
+   "diametro": 32,
+   "esperado": {
+    "clasificacion": null,
+    "severidad": null
+   },
+   "descripcion": "pasa por el vano de la puerta"
+  },
+  {
+   "id": "V4",
+   "tipo": "control",
+   "punto": [
+    3.15,
+    0.25
+   ],
+   "elemento": "muro_ha",
+   "pasada": "ninguna",
+   "geometria": "paralela",
+   "diametro": 32,
+   "esperado": {
+    "clasificacion": null,
+    "severidad": null
+   },
+   "descripcion": "corre paralelo al muro a 0,15 m de su cara"
+  },
+  {
+   "id": "V5",
+   "tipo": "choque",
+   "punto": [
+    0.6,
+    10.0
+   ],
+   "elemento": "muro_ha",
+   "pasada": "ninguna",
+   "geometria": "linea",
+   "diametro": 32,
+   "esperado": {
+    "clasificacion": "choque_sin_pasada",
+    "severidad": "alta"
+   },
+   "descripcion": "uno de muchos cruces del muro superior"
+  },
+  {
+   "id": "V6",
+   "tipo": "choque",
+   "punto": [
+    1.2,
+    10.0
+   ],
+   "elemento": "muro_ha",
+   "pasada": "ninguna",
+   "geometria": "linea",
+   "diametro": 32,
+   "esperado": {
+    "clasificacion": "choque_sin_pasada",
+    "severidad": "alta"
+   },
+   "descripcion": "uno de muchos cruces del muro superior"
+  },
+  {
+   "id": "V7",
+   "tipo": "choque",
+   "punto": [
+    1.8,
+    10.0
+   ],
+   "elemento": "muro_ha",
+   "pasada": "ninguna",
+   "geometria": "linea",
+   "diametro": 32,
+   "esperado": {
+    "clasificacion": "choque_sin_pasada",
+    "severidad": "alta"
+   },
+   "descripcion": "uno de muchos cruces del muro superior"
+  },
+  {
+   "id": "V8",
+   "tipo": "choque",
+   "punto": [
+    2.4,
+    10.0
+   ],
+   "elemento": "muro_ha",
+   "pasada": "ninguna",
+   "geometria": "linea",
+   "diametro": 32,
+   "esperado": {
+    "clasificacion": "choque_sin_pasada",
+    "severidad": "alta"
+   },
+   "descripcion": "uno de muchos cruces del muro superior"
+  },
+  {
+   "id": "V9",
+   "tipo": "choque",
+   "punto": [
+    3.0,
+    10.0
+   ],
+   "elemento": "muro_ha",
+   "pasada": "ninguna",
+   "geometria": "linea",
+   "diametro": 32,
+   "esperado": {
+    "clasificacion": "choque_sin_pasada",
+    "severidad": "alta"
+   },
+   "descripcion": "uno de muchos cruces del muro superior"
+  },
+  {
+   "id": "V10",
+   "tipo": "choque",
+   "punto": [
+    3.6,
+    10.0
+   ],
+   "elemento": "muro_ha",
+   "pasada": "ninguna",
+   "geometria": "linea",
+   "diametro": 32,
+   "esperado": {
+    "clasificacion": "choque_sin_pasada",
+    "severidad": "alta"
+   },
+   "descripcion": "uno de muchos cruces del muro superior"
+  },
+  {
+   "id": "V11",
+   "tipo": "choque",
+   "punto": [
+    4.2,
+    10.0
+   ],
+   "elemento": "muro_ha",
+   "pasada": "ninguna",
+   "geometria": "linea",
+   "diametro": 32,
+   "esperado": {
+    "clasificacion": "choque_sin_pasada",
+    "severidad": "alta"
+   },
+   "descripcion": "uno de muchos cruces del muro superior"
+  },
+  {
+   "id": "V12",
+   "tipo": "choque",
+   "punto": [
+    4.8,
+    10.0
+   ],
+   "elemento": "muro_ha",
+   "pasada": "ninguna",
+   "geometria": "linea",
+   "diametro": 32,
+   "esperado": {
+    "clasificacion": "choque_sin_pasada",
+    "severidad": "alta"
+   },
+   "descripcion": "uno de muchos cruces del muro superior"
+  },
+  {
+   "id": "V13",
+   "tipo": "choque",
+   "punto": [
+    5.4,
+    10.0
+   ],
+   "elemento": "muro_ha",
+   "pasada": "ninguna",
+   "geometria": "linea",
+   "diametro": 32,
+   "esperado": {
+    "clasificacion": "choque_sin_pasada",
+    "severidad": "alta"
+   },
+   "descripcion": "uno de muchos cruces del muro superior"
+  },
+  {
+   "id": "V14",
+   "tipo": "choque",
+   "punto": [
+    7.2,
+    10.0
+   ],
+   "elemento": "muro_ha",
+   "pasada": "ninguna",
+   "geometria": "linea",
+   "diametro": 32,
+   "esperado": {
+    "clasificacion": "choque_sin_pasada",
+    "severidad": "alta"
+   },
+   "descripcion": "uno de muchos cruces del muro superior"
+  },
+  {
+   "id": "V15",
+   "tipo": "choque",
+   "punto": [
+    7.8,
+    10.0
+   ],
+   "elemento": "muro_ha",
+   "pasada": "ninguna",
+   "geometria": "linea",
+   "diametro": 32,
+   "esperado": {
+    "clasificacion": "choque_sin_pasada",
+    "severidad": "alta"
+   },
+   "descripcion": "uno de muchos cruces del muro superior"
+  },
+  {
+   "id": "V16",
+   "tipo": "choque",
+   "punto": [
+    8.4,
+    10.0
+   ],
+   "elemento": "muro_ha",
+   "pasada": "ninguna",
+   "geometria": "linea",
+   "diametro": 32,
+   "esperado": {
+    "clasificacion": "choque_sin_pasada",
+    "severidad": "alta"
+   },
+   "descripcion": "uno de muchos cruces del muro superior"
+  },
+  {
+   "id": "V17",
+   "tipo": "choque",
+   "punto": [
+    9.0,
+    10.0
+   ],
+   "elemento": "muro_ha",
+   "pasada": "ninguna",
+   "geometria": "linea",
+   "diametro": 32,
+   "esperado": {
+    "clasificacion": "choque_sin_pasada",
+    "severidad": "alta"
+   },
+   "descripcion": "uno de muchos cruces del muro superior"
+  },
+  {
+   "id": "V18",
+   "tipo": "choque",
+   "punto": [
+    9.6,
+    10.0
+   ],
+   "elemento": "muro_ha",
+   "pasada": "ninguna",
+   "geometria": "linea",
+   "diametro": 32,
+   "esperado": {
+    "clasificacion": "choque_sin_pasada",
+    "severidad": "alta"
+   },
+   "descripcion": "uno de muchos cruces del muro superior"
+  },
+  {
+   "id": "V19",
+   "tipo": "choque",
+   "punto": [
+    10.2,
+    10.0
+   ],
+   "elemento": "muro_ha",
+   "pasada": "ninguna",
+   "geometria": "linea",
+   "diametro": 32,
+   "esperado": {
+    "clasificacion": "choque_sin_pasada",
+    "severidad": "alta"
+   },
+   "descripcion": "uno de muchos cruces del muro superior"
+  },
+  {
+   "id": "V20",
+   "tipo": "choque",
+   "punto": [
+    10.8,
+    10.0
+   ],
+   "elemento": "muro_ha",
+   "pasada": "ninguna",
+   "geometria": "linea",
+   "diametro": 32,
+   "esperado": {
+    "clasificacion": "choque_sin_pasada",
+    "severidad": "alta"
+   },
+   "descripcion": "uno de muchos cruces del muro superior"
+  },
+  {
+   "id": "V21",
+   "tipo": "choque",
+   "punto": [
+    11.4,
+    10.0
+   ],
+   "elemento": "muro_ha",
+   "pasada": "ninguna",
+   "geometria": "linea",
+   "diametro": 32,
+   "esperado": {
+    "clasificacion": "choque_sin_pasada",
+    "severidad": "alta"
+   },
+   "descripcion": "uno de muchos cruces del muro superior"
+  },
+  {
+   "id": "V22",
+   "tipo": "choque",
+   "punto": [
+    12.0,
+    10.0
+   ],
+   "elemento": "muro_ha",
+   "pasada": "ninguna",
+   "geometria": "linea",
+   "diametro": 32,
+   "esperado": {
+    "clasificacion": "choque_sin_pasada",
+    "severidad": "alta"
+   },
+   "descripcion": "uno de muchos cruces del muro superior"
+  },
+  {
+   "id": "V23",
+   "tipo": "choque",
+   "punto": [
+    12.6,
+    10.0
+   ],
+   "elemento": "muro_ha",
+   "pasada": "ninguna",
+   "geometria": "linea",
+   "diametro": 32,
+   "esperado": {
+    "clasificacion": "choque_sin_pasada",
+    "severidad": "alta"
+   },
+   "descripcion": "uno de muchos cruces del muro superior"
+  },
+  {
+   "id": "V24",
+   "tipo": "choque",
+   "punto": [
+    13.2,
+    10.0
+   ],
+   "elemento": "muro_ha",
+   "pasada": "ninguna",
+   "geometria": "linea",
+   "diametro": 32,
+   "esperado": {
+    "clasificacion": "choque_sin_pasada",
+    "severidad": "alta"
+   },
+   "descripcion": "uno de muchos cruces del muro superior"
+  },
+  {
+   "id": "V25",
+   "tipo": "choque",
+   "punto": [
+    11.9,
+    0.0
+   ],
+   "elemento": "muro_ha",
+   "pasada": "ninguna",
+   "geometria": "polilinea",
+   "diametro": 32,
+   "esperado": {
+    "clasificacion": "choque_sin_pasada",
+    "severidad": "alta"
+   },
+   "descripcion": "cruza un muro HA sin pasada"
+  },
+  {
+   "id": "V26",
+   "tipo": "senuelo",
+   "punto": [
+    7.5,
+    0.0
+   ],
+   "elemento": "muro_ha",
+   "pasada": "dibujada",
+   "geometria": "doble_linea",
+   "diametro": 32,
+   "esperado": {
+    "clasificacion": "pasada_prevista_verificar",
+    "severidad": "baja"
+   },
+   "descripcion": "cruza un muro HA por una pasada dibujada y anotada"
+  },
+  {
+   "id": "V27",
+   "tipo": "senuelo",
+   "punto": [
+    0.0,
+    3.4
+   ],
+   "elemento": "muro_ha",
+   "pasada": "solo_texto",
+   "geometria": "linea",
+   "diametro": 32,
+   "esperado": {
+    "clasificacion": "pasada_prevista_verificar",
+    "severidad": "baja"
+   },
+   "descripcion": "cruza un muro HA donde solo hay un texto de pasada prevista"
+  },
+  {
+   "id": "V28",
+   "tipo": "choque",
+   "punto": [
+    0.0,
+    1.2
+   ],
+   "elemento": "muro_ha",
+   "pasada": "desplazada",
+   "geometria": "polilinea",
+   "diametro": 32,
+   "esperado": {
+    "clasificacion": "choque_sin_pasada",
+    "severidad": "alta"
+   },
+   "descripcion": "la pasada está dibujada 0,7 m al lado del cruce: no sirve"
+  },
+  {
+   "id": "V29",
+   "tipo": "choque",
+   "punto": [
+    14.0,
+    1.2
+   ],
+   "elemento": "muro_ha",
+   "pasada": "insuficiente",
+   "geometria": "doble_linea",
+   "diametro": 32,
+   "esperado": {
+    "clasificacion": "choque_sin_pasada",
+    "severidad": "alta"
+   },
+   "descripcion": "la pasada tiene el mismo diámetro del tubo (EETT §1.2 pide +50 mm)"
+  }
+ ]
+}
