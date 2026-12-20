@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { plano } from "./fixtures";
 import { planoParaRol } from "../src/expediente";
-import { compararPlanos } from "../src/coordinacion";
+import { candidatos, compararPlanos } from "../src/coordinacion";
 import { consultar } from "../src/consultas";
 import type { Geo, PlanoExtraccion } from "../src/tipos";
 
@@ -134,4 +134,79 @@ it("numera los cruces C1, C2… sin repetir entre direcciones y al inicio de la 
   expect(new Set(ids).size).toBe(ids.length);
   expect(ids).toEqual(ids.map((_, i) => "C" + (i + 1)));
   expect(cruceDe(md, "T")).toMatch(/^C\d+ · T × M1 en 3\.1000, 2\.0000 · /);
+});
+
+// Capas: los casos de docs/demo/interferencias/casos mostraron que solo se leían nombres en español.
+const renombrar = (x: PlanoExtraccion, de: RegExp, a: string): PlanoExtraccion => ({
+  ...x,
+  entidades: x.entidades.map((e) => (de.test(e.c) ? { ...e, c: a } : e)),
+});
+const cajaM = (h: string, c: string, x0: number, y0: number, x1: number, y1: number): Entidad => ({
+  h, c, t: "LWPOLYLINE", geo: { k: "p", cerrada: true, p: [x0, y0, x1, y0, x1, y1, x0, y1] },
+});
+
+it("lee muros y tuberías con nombres estándar (A-WALL-CONC, P-SANR-PIPE) y de agua potable", () => {
+  const arqStd = renombrar(arqM, /MUROS-HA/, "A-WALL-CONC");
+  for (const capa of ["P-SANR-PIPE", "P-DOMW-PIPE", "AGUA-POTABLE-CANERIA"]) {
+    const md = compararPlanos({ nombre: "A", x: arqStd }, { nombre: "S", x: renombrar(sanM, /ALCANTARILLADO-TUBERIA/, capa) });
+    expect(cruceDe(md, "T"), capa).toContain(`${capa} × A-WALL-CONC · 2 caras a 0.20 m`);
+  }
+});
+
+it("un pilar es un obstáculo; un tabique y el achurado de un muro no", () => {
+  const conTodo: PlanoExtraccion = {
+    ...arqM,
+    entidades: [
+      ...arqM.entidades,
+      cajaM("PL", "S-COLS", 1.85, 1.85, 2.15, 2.15), // pilar en el tramo del tubo T (y = 2)
+      cajaM("TB", "A-WALL-PART", 4.2, 0, 4.3, 6), // tabique cruzado por T
+      { h: "AH", c: "MUROS-HA-ACHURADO", t: "LINE", geo: { k: "l", p: [3, 1.9, 3.2, 2.1] } }, // achurado del muro M1
+    ],
+  };
+  const md = compararPlanos({ nombre: "A", x: conTodo }, { nombre: "S", x: sanM });
+  expect(md).toMatch(/^C\d+ · T × PL en 2\.0000, 2\.0000 · ALCANTARILLADO-TUBERIA × S-COLS/m);
+  expect(md).not.toContain("T × TB ");
+  expect(md).not.toContain("T × AH ");
+  expect(md.match(/^C\d+ · T × M1 /gm)).toHaveLength(1);
+});
+
+// El tubo T cruza el muro M1 en (3.1, 2) y lleva el rótulo «PVC Ø110».
+const conPasadaEn = (x: number, y: number, r: number, texto?: string): PlanoExtraccion => ({
+  ...arqM,
+  textos: texto ? [{ texto, capa: "PASADAS", x: x + 0.3, y: y + 0.3 }] : [],
+  entidades: [...arqM.entidades, { h: "P", c: "PASADAS", t: "CIRCLE", geo: { k: "c", c: [x, y], r } }],
+});
+const lineaT = (x: PlanoExtraccion) => cruceDe(compararPlanos({ nombre: "A", x }, { nombre: "S", x: sanM }), "T");
+
+it("una pasada dibujada al lado del cruce no lo cubre, aunque su texto esté cerca", () => {
+  const t = lineaT(conPasadaEn(3.1, 2.7, 0.08, "PASADA Ø160 PREVISTA"));
+  expect(t).toContain("SIN PASADA EN EL CRUCE: la dibujada más cercana (capa PASADAS) está a 0.70 m");
+  expect(t).not.toContain("PASADA DIBUJADA en capa");
+  expect(candidatos(t).get(t.split(" · ")[0])?.regla).toBe("choque_sin_pasada");
+});
+
+it("compara el diámetro de la pasada con el del tubo", () => {
+  const justa = lineaT(conPasadaEn(3.1, 2, 0.055));
+  expect(justa).toContain("PASADA INSUFICIENTE: Ø110 para tubo Ø110");
+  expect(candidatos(justa).get(justa.split(" · ")[0])?.regla).toBe("choque_sin_pasada");
+  const holgada = lineaT(conPasadaEn(3.1, 2, 0.08));
+  expect(holgada).toContain("holgura de la pasada 50 mm (Ø160 para tubo Ø110)");
+  expect(candidatos(holgada).get(holgada.split(" · ")[0])?.regla).toBe("pasada_prevista_verificar");
+});
+
+it("con más cruces que el detalle, los informa todos: choques primero y el resto con capas y marcas", () => {
+  const tubos = Array.from({ length: 25 }, (_, i): Entidad => ({
+    h: "R" + i, c: "ALCANTARILLADO-TUBERIA", t: "LINE", geo: { k: "l", p: [2.5, 0.2 + i * 0.22, 3.7, 0.2 + i * 0.22] },
+  }));
+  // Una pasada en el cruce del tubo R0 (a 0,22 m también cubre el de R1): esos dos van al final.
+  const conPasada: PlanoExtraccion = { ...arqM, entidades: [...arqM.entidades, { h: "P", c: "PASADAS", t: "CIRCLE", geo: { k: "c", c: [3.1, 0.2], r: 0.08 } }] };
+  const md = compararPlanos({ nombre: "A", x: conPasada }, { nombre: "S", x: { ...sanM, textos: [], entidades: [...ejesM, ...tubos] } });
+  const lineas = md.split("\n").filter((l) => /^C\d+ · R\d+ × M1 /.test(l));
+  expect(lineas).toHaveLength(25);
+  expect(lineas.slice(0, 23).every((l) => l.includes("SIN PASADA"))).toBe(true);
+  expect(lineas[23]).toMatch(/^C\d+ · R0 × M1 .* · ALCANTARILLADO-TUBERIA × MUROS-HA · PASADA DIBUJADA en capa PASADAS/);
+  expect(lineas[0]).toContain("tubo sin rótulo"); // con detalle
+  expect(lineas[20]).not.toContain("tubo sin rótulo"); // compacta
+  expect(md).toContain("(25 cruces: desde el 19° van sin rótulo ni distancias)");
+  expect([...candidatos(md).values()].filter((c) => c.regla === "choque_sin_pasada")).toHaveLength(23);
 });

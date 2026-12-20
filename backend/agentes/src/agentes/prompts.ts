@@ -57,7 +57,7 @@ const CLASIFICAN: Rol[] = ["sanitario", "arquitecto"];
 
 /** Ids de candidatos que este encargo debe clasificar ([] si el rol no clasifica o no hay cruces). */
 export function idsAClasificar(e: Encargo): string[] {
-  return CLASIFICAN.includes(e.rol) ? [...candidatos(e.plano_md).keys()] : [];
+  return CLASIFICAN.includes(e.rol) ? [...candidatos(e.plano_md).keys()].slice(0, LIMITES.max_candidatos_llm) : [];
 }
 
 export function promptRonda1(e: Encargo) {
@@ -66,7 +66,8 @@ export function promptRonda1(e: Encargo) {
   const clasificar = ids.length
     ? `\n\n# Candidatos de interferencia: ${ids.join(", ")}\n` +
       `Clasifica CADA id en "candidatos" ({id, clasificacion, motivo}). Usa solo los datos de su línea: ` +
-      `SIN PASADA → "choque_sin_pasada"; PASADA DIBUJADA o texto de pasada → "pasada_prevista_verificar"; ` +
+      `SIN PASADA (también SIN PASADA EN EL CRUCE) o PASADA INSUFICIENTE → "choque_sin_pasada"; si no, PASADA ` +
+      `DIBUJADA o texto de pasada → "pasada_prevista_verificar"; ` +
       `si la línea no alcanza para decidir → "falta_informacion"; si muestra que no hay choque → "sin_interferencia". ` +
       `No recalcules geometría. El motivo cita el dato de la línea y el rótulo del tubo. No repitas estos cruces en "observaciones".`
     : "";
@@ -87,8 +88,9 @@ export function entregaRonda1(e: Encargo, r: z.infer<typeof esquemaRonda1>): Ent
   const clasificados = (r.candidatos ?? []).filter((c) => ids.has(c.id));
   // Respaldo: un candidato que el modelo no clasificó no se pierde; lo clasifican los datos de su línea.
   const vistos = new Set(clasificados.map((c) => c.id));
+  // También los que pasan del tope de LIMITES.max_candidatos_llm: al modelo no se le piden.
   const respaldo = [...candidatos(e.plano_md).values()]
-    .filter((c) => ids.has(c.id) && !vistos.has(c.id) && c.regla)
+    .filter((c) => CLASIFICAN.includes(e.rol) && !vistos.has(c.id) && c.regla)
     .map((c) => ({ id: c.id, clasificacion: c.regla!, motivo: "Clasificado por los datos de la comparación de planos: el especialista no lo clasificó." }));
   return [...r.observaciones.slice(0, LIMITES.max_observaciones), ...observacionesDeCandidatos(e.plano_md, [...clasificados, ...respaldo])];
 }

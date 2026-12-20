@@ -29,6 +29,16 @@ export const LIMITES = {
   /** Decisiones del coordinador que van a cada agente, y su recorte en caracteres. */
   max_decisiones: 15,
   max_decisiones_md: 3_000,
+  /** Cruces tubo × muro por alineación en compararPlanos. Los primeros van con rótulo y distancias. */
+  max_cruces: 60,
+  cruces_con_detalle: 18,
+  /** Tope de la salida de compararPlanos. Lo que ocupa se descuenta de los resúmenes de plano, así
+   * que el material de cada especialista no pasa de max_plano_md. */
+  max_evidencia: 9_000,
+  min_resumen_plano: 3_500,
+  max_resumen_plano: 5_750,
+  /** Candidatos que clasifica el LLM; el resto lo clasifican los datos de su línea. */
+  max_candidatos_llm: 18,
 } as const;
 
 export const ROLES: Rol[] = ["electrico", "sanitario", "gas", "arquitecto"];
@@ -60,7 +70,7 @@ export const DEF_ROL: Record<Rol, DefRol> = {
       "agua potable fría y caliente, alcantarillado, ventilaciones sanitarias, artefactos, cámaras de " +
       "inspección, pendientes, recintos húmedos y su relación con otras instalaciones",
     normas: ["agua", "potable", "alcantarillado", "sanitaria", "artefacto", "desagüe", "cámara", "RIDAA", "ventilación"],
-    capas: /san|agua|ap\b|alc|desag|ridaa|artef|aguas|plom|isom[eé]tric|tuber/i,
+    capas: /san|agua|ap\b|alc|desag|ridaa|artef|aguas|plom|isom[eé]tric|tuber|pipe|domw|plumb/i,
   },
   gas: {
     nombre: "Especialista en gas",
@@ -78,7 +88,7 @@ export const DEF_ROL: Record<Rol, DefRol> = {
       "arquitectura y OGUC: recintos, superficies mínimas, alturas, accesibilidad universal, vías de " +
       "evacuación, puertas y ventanas, iluminación y ventilación natural, y coordinación entre especialidades",
     normas: ["recinto", "superficie", "accesibilidad", "evacuación", "altura", "ventana", "puerta", "habitable", "OGUC"],
-    capas: /arq|muro|tabiq|puert|vent|recint|cota|mobil|escal|text|nivel/i,
+    capas: /arq|muro|tabiq|puert|vent|recint|cota|mobil|escal|text|nivel|wall|door|pilar|cols?\b/i,
   },
 };
 
