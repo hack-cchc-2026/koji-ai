@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+import { TextoRecortable } from "@/components/texto-recortable";
 import { type Bloque, cuentaCriterios, enLinea, type Ficha, type ItemLista, type SeccionMd } from "@/lib/ficha";
 
 /**
@@ -93,7 +94,7 @@ function Bloques({ bloques, normas = false }: { bloques: Bloque[]; normas?: bool
     <>
       {bloques.map((b, i) =>
         b.tipo === "parrafo" ? (
-          <p key={i} className="text-cuerpo text-texto"><Linea texto={b.texto} /></p>
+          <TextoRecortable key={i} className="text-cuerpo text-texto"><Linea texto={b.texto} /></TextoRecortable>
         ) : b.tipo === "subtitulo" ? (
           <p key={i} className="pt-2 text-meta font-medium text-texto-2">{b.texto}</p>
         ) : normas ? (

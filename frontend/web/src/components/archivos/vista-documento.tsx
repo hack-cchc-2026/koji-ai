@@ -16,6 +16,7 @@ import { ZonaSubida } from "./zona-subida";
 import { RevisionesDelPlano } from "@/components/agentes/panel-revisiones";
 import { PanelAgente } from "./panel-agente";
 import { SelectorVersiones } from "./selector-versiones";
+import { QueEsEsto } from "@/components/texto-recortable";
 
 export function VistaDocumento({ pid, did, vistaInicial = "lienzo" }: { pid: string; did: string; vistaInicial?: "lienzo" | "datos" | "revisiones" }) {
   const { data: doc, error, isLoading, mutate } = useDocumento(did);
@@ -130,11 +131,17 @@ export function VistaDocumento({ pid, did, vistaInicial = "lienzo" }: { pid: str
         <div className="space-y-4">
           <div className="flex max-w-prose items-start gap-3">
             <IconoRevision className="mt-0.5 size-5 shrink-0 text-texto-2" />
-            <p className="text-cuerpo text-texto-2">
-              <span className="font-medium text-texto">Revisiones de coordinación.</span> Cada una es aparte del plano: cuatro
-              especialistas revisan una versión contra las normas y dejan observaciones. El dibujo no cambia; lo que
-              encontraron se abre en la revisión.
-            </p>
+            <div className="space-y-1">
+              <p className="text-cuerpo text-texto-2">
+                <span className="font-medium text-texto">Revisiones de coordinación.</span> Cuatro especialistas revisan una versión contra las normas.
+              </p>
+              <QueEsEsto>
+                <ul className="list-disc space-y-0.5 pl-4">
+                  <li>Cada revisión es aparte del plano y deja observaciones.</li>
+                  <li>El dibujo no cambia; lo que encontraron se abre en la revisión.</li>
+                </ul>
+              </QueEsEsto>
+            </div>
           </div>
           <RevisionesDelPlano pid={pid} versiones={versiones} version={version} />
         </div>
